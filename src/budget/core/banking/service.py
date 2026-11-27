@@ -36,6 +36,7 @@ OVERLAP_DAYS = 7               # rilegge l'ultima settimana per i movimenti cont
 ALERT_DAYS = (7, 1, 0)
 DEFAULT_VALIDITY_DAYS = 90
 MAX_VALIDITY_DAYS = 180
+HISTORY_HINT_DAYS = 5 * 365   # punto di partenza indicativo per lo storico "longest"
 
 
 class BankingError(RuntimeError):
@@ -446,7 +447,11 @@ def run_history(conn: sqlite3.Connection, client: BankClient, store: SessionStor
                 continue  # conto già completato
             keys = KeyGenerator()
             while True:
-                page = client.transactions(acc["provider_account_uid"], date_from, today, cursor, strategy=strategy)
+                # con "longest" Enable Banking ignora date_to e usa date_from solo come punto di partenza
+                # della ricerca, ma lo richiede comunque se è presente date_to
+                hint_from = date_from or (today - timedelta(days=HISTORY_HINT_DAYS))
+                page = client.transactions(acc["provider_account_uid"], hint_from,
+                                           None if strategy == "longest" else today, cursor, strategy=strategy)
                 res.pages += 1
                 with transaction(conn):
                     c = import_bank_txs(conn, acc["account_id"], page.transactions, keys, None)

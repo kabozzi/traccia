@@ -54,7 +54,10 @@ class FakeBank:
         self.calls.append(("tx", date_from, date_to, continuation_key, strategy))
         if self.fail_after is not None and len([c for c in self.calls if c[0] == "tx"]) > self.fail_after:
             raise RuntimeError("rete caduta")
-        sel = [t for t in self.txs if (date_from is None or t.booking_date >= date_from) and t.booking_date <= date_to]
+        if date_to is not None and date_from is None:
+            raise RuntimeError("422 date_from must be provided if date_to provided")
+        end = date_to or date.max
+        sel = [t for t in self.txs if (date_from is None or t.booking_date >= date_from) and t.booking_date <= end]
         start = int(continuation_key or 0)
         chunk = sel[start:start + self.page_size]
         nxt = str(start + self.page_size) if start + self.page_size < len(sel) else None
@@ -115,7 +118,8 @@ def test_sync_blocked_until_history_then_history_once(conn):
     assert not [c for c in bank.calls if c[0] == "tx"]   # nessuna chiamata ai movimenti prima dello storico
     r = run_history(conn, bank, store, cid, TODAY, None)
     assert r.counts.new == 5 and r.pages == 3
-    assert all(c[4] == "longest" for c in bank.calls if c[0] == "tx")
+    hist = [c for c in bank.calls if c[0] == "tx"]
+    assert all(c[4] == "longest" and c[2] is None and c[1] == TODAY - timedelta(days=5 * 365) for c in hist)
     with pytest.raises(BankingError, match="una volta sola"):
         run_history(conn, bank, store, cid, TODAY, None)
     row = conn.execute("SELECT * FROM bank_connections").fetchone()
