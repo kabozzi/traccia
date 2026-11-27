@@ -526,6 +526,9 @@ def create_app(settings: Settings) -> FastAPI:
               " LEFT JOIN categories p ON p.id=c.parent_id")
         rows = [dict(r) for r in conn.execute(q_ + (" WHERE r.account_id=?" if acc_id else "") + " ORDER BY r.next_due",
                                               (acc_id,) if acc_id else ())]
+        for r in rows:
+            r["txs"] = rec.matching_transactions(conn, r)
+            r["note"] = rec.regularity_note(r, r["txs"])
         today = date.today()
         end = today.replace(day=_cal.monthrange(today.year, today.month)[1])
         others = [dict(r) for r in conn.execute(

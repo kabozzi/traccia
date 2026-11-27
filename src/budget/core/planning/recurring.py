@@ -219,3 +219,44 @@ def upcoming(conn: sqlite3.Connection, start: date, end: date, account_id: int |
                 out.append(Occurrence(r["id"], r["name"], due, r["expected_amount_cents"], r["status"] == "confirmed"))
             due = next_date(due, r["cadence"], r["interval_days"], anchor)
     return sorted(out, key=lambda o: o.due)
+
+
+WEEKDAYS_IT = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"]
+
+
+def matching_transactions(conn: sqlite3.Connection, r: sqlite3.Row | dict, today: date | None = None) -> list[dict]:
+    """I movimenti che compongono una ricorrenza (stessi criteri del riconoscimento)."""
+    today = today or date.today()
+    since = (today - timedelta(days=LOOKBACK_DAYS)).isoformat()
+    sign = "< 0" if r["direction"] == "out" else "> 0"
+    q = (f"SELECT id, booking_date, amount_cents, description_clean, description_raw, bank_category FROM transactions"
+         f" WHERE account_id=? AND booking_date >= ? AND amount_cents {sign} AND kind IN ('expense','income')"
+         f" AND source NOT IN ('system','reconcile') AND category_source != 'system'"
+         f" AND lower(trim(COALESCE(NULLIF(merchant,''), NULLIF(counterparty,''), ''))) = ?")
+    params: list = [r["account_id"], since, r["match_value"]]
+    if r["amount_key_cents"]:
+        q += " AND amount_cents = ?"
+        params.append(r["amount_key_cents"])
+    rows = [dict(x) for x in conn.execute(q + " ORDER BY booking_date", params)]
+    prev = None
+    for x in rows:
+        d = date.fromisoformat(x["booking_date"])
+        x["weekday"] = WEEKDAYS_IT[d.weekday()]
+        x["gap_days"] = (d - prev).days if prev else None
+        prev = d
+    return rows
+
+
+def regularity_note(r: sqlite3.Row | dict, txs: list[dict]) -> str:
+    if not txs:
+        return ""
+    days = [date.fromisoformat(t["booking_date"]) for t in txs]
+    gaps = [t["gap_days"] for t in txs if t["gap_days"]]
+    if r["cadence"] == "weekly":
+        wd = statistics.mode(d.weekday() for d in days)
+        same = sum(1 for d in days if d.weekday() == wd)
+        return f"di solito di {WEEKDAYS_IT[wd]} ({same} volte su {len(days)}), ogni {round(statistics.median(gaps))} giorni circa"
+    dom = [d.day for d in days]
+    spread = max(dom) - min(dom)
+    when = f"sempre il giorno {dom[0]}" if spread == 0 else f"tra il giorno {min(dom)} e il {max(dom)} del mese"
+    return f"{when}, ogni {round(statistics.median(gaps))} giorni circa" if gaps else when

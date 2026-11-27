@@ -227,3 +227,15 @@ def test_stale_proposals_removed_but_choices_kept(conn):
         st = rec.refresh(conn, TODAY)
     assert st["removed"] == 1
     assert [r["match_value"] for r in conn.execute("SELECT * FROM recurring")] == ["rata finta"]
+
+
+def test_matching_transactions_and_note(conn):
+    with transaction(conn):
+        _monthly(conn, "PayPal", -1099, [8, 9, 10], day=25)
+        _monthly(conn, "PayPal", -899, [8, 9, 10, 11], day=12)
+        rec.refresh(conn, TODAY)
+    r = conn.execute("SELECT * FROM recurring WHERE amount_key_cents=-1099").fetchone()
+    txs = rec.matching_transactions(conn, r, TODAY)
+    assert [t["booking_date"] for t in txs] == ["2026-08-25", "2026-09-25", "2026-10-25"]   # non i -8,99 €
+    assert all(t["amount_cents"] == -1099 for t in txs) and txs[1]["gap_days"] == 31
+    assert rec.regularity_note(r, txs).startswith("sempre il giorno 25")

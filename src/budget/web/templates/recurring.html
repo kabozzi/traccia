@@ -20,7 +20,7 @@
 <thead><tr><th>Nome</th><th>Conto</th><th>Frequenza</th><th>Categoria</th><th>Ultima</th><th>Prossima</th><th class="num">Importo</th><th></th></tr></thead>
 <tbody>{% for r in group %}
 <tr class="{{ 'off' if status == 'ignored' }}">
-  <td>{{ r.name }}<div class="muted small">{{ r.occurrences }} volte dal {{ r.first_date|date_it }}</div></td>
+  <td>{{ r.name }}<div class="muted small">{{ r.occurrences }} volte dal {{ r.first_date|date_it }}{% if r.note %} · {{ r.note }}{% endif %}</div></td>
   <td>{{ r.account }}</td><td>{{ cadence_it[r.cadence] }}</td><td>{{ r.cat or '—' }}</td>
   <td>{{ r.last_date|date_it }}</td><td>{{ r.next_due|date_it if status != 'ignored' else '—' }}</td>
   <td class="num {{ 'pos' if r.expected_amount_cents > 0 }}">{{ r.expected_amount_cents|eur }}</td>
@@ -29,7 +29,19 @@
     {% if status != 'ignored' %}<button name="status" value="ignored" class="ghost">Ignora</button>{% endif %}
     {% if status == 'ignored' %}<button name="status" value="proposed" class="ghost">Ripristina</button>{% endif %}
   </form></td>
-</tr>{% endfor %}</tbody></table></section>
+</tr>
+{% if r.txs %}<tr class="occrow {{ 'off' if status == 'ignored' }}"><td colspan="8">
+  <details class="occ"><summary>vedi i {{ r.txs|length }} addebiti</summary>
+    <table class="data mini"><thead><tr><th>Data</th><th>Giorno</th><th class="num">Dopo</th><th class="num">Importo</th><th>Descrizione della banca</th></tr></thead>
+    <tbody>{% for t in r.txs|reverse %}<tr>
+      <td>{{ t.booking_date|date_it }}</td><td>{{ t.weekday }}</td>
+      <td class="num muted">{{ (t.gap_days ~ ' gg') if t.gap_days else '—' }}</td>
+      <td class="num {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</td>
+      <td class="raw" title="{{ t.description_raw }}">{{ t.description_raw or t.description_clean }}</td>
+    </tr>{% endfor %}</tbody></table>
+  </details>
+</td></tr>{% endif %}
+{% endfor %}</tbody></table></section>
 {% endif %}
 {% else %}{% endfor %}
 {% if not rows %}<div class="card">

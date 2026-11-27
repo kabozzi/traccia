@@ -162,3 +162,13 @@ table.heat td.hc[data-i="4"] a, table.heat td.hc[data-i="5"] a { color: #fff; }
 .bparent { margin-top: 6px; }
 details.card summary { margin: 0; cursor: pointer; }
 details.card .budgetcat { padding: 6px 0; border-top: 1px solid var(--grid); }
+details.occ summary { cursor: pointer; color: var(--accent); font-size: 12px; margin-top: 4px; }
+table.mini { margin-top: 6px; font-size: 12px; background: transparent; }
+table.mini td, table.mini th { padding: 4px 6px; }
+table.mini td.raw { color: var(--text-secondary); max-width: 520px; }
+tr.occrow td { padding-top: 0; }
+table.data tr:has(+ tr.occrow) td { border-bottom: 0; }
+table.mini td.raw { max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.mini { width: 100%; table-layout: fixed; }
+table.mini th:nth-child(1) { width: 92px; } table.mini th:nth-child(2) { width: 52px; }
+table.mini th:nth-child(3) { width: 62px; } table.mini th:nth-child(4) { width: 90px; }
