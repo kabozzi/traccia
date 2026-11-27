@@ -1,0 +1,27 @@
+# Segreti e configurazione locale: MAI in Git
+.env
+config.toml
+secrets/
+*.pem
+*.key
+
+# Dati reali: MAI in Git
+sample/
+*.sqlite3
+*.sqlite3-*
+*.db
+data/
+backups/
+*.xlsx
+*.csv
+!tests/fixtures/**
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+.DS_Store

@@ -1,0 +1,11 @@
+# Copia in config.toml. Qui solo comportamento, nessun segreto.
+
+[accounts]
+bank = "MPS"        # nome del conto bancario predefinito per l'import
+cash = "Contanti"   # conto contanti (destinazione dei prelievi ATM)
+
+[import]
+max_upload_mb = 10
+
+[web]
+session_hours = 12
