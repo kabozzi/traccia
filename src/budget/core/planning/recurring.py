@@ -150,8 +150,9 @@ def detect(conn: sqlite3.Connection, today: date | None = None) -> list[Candidat
 
 def refresh(conn: sqlite3.Connection, today: date | None = None) -> dict:
     """Aggiorna le proposte. Non tocca stato e nome scelti dall'utente."""
-    stats = {"new": 0, "updated": 0, "removed": 0}
+    stats = {"new": 0, "updated": 0, "removed": 0, "renamed": 0}
     found = detect(conn, today)
+    stats["renamed"] = _adopt_generic_choices(conn, found)
     keys = {(c.account_id, c.match_field, c.match_value, c.amount_key_cents) for c in found}
     for r in conn.execute("SELECT * FROM recurring WHERE status='proposed'").fetchall():
         if (r["account_id"], r["match_field"], r["match_value"], r["amount_key_cents"]) not in keys:
@@ -178,6 +179,30 @@ def refresh(conn: sqlite3.Connection, today: date | None = None) -> dict:
                  c.first_date.isoformat(), c.last_date.isoformat(), c.next_due.isoformat(), now_iso(), row["id"]))
             stats["updated"] += 1
     return stats
+
+
+GENERIC_PAYEES = ("paypal",)   # intermediari: quando il vero esercente diventa noto, la ricorrenza va trasferita
+
+
+def _adopt_generic_choices(conn: sqlite3.Connection, found: list[Candidate]) -> int:
+    """Se una ricorrenza confermata/ignorata era intestata a un intermediario (es. "PayPal 10,99 €") e ora lo
+    stesso addebito risulta con il nome vero (es. "Spotify"), la scelta dell'utente passa alla nuova ricorrenza."""
+    moved = 0
+    for old in conn.execute(
+            f"SELECT * FROM recurring WHERE status IN ('confirmed','ignored') AND lower(match_value) IN "
+            f"({','.join('?' * len(GENERIC_PAYEES))})", GENERIC_PAYEES).fetchall():
+        match = [c for c in found if c.account_id == old["account_id"] and c.match_value not in GENERIC_PAYEES
+                 and c.expected_amount_cents == old["expected_amount_cents"] and c.cadence == old["cadence"]]
+        if len(match) != 1:
+            continue
+        c = match[0]
+        conn.execute("DELETE FROM recurring WHERE account_id=? AND match_field=? AND match_value=? AND amount_key_cents=?"
+                     " AND status='proposed'", (c.account_id, c.match_field, c.match_value, c.amount_key_cents))
+        conn.execute("UPDATE recurring SET match_field=?, match_value=?, amount_key_cents=?, name=?, category_id=COALESCE(?, category_id),"
+                     " updated_at=? WHERE id=?",
+                     (c.match_field, c.match_value, c.amount_key_cents, c.name, c.category_id, now_iso(), old["id"]))
+        moved += 1
+    return moved
 
 
 def set_status(conn: sqlite3.Connection, rec_id: int, status: str) -> None:

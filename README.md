@@ -207,6 +207,16 @@ consenso può annullare il precedente: usa sempre *Rinnova consenso* dall'app.
 
 Comandi: `budget bank status | link | renew | callback | history | skip-history | sync`.
 
+## PayPal (facoltativo, sola lettura)
+
+Gli addebiti PayPal sul conto mostrano solo «PayPal». Collegando PayPal tramite Enable Banking
+(pagina *Banca* › *Collega PayPal*; prima va abilitato nel Control Panel con *Link accounts* →
+Italy / PayPal / personal) l'app legge i pagamenti PayPal e **rinomina l'addebito sul conto** con il
+vero esercente (es. «Spotify (via PayPal)»), poi riapplica le regole. Riconosce anche i
+trasferimenti dal saldo PayPal al conto. Le spese **non vengono contate due volte**: PayPal non è un
+conto con saldo, serve solo a dare i nomi. Le ricorrenze confermate come «PayPal» passano da sole
+al nome vero. Abbinamento: stesso importo, addebito bancario fino a 6 giorni dopo il pagamento PayPal.
+
 ## Budget, ricorrenze, previsione e report
 
 - **Budget** (pagina *Budget*): importo mensile per categoria o sottocategoria, valido dal mese scelto

@@ -239,3 +239,16 @@ def test_matching_transactions_and_note(conn):
     assert [t["booking_date"] for t in txs] == ["2026-08-25", "2026-09-25", "2026-10-25"]   # non i -8,99 €
     assert all(t["amount_cents"] == -1099 for t in txs) and txs[1]["gap_days"] == 31
     assert rec.regularity_note(r, txs).startswith("sempre il giorno 25")
+
+
+def test_confirmed_generic_paypal_moves_to_real_merchant(conn):
+    with transaction(conn):
+        _monthly(conn, "PayPal", -1099, [8, 9, 10], day=25)
+        rec.refresh(conn, TODAY)
+        rid = conn.execute("SELECT id FROM recurring").fetchone()[0]
+        rec.set_status(conn, rid, "confirmed")
+        conn.execute("UPDATE transactions SET merchant='Streaming Finto AB' WHERE merchant='PayPal'")   # arricchimento
+        st = rec.refresh(conn, TODAY)
+    rows = conn.execute("SELECT * FROM recurring").fetchall()
+    assert st["renamed"] == 1 and len(rows) == 1
+    assert (rows[0]["id"], rows[0]["status"], rows[0]["match_value"]) == (rid, "confirmed", "streaming finto ab")
