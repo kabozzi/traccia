@@ -154,8 +154,15 @@ class EnableBankingClient:
         for b in res.get("balances", []):
             amt = b.get("balance_amount") or {}
             btype = (b.get("balance_type") or "").upper()
-            kind = "booked" if btype in ("CLBD", "ITBD", "OPBD", "XPCD") else (
-                "available" if btype in ("ITAV", "CLAV", "FWAV") else "other")
+            label = (b.get("name") or "").lower()
+            # MPS manda XPCD «Expected» (segue il contabile) e OTHR «authorised» (= disponibile:
+            # contabile meno i pagamenti con carta in attesa)
+            if btype in ("CLBD", "ITBD", "OPBD", "XPCD"):
+                kind = "booked"
+            elif btype in ("ITAV", "CLAV", "FWAV") or (btype == "OTHR" and "authori" in label):
+                kind = "available"
+            else:
+                kind = "other"
             out.append(BankBalance(int((Decimal(str(amt.get("amount", "0"))) * 100).to_integral_value()),
                                    amt.get("currency", "EUR"), kind,
                                    date.fromisoformat(b["reference_date"][:10]) if b.get("reference_date") else None))

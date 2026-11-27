@@ -92,7 +92,8 @@ def month_end_forecast(conn: sqlite3.Connection, account_id: int | None, today: 
     month_start = today.replace(day=1)
     month_end = today.replace(day=calendar.monthrange(today.year, today.month)[1])
     bals = balances(conn, as_of=today)
-    bal = sum(b.balance_cents for b in bals if (b.id == account_id if account_id else True))
+    # si parte dal disponibile (contabile meno i pagamenti in attesa) quando la banca lo fornisce
+    bal = sum(b.shown_cents for b in bals if (b.id == account_id if account_id else True))
     occ = upcoming(conn, month_start, month_end, account_id, today=today)
     rec_in = sum(o.amount_cents for o in occ if o.amount_cents > 0)
     rec_out = sum(o.amount_cents for o in occ if o.amount_cents < 0)

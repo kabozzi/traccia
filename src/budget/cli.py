@@ -88,6 +88,8 @@ def cmd_accounts(s: Settings, a) -> int:
     bals = balances(conn)
     for b in bals:
         extra = f"  (banca {format_eur(b.bank_balance_cents)} al {b.bank_balance_as_of})" if b.bank_balance_cents is not None else ""
+        if b.available_cents is not None:
+            extra += f"  disponibile {format_eur(b.available_cents)}"
         print(f"{b.name:<12} {b.iban_masked or '':<16} {format_eur(b.balance_cents):>14}{extra}")
     print(f"{'Totale':<29} {format_eur(total(bals)):>14}")
     return 0

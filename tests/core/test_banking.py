@@ -377,3 +377,40 @@ def test_enrichment_matches_withdrawal_to_bank(conn):
     st = sync_enrichment(conn, bank, store, cid, TODAY)
     assert st.matched == 1
     assert conn.execute("SELECT description_clean FROM transactions WHERE amount_cents=6000").fetchone()[0] == "Dal saldo PayPal al conto"
+
+
+def test_mps_balance_types_mapping():
+    import io, json
+    from budget.adapters.bank.enablebanking import EnableBankingClient
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    import tempfile, os
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    f = tempfile.NamedTemporaryFile(delete=False, suffix=".pem")
+    f.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    f.close(); os.chmod(f.name, 0o600)
+
+    class R(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+    body = {"balances": [
+        {"balance_type": "OTHR", "name": 'Balance of type "authorised"', "balance_amount": {"amount": "933.70", "currency": "EUR"}},
+        {"balance_type": "XPCD", "name": "Expected balance", "balance_amount": {"amount": "1000.00", "currency": "EUR"}}]}
+    c = EnableBankingClient("app", f.name, opener=lambda req, timeout: R(json.dumps(body).encode()))
+    kinds = {b.balance_type: b.amount_cents for b in c.balances("uid")}
+    assert kinds == {"available": 93370, "booked": 100000}
+
+
+def test_dashboard_uses_available(conn):
+    from budget.core.accounts import balances
+    bank, store = FakeBank([btx("E1", TODAY.isoformat(), -1000, "x")]), MemorySessionStore()
+
+    def bal(uid):
+        return [BankBalance(123456, "EUR", "booked", None), BankBalance(120000, "EUR", "available", None)]
+    bank.balances = bal
+    cid = link(conn, bank, store).connection_id
+    with transaction(conn):
+        skip_history(conn, cid)
+    sync_connection(conn, bank, store, cid, TODAY)
+    b = {x.name: x for x in balances(conn)}["MPS"]
+    assert (b.balance_cents, b.available_cents, b.shown_cents, b.pending_cents) == (123456, 120000, 120000, -3456)

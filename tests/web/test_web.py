@@ -179,7 +179,7 @@ def test_account_selector_filters_views(client):
     _import(client, tok)
     client.post("/contanti", data={"csrf": tok, "action": "add", "text": "3,30 caffè ieri"})
     home = client.get("/?month=2026-03").text
-    assert 'id="account_id"' in home and "Panoramica · MPS" in home and "Saldo MPS" in home
+    assert 'id="account_id"' in home and "Panoramica · MPS" in home and "Disponibile MPS" in home and "contabile" in home
     # MPS: la spesa in contanti non compare
     assert "Caffè" not in client.get("/movimenti").text
     cash_id = re.search(r'<option value="(\d+)"[^>]*>Contanti</option>', home).group(1)

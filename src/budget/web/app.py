@@ -245,7 +245,7 @@ def create_app(settings: Settings) -> FastAPI:
         budgets = budget_status(conn, month, acc_id)
         return render(
             request, "dashboard.html", forecast=forecast, budgets=budgets[:6], month=month, prev_month=q.shift_month(month, -1),
-            next_month=q.shift_month(month, 1), balances=shown, total=acc.total(shown),
+            next_month=q.shift_month(month, 1), balances=shown, total=acc.total_shown(shown),
             account=shown[0] if acc_id and shown else None,
             cur=cur, prev=prev, totals=totals, chart=income_expense_svg(totals, link_base="/?month=", current=month),
             chart_mobile=income_expense_svg(totals[-6:], width=380, height=230, link_base="/?month=", current=month),

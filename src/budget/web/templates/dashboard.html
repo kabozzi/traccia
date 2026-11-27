@@ -21,11 +21,12 @@
 
 <section class="tiles">
   {% if account %}
-  <div class="tile"><span class="lbl">Saldo {{ account.name }}</span><span class="big">{{ account.balance_cents|eur }}</span>
-    <span class="sub">{% if account.iban_masked %}{{ account.iban_masked }}{% endif %}{% if account.bank_balance_as_of %} · banca al {{ account.bank_balance_as_of|date_it }}{% endif %}</span></div>
+  <div class="tile"><span class="lbl">{{ 'Disponibile' if account.available_cents is not none else 'Saldo' }} {{ account.name }}</span>
+    <span class="big">{{ account.shown_cents|eur }}</span>
+    <span class="sub">{% if account.available_cents is not none %}contabile {{ account.balance_cents|eur }}{% if account.pending_cents %} · in attesa {{ account.pending_cents|eur(true) }}{% endif %} · banca al {{ account.available_as_of|date_it }}{% else %}{% if account.iban_masked %}{{ account.iban_masked }}{% endif %}{% if account.bank_balance_as_of %} · banca al {{ account.bank_balance_as_of|date_it }}{% endif %}{% endif %}</span></div>
   {% else %}
-  <div class="tile"><span class="lbl">Saldo totale</span><span class="big">{{ total|eur }}</span>
-    <span class="sub">{% for b in balances %}{{ b.name }} {{ b.balance_cents|eur }}{% if not loop.last %} · {% endif %}{% endfor %}</span></div>
+  <div class="tile"><span class="lbl">Disponibile totale</span><span class="big">{{ total|eur }}</span>
+    <span class="sub">{% for b in balances %}{{ b.name }} {{ b.shown_cents|eur }}{% if not loop.last %} · {% endif %}{% endfor %}</span></div>
   {% endif %}
   <a class="tile link" href="/movimenti?month={{ month }}{% if account %}&account={{ account.id }}{% else %}&account={% endif %}&tipo=entrate"><span class="lbl">Entrate {{ month_label(month) }}</span><span class="big">{{ cur.income_cents|eur }}</span>
     <span class="sub">mese prec. {{ prev.income_cents|eur }} · vedi elenco →</span></a>
