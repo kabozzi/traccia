@@ -32,5 +32,12 @@
 </tr>{% endfor %}</tbody></table></section>
 {% endif %}
 {% else %}{% endfor %}
-{% if not rows %}<div class="card"><p class="muted">Nessuna ricorrenza trovata. Servono almeno 3 movimenti regolari della stessa controparte.</p></div>{% endif %}
+{% if not rows %}<div class="card">
+  <p>Nessuna ricorrenza su questo conto{% if not others %}: servono almeno 3 movimenti regolari della stessa controparte{% endif %}.</p>
+  {% if others %}<p>Ce ne sono su altri conti:</p>
+  <div class="row">{% for o in others %}
+    <form method="post" action="/conto"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="account_id" value="{{ o.id }}"><input type="hidden" name="back" value="/ricorrenze">
+      <button>Vai a {{ o.name }} ({{ o.n }})</button></form>{% endfor %}</div>{% endif %}
+</div>{% elif others %}<p class="muted">Altre ricorrenze su: {% for o in others %}{{ o.name }} ({{ o.n }}){% if not loop.last %}, {% endif %}{% endfor %} — cambia conto in alto per vederle.</p>{% endif %}
 {% endblock %}

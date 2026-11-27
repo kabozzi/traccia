@@ -243,3 +243,26 @@ def test_recurring_and_report_pages(client):
     assert csv.status_code == 200 and b"Spesa alimentare" in csv.content and b"45,20" in csv.content
     x = client.get("/report?month=2026-03&months=3&table=contanti&format=xlsx")
     assert x.content[:2] == b"PK"
+
+
+def test_recurring_page_points_to_other_accounts(client):
+    from budget.core.db.connection import connect
+
+    tok = login(client)
+    _import(client, tok)
+    db = connect(client.app.state.settings.db_path)
+    db.execute("INSERT INTO recurring(account_id, match_field, match_value, name, direction, cadence, interval_days,"
+               " expected_amount_cents, last_date, next_due) VALUES (1,'merchant','streaming finto','Streaming Finto',"
+               "'out','monthly',30,-1299,'2026-03-05','2026-04-05')")
+    db.close()
+    page = client.get("/ricorrenze").text
+    assert "Streaming Finto" in page and "Conferma" in page
+    cash_id = re.search(r'<option value="(\d+)"[^>]*>Contanti</option>', page).group(1)
+    r = client.post("/conto", data={"csrf": tok, "account_id": cash_id, "back": "/ricorrenze"}, follow_redirects=False)
+    assert r.headers["location"] == "/ricorrenze"
+    page = client.get("/ricorrenze").text
+    assert "Nessuna ricorrenza su questo conto" in page and "Vai a MPS (1)" in page
+    rid = 1
+    client.post("/conto", data={"csrf": tok, "account_id": "1", "back": "/ricorrenze"})
+    r = client.post(f"/ricorrenze/{rid}", data={"csrf": tok, "status": "confirmed"}, follow_redirects=True)
+    assert "Confermate (1)" in r.text

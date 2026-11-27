@@ -39,6 +39,7 @@ FIELD_LABELS = {"description": "Descrizione", "merchant": "Esercente", "counterp
                 "bank_category": "Causale"}
 MATCH_LABELS = {"contains": "contiene", "equals": "è uguale a", "starts_with": "inizia con", "regex": "regex"}
 DIR_LABELS = {"any": "entrate e uscite", "out": "solo uscite", "in": "solo entrate"}
+ACCOUNT_PAGES = ("/", "/movimenti", "/da-rivedere", "/budget", "/ricorrenze", "/report")   # pagine che seguono il conto scelto
 
 
 class LoginRequired(Exception):
@@ -68,6 +69,7 @@ def create_app(settings: Settings) -> FastAPI:
         raise RuntimeError("password o segreto di sessione mancanti: esegui `budget set-password`")
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.settings = settings
     app.add_middleware(
         SessionMiddleware, secret_key=settings.session_secret, session_cookie="budget_session",
         max_age=int(settings.section("web").get("session_hours", 12)) * 3600,
@@ -206,7 +208,7 @@ def create_app(settings: Settings) -> FastAPI:
             request.session["account_id"] = "all"
         elif account_id.isdigit() and any(a["id"] == int(account_id) for a in nav_accounts()):
             request.session["account_id"] = int(account_id)
-        target = back if back in ("/", "/movimenti", "/da-rivedere") else "/"
+        target = back if back in ACCOUNT_PAGES else "/"
         return RedirectResponse(target, status_code=303)
 
     # ------------------------------------------------------------- dashboard
@@ -526,7 +528,11 @@ def create_app(settings: Settings) -> FastAPI:
                                               (acc_id,) if acc_id else ())]
         today = date.today()
         end = today.replace(day=_cal.monthrange(today.year, today.month)[1])
-        return render(request, "recurring.html", rows=rows, cadence_it=rec.CADENCE_IT,
+        others = [dict(r) for r in conn.execute(
+            "SELECT a.id, a.name, COUNT(*) n FROM recurring r JOIN accounts a ON a.id=r.account_id"
+            " WHERE r.status != 'ignored'" + (" AND r.account_id != ?" if acc_id else " AND 0") +
+            " GROUP BY a.id ORDER BY a.sort_order", (acc_id,) if acc_id else ())]
+        return render(request, "recurring.html", rows=rows, cadence_it=rec.CADENCE_IT, others=others,
                       upcoming=rec.upcoming(conn, today, end, acc_id))
 
     @app.post("/ricorrenze/aggiorna", dependencies=[Depends(user), Depends(check_csrf)])
