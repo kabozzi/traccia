@@ -474,7 +474,7 @@ def run_history(conn: sqlite3.Connection, client: BankClient, store: SessionStor
         conn.execute("UPDATE bank_connections SET last_error=?, updated_at=? WHERE id=?", (str(exc)[:300], now_iso(), cid))
         conn.execute("UPDATE sync_runs SET status='error', error=?, finished_at=? WHERE id=?", (str(exc)[:300], now_iso(), run_id))
         raise
-    conn.execute("UPDATE bank_connections SET history_status='done', history_done_at=?, history_cursor=NULL,"
+    conn.execute("UPDATE bank_connections SET history_status='done', history_done_at=?, history_cursor=NULL, last_error=NULL,"
                  " last_success_sync_at=?, last_synced_date=?, updated_at=? WHERE id=?",
                  (now_iso(), now_iso(), today.isoformat(), now_iso(), cid))
     conn.execute("UPDATE sync_runs SET status='ok', tx_new=?, tx_dup=?, tx_linked=?, pages=?, finished_at=? WHERE id=?",
