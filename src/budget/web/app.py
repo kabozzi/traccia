@@ -299,9 +299,9 @@ def create_app(settings: Settings) -> FastAPI:
         for r in conn.execute("SELECT * FROM bank_connections ORDER BY id"):
             d = dict(r)
             d["days_left"] = days_left(r["valid_until"], now)
-            d["accounts"] = [x["name"] for x in conn.execute(
-                "SELECT a.name FROM bank_connection_accounts b JOIN accounts a ON a.id=b.account_id"
-                " WHERE b.connection_id=?", (r["id"],))]
+            d["accounts"] = [dict(x) for x in conn.execute(
+                "SELECT a.id, a.name, a.kind, b.enabled, b.label FROM bank_connection_accounts b"
+                " JOIN accounts a ON a.id=b.account_id WHERE b.connection_id=? ORDER BY b.enabled DESC, a.id", (r["id"],))]
             conns.append(d)
         runs = conn.execute("SELECT * FROM sync_runs ORDER BY id DESC LIMIT 10").fetchall()
         gaps = conn.execute("SELECT * FROM coverage_gaps WHERE resolved_at IS NULL").fetchall()
@@ -395,6 +395,18 @@ def create_app(settings: Settings) -> FastAPI:
             with transaction(conn):
                 skip_history(conn, row["id"])
             flash(request, "Storico saltato. La sincronizzazione copre gli ultimi 89 giorni.")
+        return RedirectResponse("/banca", status_code=303)
+
+    @app.post("/banca/conto/{account_id}", dependencies=[Depends(user), Depends(check_csrf)])
+    def bank_toggle_account(request: Request, account_id: int, enabled: str = Form(...), conn=Depends(get_conn)):
+        from budget.core.banking.service import set_account_enabled
+
+        row = conn.execute("SELECT connection_id FROM bank_connection_accounts WHERE account_id=?", (account_id,)).fetchone()
+        if row:
+            with transaction(conn):
+                set_account_enabled(conn, row["connection_id"], account_id, enabled == "1")
+            flash(request, "Conto " + ("attivato: verrà sincronizzato da ora (ultimi 89 giorni)." if enabled == "1"
+                                       else "disattivato: non verrà più sincronizzato."))
         return RedirectResponse("/banca", status_code=303)
 
     @app.post("/banca/sincronizza", dependencies=[Depends(user), Depends(check_csrf)])

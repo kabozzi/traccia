@@ -127,9 +127,16 @@ class EnableBankingClient:
                 accounts.append(BankAccountRef(uid=a))
                 continue
             acc_id = a.get("account_id") or {}
-            accounts.append(BankAccountRef(uid=a.get("uid") or a.get("account_uid") or "",
-                                           iban=acc_id.get("iban") if isinstance(acc_id, dict) else None,
-                                           name=a.get("name"), currency=a.get("currency")))
+            iban = acc_id.get("iban") if isinstance(acc_id, dict) else None
+            other = (acc_id.get("other") or {}) if isinstance(acc_id, dict) else {}
+            ident = str(other.get("identification") or a.get("masked_pan") or "")
+            digits = "".join(ch for ch in ident if ch.isdigit())
+            is_card = (str(a.get("cash_account_type") or "").upper() == "CARD"
+                       or str(other.get("scheme_name") or "").upper() in ("CPAN", "MPAN", "BBAN_CARD") or (not iban and ident))
+            accounts.append(BankAccountRef(uid=a.get("uid") or a.get("account_uid") or "", iban=iban,
+                                           name=a.get("name") or a.get("product"), currency=a.get("currency"),
+                                           masked_id=f"****{digits[-4:]}" if digits else None,
+                                           kind="card" if is_card and not iban else "bank"))
         access = res.get("access") or {}
         return BankSession(session_id=session_id or res.get("session_id", ""),
                            valid_until=access.get("valid_until") or res.get("valid_until"),

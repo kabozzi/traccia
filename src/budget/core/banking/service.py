@@ -134,25 +134,35 @@ class AuthResult:
     messages: list[str] = field(default_factory=list)
 
 
-def _map_account(conn: sqlite3.Connection, ref, aspsp_name: str) -> int:
+def _map_account(conn: sqlite3.Connection, ref, aspsp_name: str) -> tuple[int, bool]:
+    """Associa un conto della banca a un conto dell'app. Ritorna (account_id, era_già_presente)."""
     if ref.iban:
         h = iban_hash(ref.iban)
         row = conn.execute("SELECT id FROM accounts WHERE iban_hash=?", (h,)).fetchone()
         if row:
-            return row["id"]
+            return row["id"], True
         free = conn.execute("SELECT id FROM accounts WHERE kind='bank' AND iban_hash IS NULL ORDER BY id").fetchall()
-        if len(free) == 1:
+        if len(free) == 1 and not conn.execute(
+                "SELECT 1 FROM accounts WHERE kind='bank' AND iban_hash IS NOT NULL").fetchone():
             conn.execute("UPDATE accounts SET iban_hash=?, iban_masked=?, updated_at=? WHERE id=?",
                          (h, mask_iban(ref.iban), now_iso(), free[0]["id"]))
-            return free[0]["id"]
-        name = f"{aspsp_name[:20]} {mask_iban(ref.iban)[-4:]}"
-        cur = conn.execute("INSERT INTO accounts(name, kind, provider, iban_hash, iban_masked, sort_order)"
-                           " VALUES (?, 'bank', 'enablebanking', ?, ?, 5)", (name, h, mask_iban(ref.iban)))
-        return cur.lastrowid
-    banks = conn.execute("SELECT id FROM accounts WHERE kind='bank' ORDER BY sort_order, id").fetchall()
-    if len(banks) == 1:
-        return banks[0]["id"]
-    raise BankingError("impossibile associare il conto della banca: IBAN non fornito e più conti bancari presenti")
+            return free[0]["id"], True
+        name = f"{aspsp_name.split()[-1] if aspsp_name else 'Conto'} {mask_iban(ref.iban)[-4:]}"
+        if aspsp_name.lower().startswith("banca monte dei paschi"):
+            name = f"MPS {mask_iban(ref.iban)[-4:]}"
+        cur = conn.execute("INSERT INTO accounts(name, kind, provider, iban_hash, iban_masked, sort_order, is_active)"
+                           " VALUES (?, 'bank', 'enablebanking', ?, ?, 5, 1)", (name, h, mask_iban(ref.iban)))
+        return cur.lastrowid, False
+    ident = ref.masked_id or (f"…{ref.uid[-4:]}" if ref.uid else "")
+    key = hashlib.sha256(f"uid:{ref.uid}".encode()).hexdigest()
+    row = conn.execute("SELECT id FROM accounts WHERE external_uid=?", (key,)).fetchone()
+    if row:
+        return row["id"], True
+    kind = "card" if ref.kind == "card" else "other"
+    name = f"Carta {ident}".strip() if kind == "card" else f"Conto {ident}".strip()
+    cur = conn.execute("INSERT INTO accounts(name, kind, provider, external_uid, number_masked, sort_order, is_active)"
+                       " VALUES (?, ?, 'enablebanking', ?, ?, 6, 1)", (name, kind, key, ref.masked_id))
+    return cur.lastrowid, False
 
 
 def complete_auth(conn: sqlite3.Connection, client: BankClient, store: SessionStore, callback: str,
@@ -194,14 +204,26 @@ def complete_auth(conn: sqlite3.Connection, client: BankClient, store: SessionSt
         cid = cur.lastrowid
     store.set(cid, session.session_id)
 
+    previous = {r["account_id"]: r["enabled"] for r in conn.execute(
+        "SELECT account_id, enabled FROM bank_connection_accounts WHERE connection_id=?", (cid,))}
     conn.execute("DELETE FROM bank_connection_accounts WHERE connection_id=?", (cid,))
-    names = []
+    names, disabled = [], []
+    single = len(session.accounts) == 1
     for ref in session.accounts:
-        acc_id = _map_account(conn, ref, req["aspsp_name"])
-        conn.execute("INSERT OR REPLACE INTO bank_connection_accounts(connection_id, account_id, provider_account_uid)"
-                     " VALUES (?,?,?)", (cid, acc_id, ref.uid))
+        acc_id, existed = _map_account(conn, ref, req["aspsp_name"])
+        # al rinnovo si mantiene la scelta precedente; al primo collegamento si attivano solo i conti
+        # già presenti nell'app (es. MPS importato da Excel) o l'unico conto della sessione
+        enabled = previous.get(acc_id, 1 if (existed or single) else 0)
+        label = ref.name or ("carta" if ref.kind == "card" else None)
+        conn.execute("INSERT OR REPLACE INTO bank_connection_accounts(connection_id, account_id, provider_account_uid,"
+                     " enabled, label) VALUES (?,?,?,?,?)", (cid, acc_id, ref.uid, enabled, label))
         conn.execute("UPDATE accounts SET provider='enablebanking', updated_at=? WHERE id=?", (now_iso(), acc_id))
-        names.append(conn.execute("SELECT name FROM accounts WHERE id=?", (acc_id,)).fetchone()["name"])
+        if not existed:
+            conn.execute("UPDATE accounts SET is_active=? WHERE id=?", (enabled, acc_id))
+        name = conn.execute("SELECT name FROM accounts WHERE id=?", (acc_id,)).fetchone()["name"]
+        (names if enabled else disabled).append(name)
+    if not names and session.accounts:
+        raise BankingError("nessun conto da sincronizzare: attivane uno dalla pagina Banca")
 
     row = connection_by_id(conn, cid)
     history_ready = False
@@ -209,6 +231,10 @@ def complete_auth(conn: sqlite3.Connection, client: BankClient, store: SessionSt
         conn.execute("UPDATE bank_connections SET history_status='ready', updated_at=? WHERE id=?", (now_iso(), cid))
         history_ready = True
     res = AuthResult(cid, req["purpose"], names, valid_until, history_ready)
+    if disabled:
+        res.messages.append(f"Altri conti trovati e NON sincronizzati: {', '.join(disabled)}. "
+                            "Puoi attivarli dalla pagina Banca (attenzione alle carte: le loro spese arrivano già "
+                            "sul conto come addebito mensile).")
 
     if row["last_synced_date"]:
         gap = (now.date() - date.fromisoformat(row["last_synced_date"])).days
@@ -334,7 +360,7 @@ def sync_connection(conn: sqlite3.Connection, client: BankClient, store: Session
     else:
         date_from = earliest
     res = SyncResult(cid, kind, date_from.isoformat(), today.isoformat(), TxCounts())
-    accounts = conn.execute("SELECT * FROM bank_connection_accounts WHERE connection_id=?", (cid,)).fetchall()
+    accounts = conn.execute("SELECT * FROM bank_connection_accounts WHERE connection_id=? AND enabled=1", (cid,)).fetchall()
 
     run_id = conn.execute("INSERT INTO sync_runs(connection_id, kind, date_from, date_to, status) VALUES (?,?,?,?, 'running')",
                           (cid, kind, res.date_from, res.date_to)).lastrowid
@@ -388,7 +414,8 @@ def plan_history(conn: sqlite3.Connection, cid: int, today: date, date_from: dat
     if row["history_status"] not in ("ready", "in_progress"):
         raise BankingError(f"storico non disponibile (stato: {row['history_status']}): si può scaricare una volta sola")
     names = [r["name"] for r in conn.execute(
-        "SELECT a.name FROM bank_connection_accounts b JOIN accounts a ON a.id=b.account_id WHERE b.connection_id=?", (cid,))]
+        "SELECT a.name FROM bank_connection_accounts b JOIN accounts a ON a.id=b.account_id"
+        " WHERE b.connection_id=? AND b.enabled=1", (cid,))]
     return HistoryPlan(cid, names, date_from.isoformat() if date_from else None, today.isoformat(),
                        resume=row["history_status"] == "in_progress")
 
@@ -400,7 +427,8 @@ def run_history(conn: sqlite3.Connection, client: BankClient, store: SessionStor
     plan = plan_history(conn, cid, today, date_from)
     _session_or_fail(store, cid)
     row = connection_by_id(conn, cid)
-    accounts = conn.execute("SELECT * FROM bank_connection_accounts WHERE connection_id=? ORDER BY account_id", (cid,)).fetchall()
+    accounts = conn.execute("SELECT * FROM bank_connection_accounts WHERE connection_id=? AND enabled=1"
+                            " ORDER BY account_id", (cid,)).fetchall()
     res = SyncResult(cid, "history", plan.date_from, plan.date_to, TxCounts())
     # cursore salvato: "<account_id>|<continuation_key>" dell'ultima pagina importata
     saved = row["history_cursor"]
@@ -495,3 +523,10 @@ def consent_messages(conn: sqlite3.Connection, now: datetime, renew_link: str) -
             minimal="Budget: il consenso della banca sta per scadere.", link=renew_link,
             dedup_key=f"consent_expiring:{row['id']}:{row['valid_until']}:{threshold}"))
     return out
+
+
+def set_account_enabled(conn: sqlite3.Connection, cid: int, account_id: int, enabled: bool) -> None:
+    conn.execute("UPDATE bank_connection_accounts SET enabled=? WHERE connection_id=? AND account_id=?",
+                 (1 if enabled else 0, cid, account_id))
+    if enabled:
+        conn.execute("UPDATE accounts SET is_active=1, updated_at=? WHERE id=?", (now_iso(), account_id))

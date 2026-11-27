@@ -24,6 +24,8 @@ class BankAccountRef:
     iban: str | None = None         # solo in memoria
     name: str | None = None
     currency: str | None = None
+    masked_id: str | None = None    # es. "****0531" per le carte (niente IBAN)
+    kind: str = "bank"              # bank | card
 
 
 @dataclass

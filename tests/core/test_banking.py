@@ -248,3 +248,44 @@ def test_balances_stored_and_opening_recomputed(conn):
     from budget.core.accounts import balances
     b = {x.name: x for x in balances(conn)}["MPS"]
     assert b.bank_balance_cents == 123456 and b.balance_cents == 123456
+
+
+class MultiAccountBank(FakeBank):
+    def create_session(self, code):
+        return BankSession("sessione-finta-multi", (NOW + timedelta(days=180)).isoformat(), "AUTHORIZED", [
+            BankAccountRef("uid-main", FAKE_IBAN, "Conto corrente"),
+            BankAccountRef("uid-second", "IT02L1234512345123456789012", "Conto deposito"),
+            BankAccountRef("uid-card", None, "Carta di credito", masked_id="****0531", kind="card"),
+        ])
+
+
+def test_multi_account_only_known_enabled(conn):
+    # il conto principale è già noto (importato da Excel)
+    with transaction(conn):
+        import_statement(conn, parse_file(data=build_mps_xlsx([pos("2026-11-20", "Bar Finto", -1.5)]),
+                                          filename="x.xlsx"), "MPS")
+    bank, store = MultiAccountBank([btx("E1", TODAY.isoformat(), -700, "x")]), MemorySessionStore()
+    res = link(conn, bank, store)
+    assert res.accounts == ["MPS"] and "Carta ****0531" in res.messages[0] and "MPS 9012" in res.messages[0]
+    rows = {r["name"]: (r["enabled"], r["is_active"], r["kind"]) for r in conn.execute(
+        "SELECT a.name, b.enabled, a.is_active, a.kind FROM bank_connection_accounts b JOIN accounts a ON a.id=b.account_id")}
+    assert rows == {"MPS": (1, 1, "bank"), "MPS 9012": (0, 0, "bank"), "Carta ****0531": (0, 0, "card")}
+    with transaction(conn):
+        skip_history(conn, res.connection_id)
+    sync_connection(conn, bank, store, res.connection_id, TODAY)
+    uids = {c[0] for c in bank.calls if c[0] == "tx"}
+    assert len([c for c in bank.calls if c[0] == "tx"]) == 1   # solo il conto abilitato
+    # nessun IBAN in chiaro salvato
+    dump = "\n".join(str(tuple(r)) for r in conn.execute("SELECT * FROM accounts"))
+    assert "IT02L1234512345123456789012" not in dump
+    # al rinnovo la scelta resta
+    from budget.core.banking.service import set_account_enabled
+    card_id = conn.execute("SELECT id FROM accounts WHERE name='Carta ****0531'").fetchone()[0]
+    with transaction(conn):
+        set_account_enabled(conn, res.connection_id, card_id, True)
+        url = begin_auth(conn, bank, aspsp_name="Banca Monte dei Paschi di Siena", country="IT", purpose="renew",
+                         redirect_url="https://x/cb", validity_days=180, now=NOW)
+    st = url.split("state=")[1]
+    with transaction(conn):
+        res2 = complete_auth(conn, bank, store, f"https://x/cb?code=r&state={st}", now=NOW)
+    assert set(res2.accounts) == {"MPS", "Carta ****0531"}
