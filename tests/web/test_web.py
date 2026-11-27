@@ -128,8 +128,9 @@ def test_bank_page_link_flow_with_fake_bank(client, monkeypatch):
     page = client.get("/banca").text
     assert "Collega" in page and "style=" not in page
     r = client.post("/banca/collega", data={"csrf": tok}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].startswith("https://banca.finta.invalid/auth")
-    state = r.headers["location"].split("state=")[1]
+    assert r.status_code == 200 and 'href="https://banca.finta.invalid/auth' in r.text   # link, non redirect (CSP)
+    import re as _re
+    state = _re.search(r'state=([^"&]+)"', r.text).group(1)
     r = client.post("/banca/ritorno", data={"csrf": tok,
                     "callback_url": f"https://localhost:8766/enablebanking/callback?code=xyz&state={state}"},
                     follow_redirects=True)

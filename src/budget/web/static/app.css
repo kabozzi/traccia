@@ -94,3 +94,4 @@ details summary { cursor: pointer; color: var(--text-secondary); margin-top: 8px
 .two .card { display: flex; flex-direction: column; gap: 10px; }
 .big-inline { color: var(--text-secondary); }
 .wide { flex: 1; min-width: 320px; } .wide input { width: 100%; }
+a.button { display: inline-block; background: var(--accent); color: #fff; padding: 9px 16px; border-radius: 6px; font-weight: 600; }

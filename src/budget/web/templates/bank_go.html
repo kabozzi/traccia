@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h1>Accesso alla banca</h1>
+  <p>Ora vai sulla pagina della banca (tramite Enable Banking), accedi e autorizza la <strong>sola lettura</strong>.
+     Se ti chiede due consensi di seguito, completali entrambi.</p>
+  <p>Alla fine il browser mostrerà una pagina di errore: <strong>è normale</strong>, non chiuderla.</p>
+  <p><a id="bank-go" class="button" href="{{ url }}" rel="noreferrer">Vai alla banca →</a></p>
+</div>
+{% endblock %}

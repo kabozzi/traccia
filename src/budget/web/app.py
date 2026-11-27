@@ -328,7 +328,11 @@ def create_app(settings: Settings) -> FastAPI:
             flash(request, f"Impossibile avviare l'autorizzazione: {exc}", "err")
             return RedirectResponse("/banca", status_code=303)
         request.session["bank_auth_started"] = True
-        return RedirectResponse(url, status_code=303)
+        if request.method == "GET":
+            return RedirectResponse(url, status_code=303)
+        # dopo un POST, la CSP (form-action 'self') blocca il reindirizzamento verso un altro sito:
+        # mostriamo una pagina con un normale link (navigazione GET), aperto anche in automatico da app.js
+        return render(request, "bank_go.html", url=url)
 
     @app.post("/banca/collega", dependencies=[Depends(user), Depends(check_csrf)])
     def bank_link(request: Request, conn=Depends(get_conn)):
