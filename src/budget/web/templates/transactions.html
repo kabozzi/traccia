@@ -20,13 +20,24 @@
     <option value="entrate" {{ 'selected' if tipo == 'entrate' }}>Solo entrate</option>
     <option value="uscite" {{ 'selected' if tipo == 'uscite' }}>Solo uscite</option></select>
   <input type="search" name="text" placeholder="Cerca…" value="{{ f.q or '' }}">
+  <select name="sort" class="sortsel" aria-label="Ordina per">
+    {% for k, l in [('data','Data'),('importo','Importo'),('descrizione','Descrizione'),('categoria','Categoria'),('conto','Conto')] %}
+    <option value="{{ k }}" {{ 'selected' if sort == k }}>Ordina: {{ l }}</option>{% endfor %}</select>
+  <select name="dir" class="sortsel" aria-label="Direzione">
+    <option value="desc" {{ 'selected' if desc }}>decrescente</option><option value="asc" {{ 'selected' if not desc }}>crescente</option></select>
   <label class="chk"><input type="checkbox" name="review" value="1" {{ 'checked' if f.review_only }}> da rivedere</label>
   <button>Filtra</button>
 </form>
 {% endif %}
 <p class="muted">{{ rows|length }} movimenti{% if total is defined and f.direction %} · totale <strong class="{{ 'pos' if total > 0 }}">{{ total|eur }}</strong>{% endif %}{% if rows|length >= 1000 %} (mostrati i primi 1000: usa i filtri o l'export){% endif %}</p>
 <table class="data tx">
-<thead><tr><th>Data</th><th>Conto</th><th>Descrizione</th><th>Categoria</th><th class="num">Importo</th></tr></thead>
+{% macro sortth(key, label, cls='') %}
+  {% set active = sort == key %}
+  {% set nextdir = ('asc' if desc else 'desc') if active else ('asc' if key in ('conto','descrizione','categoria') else 'desc') %}
+  <th class="{{ cls }} sortable{{ ' on' if active }}" aria-sort="{{ ('descending' if desc else 'ascending') if active else 'none' }}">
+    <a href="?{{ (base_q + [('sort', key), ('dir', nextdir)])|urlencode }}">{{ label }}<span class="arrow">{{ ('▼' if desc else '▲') if active else '↕' }}</span></a></th>
+{% endmacro %}
+<thead><tr>{{ sortth('data', 'Data') }}{{ sortth('conto', 'Conto') }}{{ sortth('descrizione', 'Descrizione') }}{{ sortth('categoria', 'Categoria') }}{{ sortth('importo', 'Importo', 'num') }}</tr></thead>
 <tbody>
 {% for t in rows %}
 <tr id="tx-{{ t.id }}" class="{{ 'review' if t.needs_review }} {{ 'xfer' if t.kind == 'transfer' }}">

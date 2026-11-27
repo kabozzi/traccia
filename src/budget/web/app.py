@@ -237,6 +237,24 @@ def create_app(settings: Settings) -> FastAPI:
         prev_cats = {c.category_id: c.amount_cents
                      for c in q.spend_by_category(conn, q.shift_month(month, -1), account_id=acc_id)}
         cat_max = max([c.amount_cents for c in cats] + [1])
+        slots = q.category_color_slots(conn, month, acc_id)
+        acc_q = f"&account={acc_id}" if acc_id else ""
+        cat_total = sum(c.amount_cents for c in cats) or 1
+        donut_rows, other = [], 0
+        for c in cats:
+            if c.category_id in slots:
+                donut_rows.append({"label": c.name, "cents": c.amount_cents, "slot": slots[c.category_id],
+                                   "href": f"/movimenti?month={month}{acc_q}&category={c.category_id}&tipo=uscite"})
+            else:
+                other += c.amount_cents
+        if other:
+            donut_rows.append({"label": "Altro", "cents": other, "slot": None,
+                               "href": f"/movimenti?month={month}{acc_q}&tipo=uscite"})
+        for r in donut_rows:
+            r["pct"] = round(r["cents"] * 100 / cat_total)
+            r["tip"] = f"{r['label']}: {format_eur(r['cents'])} ({r['pct']}%)"
+        from budget.web.charts import donut_svg
+        donut = donut_svg(donut_rows) if donut_rows else ""
         from budget.core.planning.budgets import budget_status
         from budget.core.planning.forecast import month_end_forecast
 
@@ -247,7 +265,7 @@ def create_app(settings: Settings) -> FastAPI:
 
         return render(
             request, "dashboard.html", forecast=forecast, budgets=budgets[:6],
-            sync=bank_status_line(conn, settings, acc_id), month=month, prev_month=q.shift_month(month, -1),
+            sync=bank_status_line(conn, settings, acc_id), donut=donut, donut_rows=donut_rows, slots=slots, month=month, prev_month=q.shift_month(month, -1),
             next_month=q.shift_month(month, 1), balances=shown, total=acc.total_shown(shown),
             account=shown[0] if acc_id and shown else None,
             cur=cur, prev=prev, totals=totals, chart=income_expense_svg(totals, link_base="/?month=", current=month),
@@ -266,13 +284,16 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/movimenti", response_class=HTMLResponse, dependencies=[Depends(user)])
     def transactions(request: Request, month: str | None = None, account: str | None = None,
                      category: str | None = None, text: str | None = None, review: str | None = None,
-                     tipo: str | None = None, format: str | None = None, conn=Depends(get_conn)):
+                     tipo: str | None = None, format: str | None = None, sort: str = "data", dir: str = "desc",
+                     conn=Depends(get_conn)):
         if account is None:
             sel = selected_account(request)
             account = str(sel) if sel else ""
         f = _tx_filters(month, account, category, text, review, tipo)
+        sort = sort if sort in q.TX_SORTS else "data"
+        desc = dir != "asc"
         if format in ("csv", "xlsx"):
-            rows = prepare_tx_rows(q.list_transactions(conn, limit=None, **f))
+            rows = prepare_tx_rows(q.list_transactions(conn, limit=None, sort=sort, desc=desc, **f))
             name = f"movimenti-{month or 'tutti'}.{format}"
             if format == "csv":
                 return Response(to_csv(q.TX_COLUMNS, rows), media_type="text/csv; charset=utf-8",
@@ -280,23 +301,27 @@ def create_app(settings: Settings) -> FastAPI:
             return Response(to_xlsx(q.TX_COLUMNS, rows, "Movimenti"),
                             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
-        rows = q.list_transactions(conn, limit=1000, **f)
+        rows = q.list_transactions(conn, limit=1000, sort=sort, desc=desc, **f)
         title = {"in": "Entrate", "out": "Uscite"}.get(f["direction"], "Movimenti")
         if f["month"]:
             title += f" {q.month_label(f['month'])}"
         # filtri correnti (senza "format") per i pulsanti di esportazione; il conto scelto è sempre esplicito
         raw = [(k, v) for k, v in request.query_params.multi_items() if k not in ("format", "account")]
         raw.append(("account", str(f["account_id"] or "")))
-        return render(request, "transactions.html", rows=rows, f=f, raw=raw, tipo=tipo or "",
+        base_q = [(k, v) for k, v in raw if k not in ("sort", "dir")]   # per i link di ordinamento
+        return render(request, "transactions.html", rows=rows, f=f, raw=raw, tipo=tipo or "", sort=sort, desc=desc,
+                      base_q=base_q,
                       total=sum(r["amount_cents"] for r in rows),
                       accounts=conn.execute("SELECT id, name FROM accounts ORDER BY sort_order").fetchall(),
                       categories=categories_flat(conn), title=title)
 
     @app.get("/da-rivedere", response_class=HTMLResponse, dependencies=[Depends(user)])
-    def review(request: Request, conn=Depends(get_conn)):
+    def review(request: Request, sort: str = "data", dir: str = "desc", conn=Depends(get_conn)):
         acc_id = selected_account(request)
-        rows = q.list_transactions(conn, review_only=True, account_id=acc_id, limit=1000)
+        sort = sort if sort in q.TX_SORTS else "data"
+        rows = q.list_transactions(conn, review_only=True, account_id=acc_id, limit=1000, sort=sort, desc=dir != "asc")
         return render(request, "transactions.html", rows=rows, f={"review_only": True, "account_id": acc_id}, raw={},
+                      sort=sort, desc=dir != "asc", base_q=[],
                       accounts=[], categories=categories_flat(conn), title="Da rivedere", review_page=True)
 
     @app.post("/movimenti/{tx_id}/categoria", dependencies=[Depends(user), Depends(check_csrf)])

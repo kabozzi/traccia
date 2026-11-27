@@ -114,7 +114,8 @@ TX_COLUMNS = [
 
 def list_transactions(conn: sqlite3.Connection, *, month: str | None = None, account_id: int | None = None,
                       category_id: int | None = None, q: str | None = None, review_only: bool = False,
-                      direction: str | None = None, limit: int | None = 500) -> list[dict]:
+                      direction: str | None = None, limit: int | None = 500,
+                      sort: str = "data", desc: bool = True) -> list[dict]:
     where, params = ["1=1"], []
     if month:
         start, end = month_bounds(month)
@@ -142,7 +143,8 @@ def list_transactions(conn: sqlite3.Connection, *, month: str | None = None, acc
         " CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END category_path"
         " FROM transactions t JOIN accounts a ON a.id = t.account_id"
         " LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN categories p ON p.id = c.parent_id"
-        f" WHERE {' AND '.join(where)} ORDER BY t.booking_date DESC, t.id DESC"
+        f" WHERE {' AND '.join(where)} ORDER BY "
+        + TX_SORTS.get(sort, TX_SORTS["data"]).format(d="DESC" if desc else "ASC")
     )
     if limit:
         sql += f" LIMIT {int(limit)}"
@@ -205,3 +207,30 @@ def cash_vs_electronic(conn: sqlite3.Connection, end_month: str, months: int = 6
         out.append({"month": m, "cash": cash, "electronic": elec, "total": tot,
                     "cash_pct": round(cash * 100 / tot) if tot else 0})
     return out
+
+
+COLOR_SLOTS = 7   # 7 colori fissi + «Altro» (grigio): mai colori generati oltre la palette
+
+
+def category_color_slots(conn: sqlite3.Connection, end_month: str, account_id: int | None = None) -> dict[int, int]:
+    """Colore stabile per categoria principale: le 7 con più spesa negli ultimi 12 mesi ricevono gli slot 1..7
+    (in ordine di spesa); così la stessa categoria ha lo stesso colore cambiando mese."""
+    start, _ = month_bounds(shift_month(end_month, -11))
+    _, end = month_bounds(end_month)
+    acc = " AND t.account_id = ?" if account_id else ""
+    rows = conn.execute(
+        "SELECT COALESCE(p.id, c.id) cid, -SUM(t.amount_cents) s FROM transactions t"
+        " LEFT JOIN categories c ON c.id=t.category_id LEFT JOIN categories p ON p.id=c.parent_id"
+        " WHERE t.kind != 'transfer' AND t.amount_cents < 0 AND t.booking_date >= ? AND t.booking_date < ?" + acc +
+        " GROUP BY cid HAVING s > 0 ORDER BY s DESC, cid LIMIT ?",
+        (start, end, *([account_id] if account_id else []), COLOR_SLOTS)).fetchall()
+    return {r["cid"]: i + 1 for i, r in enumerate(rows) if r["cid"] is not None}
+
+
+TX_SORTS = {
+    "data": "t.booking_date {d}, t.id {d}",
+    "conto": "a.name {d}, t.booking_date DESC",
+    "descrizione": "lower(COALESCE(t.description_clean, t.bank_category, '')) {d}, t.booking_date DESC",
+    "categoria": "lower(COALESCE(p.name || ' › ' || c.name, c.name, '')) {d}, t.booking_date DESC",
+    "importo": "t.amount_cents {d}, t.booking_date DESC",
+}

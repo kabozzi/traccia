@@ -81,3 +81,38 @@ def income_expense_svg(data: list[MonthTotals], width: int = 760, height: int = 
             parts.append(label + hit)
     parts.append("</svg>")
     return "".join(parts)
+
+
+def donut_svg(slices: list[dict], size: int = 220, hole: float = 0.58) -> str:
+    """slices: [{label, cents, slot (1-7 o None=«Altro»), href, tip}]. Spazio di 2px tra le fette (bordo colore
+    superficie), dettaglio al passaggio, ogni fetta è un link."""
+    total = sum(x["cents"] for x in slices) or 1
+    cx = cy = size / 2
+    r_out, r_in = size / 2 - 2, (size / 2 - 2) * hole
+    parts = [f'<svg class="donut" viewBox="0 0 {size} {size}" role="img" aria-label="Spesa per categoria">']
+    angle = -math.pi / 2
+    if len(slices) == 1:
+        x = slices[0]
+        cls = f"c{x['slot']}" if x["slot"] else "cother"
+        parts.append(f'<a href="{escape(x["href"])}"><circle class="{cls} slice" cx="{cx}" cy="{cy}" r="{(r_out + r_in) / 2:.1f}" '
+                     f'fill="none" stroke-width="{r_out - r_in:.1f}" data-tip="{escape(x["tip"])}"/></a>')
+    else:
+        for x in slices:
+            frac = x["cents"] / total
+            if frac <= 0:
+                continue
+            a2 = angle + frac * 2 * math.pi
+            large = 1 if (a2 - angle) > math.pi else 0
+            p1 = (cx + r_out * math.cos(angle), cy + r_out * math.sin(angle))
+            p2 = (cx + r_out * math.cos(a2), cy + r_out * math.sin(a2))
+            p3 = (cx + r_in * math.cos(a2), cy + r_in * math.sin(a2))
+            p4 = (cx + r_in * math.cos(angle), cy + r_in * math.sin(angle))
+            d = (f"M{p1[0]:.2f},{p1[1]:.2f} A{r_out:.2f},{r_out:.2f} 0 {large} 1 {p2[0]:.2f},{p2[1]:.2f} "
+                 f"L{p3[0]:.2f},{p3[1]:.2f} A{r_in:.2f},{r_in:.2f} 0 {large} 0 {p4[0]:.2f},{p4[1]:.2f} Z")
+            cls = f"c{x['slot']}" if x["slot"] else "cother"
+            parts.append(f'<a href="{escape(x["href"])}"><path class="{cls} slice" d="{d}" data-tip="{escape(x["tip"])}"/></a>')
+            angle = a2
+    parts.append(f'<text class="donut-total" x="{cx}" y="{cy - 4}" text-anchor="middle">{escape(format_eur(total))}</text>')
+    parts.append(f'<text class="donut-sub" x="{cx}" y="{cy + 14}" text-anchor="middle">uscite del mese</text>')
+    parts.append("</svg>")
+    return "".join(parts)

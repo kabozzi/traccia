@@ -331,3 +331,20 @@ def test_cash_api_requires_proxy_trust(tmp_path):
     r = c.post("/api/v1/cash", json=ENTRY, headers={"X-Forwarded-Proto": "https", "Authorization": "Bearer codice-finto-per-test"})
     assert r.status_code == 400
 
+
+
+def test_sorting_and_donut(client):
+    tok = login(client)
+    _import(client, tok)
+    asc = client.get("/movimenti?month=2026-03&sort=importo&dir=asc").text
+    amounts = re.findall(r'class="num c-amt[^"]*">([^<]+)</td>', asc)
+    vals = [float(a.replace(".", "").replace(",", ".").replace(" €", "")) for a in amounts]
+    assert vals == sorted(vals) and len(vals) >= 5
+    assert 'aria-sort="ascending"' in asc
+    desc = client.get("/movimenti?month=2026-03&sort=descrizione&dir=desc").text
+    names = re.findall(r'<div class="desc">([^<]+)</div>', desc)
+    assert names == sorted(names, key=str.lower, reverse=True)
+    assert client.get("/movimenti?sort=';DROP TABLE x;--").status_code == 200   # valori non ammessi ignorati
+    home = client.get("/?month=2026-03").text
+    assert '<svg class="donut"' in home and 'class="c1 slice"' in home and "dlegend" in home and "style=" not in home
+    assert client.get("/da-rivedere?sort=importo&dir=asc").status_code == 200
