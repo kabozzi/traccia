@@ -88,7 +88,7 @@ dispositivo. Non ci sono servizi a pagamento né intermediari: la sicurezza è t
 |---|---|
 | **Rete** | Firewall Google: da Internet sono aperte solo le porte 443 (HTTPS) e 80 (solo reindirizzamento a HTTPS). SSH solo tramite Google IAP (`gcloud compute ssh --tunnel-through-iap`); niente ping. L'app ascolta solo su 127.0.0.1. |
 | **HTTPS** | Caddy ottiene e rinnova da solo il certificato Let's Encrypt; HTTP → HTTPS sempre. Intestazioni HSTS, Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy. |
-| **Password** | Solo come hash **argon2id**, minimo **16 caratteri**, cambiabile dalla pagina *Sicurezza* (servono password attuale e codice 2FA; le altre sessioni vengono chiuse). |
+| **Password** | Solo come hash **argon2id**, minimo **8 caratteri** (scelta dell'utente: la protezione principale è la 2FA obbligatoria con il blocco dopo 5 errori), cambiabile dalla pagina *Sicurezza* (servono password attuale e codice 2FA; le altre sessioni vengono chiuse). |
 | **2FA obbligatoria** | Codice TOTP a 6 cifre da un'app di autenticazione; il segreto è salvato **cifrato**; un codice non si può riusare. **10 codici di recupero** monouso, salvati solo come impronta. |
 | **Sessioni** | Salvate sul server e revocabili: 12 ore, oppure 30 giorni con «Resta collegato» (scelta solo **dopo** la 2FA). Cookie `Secure`, `HttpOnly`, `SameSite=Strict`. Pagina *Sicurezza*: dispositivo, data, IP approssimativo, «Chiudi tutte». |
 | **Tentativi** | Attesa crescente (1, 2, 4, 8 s) e **blocco di 15 minuti dopo 5 errori**, sia per indirizzo IP sia per l'account; registro degli accessi in *Sicurezza*. |
@@ -105,7 +105,7 @@ dispositivo. Non ci sono servizi a pagamento né intermediari: la sicurezza è t
 2. Con l'app di autenticazione del telefono (Password di Apple, Google Authenticator, 2FAS…) inquadra il QR code.
 3. Scrivi il codice a 6 cifre: compaiono i **10 codici di recupero**. **Salvali subito** nel gestore di
    password o stampali: non vengono più mostrati.
-4. Se la password era più corta di 16 caratteri, l'app ti chiede di cambiarla prima di proseguire.
+4. Se la password è più corta di 8 caratteri (o troppo prevedibile), l'app ti chiede di cambiarla prima di proseguire.
 
 ### Gestione quotidiana
 - **Cambiare password**: *Sicurezza* › Cambia password (password attuale + codice 2FA).

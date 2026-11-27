@@ -22,6 +22,9 @@ def test_password_policy(conn):
         auth.set_password(conn, "corta")
     with pytest.raises(auth.AuthError):
         auth.set_password(conn, "aaaaaaaaaaaaaaaaaaaa")
+    with pytest.raises(auth.AuthError):
+        auth.set_password(conn, "12345678")
+    auth.set_password(conn, "Gatto-24")          # 8 caratteri vari: accettata
     auth.set_password(conn, "una frase lunga e robusta 2026")
     h = auth.get_state(conn, "password_hash")
     assert h.startswith("$argon2id$")
@@ -31,8 +34,8 @@ def test_password_policy(conn):
 
 def test_bootstrap_hash_copied_and_weak_flagged(conn):
     from argon2 import PasswordHasher
-    h = PasswordHasher().hash("corta123456")
-    assert auth.verify_password(conn, "corta123456", bootstrap_hash=h)
+    h = PasswordHasher().hash("corta12")
+    assert auth.verify_password(conn, "corta12", bootstrap_hash=h)
     assert auth.get_state(conn, "password_hash") == h and auth.password_is_weak(conn)
 
 

@@ -19,7 +19,7 @@ from argon2.exceptions import InvalidHashError, VerificationError
 
 from budget.core.security import totp
 
-MIN_PASSWORD_LEN = 16
+MIN_PASSWORD_LEN = 8     # con 2FA obbligatoria e blocco dopo 5 errori
 LOCK_AFTER = 5                 # errori consecutivi prima del blocco
 LOCK_MINUTES = 15
 FAIL_WINDOW_MINUTES = 15
@@ -28,7 +28,8 @@ REMEMBER_DAYS = 30
 PENDING_MINUTES = 5            # tempo per inserire il codice 2FA dopo la password
 RECOVERY_CODES = 10
 ACCOUNT_KEY = "*account*"      # chiave dei limiti "per account" (un solo utente)
-WEAK = {"password", "passwordpassword", "1234567890123456", "qwertyuiopasdfgh"}
+WEAK = {"password", "password1", "12345678", "123456789", "qwertyui", "qwertyuiop", "passwordpassword",
+        "1234567890123456", "qwertyuiopasdfgh", "iloveyou", "11111111", "abcdefgh"}
 
 _ph = PasswordHasher()          # argon2id con i parametri raccomandati da argon2-cffi
 
@@ -70,7 +71,7 @@ def set_state(conn: sqlite3.Connection, key: str, value: str | None) -> None:
 def check_policy(password: str) -> None:
     if len(password) < MIN_PASSWORD_LEN:
         raise AuthError(f"la password deve avere almeno {MIN_PASSWORD_LEN} caratteri")
-    if len(set(password)) < 6 or password.lower() in WEAK:
+    if len(set(password)) < 5 or password.lower() in WEAK:
         raise AuthError("password troppo prevedibile: usa una frase o caratteri vari")
 
 
@@ -89,9 +90,15 @@ def verify_password(conn: sqlite3.Connection, password: str, bootstrap_hash: str
         return False
     if not get_state(conn, "password_hash"):
         set_state(conn, "password_hash", h)
-        set_state(conn, "password_weak", "1" if len(password) < MIN_PASSWORD_LEN else "0")
     elif _ph.check_needs_rehash(h):
         set_state(conn, "password_hash", _ph.hash(password))
+    # ricalcolato a ogni accesso: se la regola cambia, il cambio obbligatorio si aggiorna da solo
+    try:
+        check_policy(password)
+        weak = False
+    except AuthError:
+        weak = True
+    set_state(conn, "password_weak", "1" if weak else "0")
     return True
 
 

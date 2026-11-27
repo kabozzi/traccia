@@ -167,7 +167,7 @@ def test_change_password_requires_2fa_and_policy(client):
     base = {"csrf": tok, "current": PW}
     r = client.post("/sicurezza/password", data={**base, "new": "corta", "new2": "corta", "code": totp_code(client)},
                     follow_redirects=True)
-    assert "almeno 16" in r.text
+    assert "almeno 8" in r.text
     r = client.post("/sicurezza/password", data={**base, "new": "nuova frase lunga 2026!", "new2": "nuova frase lunga 2026!",
                                                  "code": "000000"}, follow_redirects=True)
     assert "Codice 2FA non valido" in r.text
@@ -181,12 +181,12 @@ def test_change_password_requires_2fa_and_policy(client):
 def test_weak_password_forces_change(tmp_path):
     (tmp_path / "config.toml").write_text("")
     s = load_settings(config_dir=tmp_path, overrides={
-        "BUDGET_DATA_DIR": str(tmp_path / "data"), "BUDGET_WEB_PASSWORD_HASH": PasswordHasher().hash("corta12345"),
+        "BUDGET_DATA_DIR": str(tmp_path / "data"), "BUDGET_WEB_PASSWORD_HASH": PasswordHasher().hash("corta12"),
         "BUDGET_SESSION_SECRET": "segreto-finto-per-test-0123456789"})
     c = TestClient(create_app(s))
     import tests.web.test_web as tw
     old = tw.PW
-    tw.PW = "corta12345"
+    tw.PW = "corta12"
     try:
         login(c)
     finally:
