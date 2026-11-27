@@ -2,18 +2,28 @@
 {% block content %}
 <div class="card login wide2">
   <h1>Configura la verifica in due passaggi</h1>
-  <p>È obbligatoria. Ti servirà un'app di autenticazione sul telefono (Password di Apple, Google Authenticator, 2FAS…).</p>
+  <p>È obbligatoria. Ti serve un'app di autenticazione sul telefono: va bene <strong>Password</strong> di Apple
+    (già sull'iPhone), Google Authenticator, 2FAS…</p>
+
+  <h2>Se questa pagina è aperta sull'iPhone</h2>
   <ol>
-    <li>Nell'app aggiungi un nuovo codice e <strong>inquadra il QR code</strong>.</li>
-    <li>Se non puoi inquadrarlo, inserisci a mano la chiave qui sotto (tipo «basato sul tempo», 6 cifre, 30 secondi).</li>
-    <li>Scrivi qui il codice a 6 cifre che l'app mostra.</li>
+    <li>Tocca <a class="button" href="{{ otpauth }}">Aggiungi all'app di autenticazione</a>
+      <br><span class="muted small">L'iPhone apre l'app (es. Password) con il codice già pronto: scegli dove salvarlo e conferma.</span></li>
+    <li>Se non si apre nulla: tocca <button type="button" class="ghost" id="copy-secret" data-secret="{{ secret_plain }}">Copia chiave</button>,
+      apri l'app, aggiungi un codice «inserendo la chiave» e incollala (tipo basato sul tempo, 6 cifre, 30 secondi).</li>
   </ol>
+
+  <h2>Se questa pagina è aperta su un computer</h2>
+  <p>Con il telefono inquadra il QR code (nell'app Password: «Codici di verifica» › «+», oppure con la Fotocamera).</p>
   <img class="qr" src="{{ qr }}" alt="QR code per l'app di autenticazione" width="220" height="220">
   <p class="muted small">Chiave: <code class="secret">{{ secret_groups }}</code></p>
+
+  <h2>Poi</h2>
+  <p>Scrivi qui il codice a 6 cifre che l'app mostra per «Budget personale».</p>
   {% if request.query_params.get('errore') %}<p class="err">Codice non valido: controlla che l'ora del telefono sia automatica e riprova.</p>{% endif %}
   <form method="post" action="/login/configura-2fa" class="row">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="7" required autofocus>
+    <input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="7" required>
     <button>Conferma</button>
   </form>
 </div>

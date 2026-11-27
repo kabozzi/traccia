@@ -49,7 +49,12 @@ def login(c, remember: bool = False) -> str:
     assert r.status_code == 303, r.text
     if r.headers["location"] == "/login/configura-2fa":
         page = c.get("/login/configura-2fa").text
-        assert "data:image/svg+xml" in page
+        assert "data:image/svg+xml" in page and 'href="otpauth://totp/' in page
+        import base64 as _b64, re as _re, urllib.parse as _up
+        uri = _re.search(r'src="(data:image/svg\+xml[^"]+)"', page).group(1)
+        payload = uri.split(",", 1)[1]
+        svg = _b64.b64decode(payload).decode() if ";base64" in uri.split(",")[0] else _up.unquote(payload)
+        assert "xmlns='http://www.w3.org/2000/svg'" in svg or 'xmlns="http://www.w3.org/2000/svg"' in svg   # serve per mostrarla
         r = c.post("/login/configura-2fa", data={"code": totp_code(c), "csrf": tok}, follow_redirects=False)
         assert r.headers["location"] == "/sicurezza/codici"
         codes = re.findall(r"<code>([A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})</code>", c.get("/sicurezza/codici").text)

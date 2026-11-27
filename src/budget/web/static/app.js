@@ -14,6 +14,13 @@
     return data;
   }
 
+  // Copia della chiave 2FA (per inserirla a mano nell'app di autenticazione)
+  document.getElementById("copy-secret")?.addEventListener("click", async (e) => {
+    const b = e.currentTarget;
+    try { await navigator.clipboard.writeText(b.dataset.secret); b.textContent = "Copiata ✓"; }
+    catch { b.textContent = b.dataset.secret; }
+  });
+
   // Menu su telefono
   const menubtn = document.getElementById("menubtn"), navwrap = document.getElementById("navwrap");
   menubtn?.addEventListener("click", () => {

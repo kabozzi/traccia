@@ -2,7 +2,6 @@
 della 2FA, codici di recupero, cambio password, sessioni attive, registro accessi, blocco geografico."""
 from __future__ import annotations
 
-import base64
 import logging
 from types import SimpleNamespace
 
@@ -20,8 +19,8 @@ EU = ("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK S
 def qr_data_uri(text: str) -> str:
     import segno
 
-    svg = segno.make(text, error="m").svg_inline(scale=5, dark="#0b0b0b", light="#ffffff", border=2)
-    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+    # svg_data_uri include xmlns: un SVG «inline» senza xmlns non viene mostrato come immagine
+    return segno.make(text, error="m").svg_data_uri(scale=5, dark="#0b0b0b", light="#ffffff", border=2)
 
 
 def allowed_countries(spec: str) -> set[str]:
@@ -170,8 +169,8 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
         finally:
             conn.close()
         uri = totp.provisioning_uri(sec)
-        return c.render(request, "enroll_2fa.html", qr=qr_data_uri(uri), secret_groups=" ".join(
-            sec[i:i + 4] for i in range(0, len(sec), 4)))
+        return c.render(request, "enroll_2fa.html", qr=qr_data_uri(uri), otpauth=uri, secret_plain=sec,
+                        secret_groups=" ".join(sec[i:i + 4] for i in range(0, len(sec), 4)))
 
     @app.post("/login/configura-2fa")
     def enroll(request: Request, code: str = Form(...), csrf: str = Form(...)):
