@@ -363,3 +363,17 @@ def test_enrichment_undo(conn):
     with transaction(conn):
         assert undo(conn, tx_id)
     assert conn.execute("SELECT merchant FROM transactions WHERE id=?", (tx_id,)).fetchone()[0] == "PayPal"
+
+
+def test_enrichment_matches_withdrawal_to_bank(conn):
+    from budget.core.banking.service import sync_enrichment
+    from tests.conftest import bonifico_in
+    line = ("2026-11-09", "2026-11-09", "Bonifico a tuo favore",
+            "Bonifico per ordine/conto. Ord: Paypal Europe S.a.r.l. Bic: PPLXLULL Ri: Trasferimento", 60.0)
+    with transaction(conn):
+        import_statement(conn, parse_file(data=build_mps_xlsx([line]), filename="x.xlsx"), "MPS")
+    bank, store = FakePayPal([BankTx("W1", date(2026, 11, 8), None, -6000, "EUR", "booked", "Trasferimento", None, "Conto bancario")]), MemorySessionStore()
+    cid = _link_paypal(conn, bank, store).connection_id
+    st = sync_enrichment(conn, bank, store, cid, TODAY)
+    assert st.matched == 1
+    assert conn.execute("SELECT description_clean FROM transactions WHERE amount_cents=6000").fetchone()[0] == "Dal saldo PayPal al conto"

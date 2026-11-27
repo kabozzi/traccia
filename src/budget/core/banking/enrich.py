@@ -97,6 +97,32 @@ def match(conn: sqlite3.Connection, provider: str) -> EnrichStats:
         audit(conn, "transaction", cand["id"], f"enrich:{provider}", before,
               {"merchant": merchant, "enrichment_id": e["id"]})
         st.matched += 1
+
+    # trasferimenti dal saldo del servizio al conto: -X sul servizio, +X sul conto qualche giorno dopo
+    outgoing = conn.execute(
+        "SELECT * FROM enrichments WHERE provider=? AND matched_tx_id IS NULL AND amount_cents < 0"
+        " ORDER BY booking_date, id", (provider,)).fetchall()
+    for e in outgoing:
+        d = date.fromisoformat(e["booking_date"])
+        cand = conn.execute(
+            "SELECT t.* FROM transactions t JOIN accounts a ON a.id=t.account_id"
+            " WHERE a.kind IN ('bank','card') AND t.amount_cents=? AND t.booking_date BETWEEN ? AND ?"
+            " AND (lower(COALESCE(t.merchant,'')) LIKE ? OR lower(COALESCE(t.counterparty,'')) LIKE ?"
+            "      OR lower(t.description_raw) LIKE ?)"
+            " AND t.id NOT IN (SELECT matched_tx_id FROM enrichments WHERE matched_tx_id IS NOT NULL)"
+            " ORDER BY t.booking_date, t.id LIMIT 1",
+            (-e["amount_cents"], d.isoformat(), (d + timedelta(days=MAX_LAG_DAYS)).isoformat(),
+             f"%{needle}%", f"%{needle}%", f"%{needle}%")).fetchone()
+        if not cand:
+            continue
+        before = {"merchant": cand["merchant"], "description_clean": cand["description_clean"],
+                  "category_id": cand["category_id"]}
+        conn.execute("UPDATE transactions SET description_clean=?, updated_at=? WHERE id=?",
+                     (f"Dal saldo {provider} al conto", now_iso(), cand["id"]))
+        conn.execute("UPDATE enrichments SET matched_tx_id=?, matched_at=? WHERE id=?", (cand["id"], now_iso(), e["id"]))
+        audit(conn, "transaction", cand["id"], f"enrich:{provider}", before, {"enrichment_id": e["id"], "kind": "withdrawal"})
+        st.matched += 1
+        st.unmatched = max(0, st.unmatched - 1)
     return st
 
 
