@@ -3,7 +3,7 @@
 App locale per controllare entrate e uscite del conto **MPS**, dei **contanti** e delle **bollette**.
 Gira sul Mac senza diritti di amministratore; il nucleo è portabile su Linux.
 
-> Stato: **Fase 1** (database, conti, import MPS, categorie e regole, dashboard).
+> Stato: **Fase 2** (fase 1 + notifiche iMessage/email, contanti da iPhone, riconciliazione, job launchd, backup cifrati).
 > Le sezioni segnate *(fase N)* verranno completate nelle fasi successive.
 
 ## Dove stanno le cose
@@ -40,14 +40,14 @@ Facoltativo: `alias budget=~/Developer/budget/.venv/bin/budget` nel tuo `~/.zshr
 | Variabile | Significato |
 |---|---|
 | `BUDGET_DATA_DIR` | cartella dati; vuoto = `~/Library/Application Support/Budget` (Linux: `~/.local/share/budget`) |
-| `BUDGET_WEB_HOST` / `BUDGET_WEB_PORT` | per ora `127.0.0.1` / `8765`: la dashboard è raggiungibile **solo dal Mac** |
+| `BUDGET_WEB_HOST` / `BUDGET_WEB_PORT` | per ora `127.0.0.1` / `8766`: la dashboard è raggiungibile **solo dal Mac** |
 | `BUDGET_WEB_PASSWORD_HASH`, `BUDGET_SESSION_SECRET` | generati da `budget set-password`, non scriverli a mano |
 | `BUDGET_TLS_CERT` / `BUDGET_TLS_KEY` | HTTPS, servirà quando apriremo l'accesso dall'iPhone. Senza HTTPS l'app rifiuta di ascoltare in rete |
 
 ## Uso quotidiano
 
 ```bash
-budget web                                   # dashboard su http://127.0.0.1:8765
+budget web                                   # dashboard su http://127.0.0.1:8766
 budget import ~/Downloads/movimenti.xlsx --dry-run   # anteprima, non salva nulla
 budget import ~/Downloads/movimenti.xlsx             # import vero
 budget accounts                              # saldi per conto e totale
@@ -101,11 +101,79 @@ src/budget/web/       dashboard FastAPI + Jinja2, grafici SVG lato server
 src/budget/cli.py     comandi `budget ...` (tutte le scritture hanno --dry-run)
 ```
 
+## Notifiche
+
+Canali scelti in `config.toml` (`[notify] alerts = ["imessage"]`, `summaries = ["email"]`).
+Prova: `budget notify test` (tutti i canali di avviso) o `budget notify test --channel email`.
+
+### iMessage a te stesso (macOS)
+1. Sul Mac apri **Messaggi** › Impostazioni › **iMessage**: accedi con lo stesso Apple ID dell'iPhone.
+2. In `.env` imposta `BUDGET_IMESSAGE_TO` con il tuo Apple ID (email) o numero (`+39…`).
+3. **Permesso dal Terminale**: esegui `budget notify test --channel imessage`. macOS chiede
+   *«Terminale» vuole accedere per controllare «Messaggi»* › **Consenti**.
+4. **Permesso per i job automatici** (launchd usa un processo diverso dal Terminale):
+   dopo `budget launchd install` esegui `budget notify test --via-launchd`. Alla richiesta
+   *«Python» vuole controllare «Messaggi»* › **Consenti**.
+5. Controllo/revoca: Impostazioni di Sistema › **Privacy e sicurezza › Automazione** › Python/Terminale › *Messaggi*.
+   Se hai negato per errore e la richiesta non ricompare: `tccutil reset AppleEvents`
+   (azzera **tutti** i permessi di Automazione dell'utente; macOS li richiederà di nuovo).
+
+I link nei messaggi sono cliccabili. Per ora puntano alla dashboard sul Mac
+(`http://127.0.0.1:8766`), quindi si aprono solo dal Mac.
+
+### Email (Gmail con password per le app)
+1. Account Google › **Sicurezza** › attiva la **Verifica in due passaggi** (se non è già attiva).
+2. Account Google › Sicurezza › **Password per le app** › crea «Budget» › copia i 16 caratteri.
+3. In `.env`: `BUDGET_SMTP_USER` = il tuo indirizzo Gmail, `BUDGET_SMTP_PASSWORD` = la password per le app
+   (senza spazi), `BUDGET_EMAIL_TO` = a chi inviare (di solito te stesso).
+4. `budget notify test --channel email`.
+
+La password per le app vale solo per l'invio SMTP; puoi revocarla da Google in qualsiasi momento.
+Non scriverla mai in chat o nei commit: solo in `.env`.
+
+## Contanti
+
+- **Dal Mac**: pagina *Contanti* della dashboard, oppure `budget cash add "12,50 caffè"` /
+  `budget cash reconcile 35,50` (entrambi con `--dry-run`).
+- **Dall'iPhone**: Comandi Rapidi «Aggiungi spesa» e «Riconcilia contanti» → vedi
+  [docs/comandi-rapidi.md](docs/comandi-rapidi.md).
+- I prelievi bancomat arrivano da soli sul conto Contanti (trasferimento da MPS).
+- Elaborazione manuale dell'inbox: `budget cash inbox [--dry-run]`.
+
+## Job automatici (launchd)
+
+```bash
+budget launchd install --dry-run   # mostra i file che verrebbero creati
+budget launchd install             # installa in ~/Library/LaunchAgents (nessun admin)
+budget launchd status
+budget launchd uninstall
+```
+Installa due job utente:
+- `local.budget.runner`: esegue `budget run-due` ogni 5 minuti e all'accesso. Elabora l'inbox
+  contanti e fa il backup giornaliero alle 03:00. Se il Mac era spento o in stop, recupera al
+  risveglio ciò che è stato saltato.
+- `local.budget.web`: la dashboard, sempre attiva su `http://127.0.0.1:8766`.
+
+Se avevi avviato `budget web` a mano nel Terminale, chiudilo prima (Ctrl+C), altrimenti la porta è occupata.
+Log: `~/Library/Application Support/Budget/logs/` (`budget.log`, `launchd-runner.log`, `launchd-web.log`).
+
+## Backup e ripristino
+
+```bash
+budget backup set-passphrase    # una volta: imposta (o genera) la passphrase di cifratura
+budget backup create            # backup immediato (anche: --dry-run)
+budget backup list
+budget backup verify <file>     # controlla integrità e passphrase
+budget backup restore <file> --dry-run   # verifica senza ripristinare
+budget backup restore <file>    # ripristina (il DB attuale viene prima copiato)
+```
+- Backup giornaliero automatico (job launchd) in `~/Library/Application Support/Budget/backups/`,
+  fuori da iCloud. Rotazione: 7 giornalieri, 4 settimanali, 12 mensili (modificabile in `[backup]`).
+- Cifratura AES-256-GCM con chiave derivata dalla passphrase (scrypt). **Senza passphrase i
+  backup cifrati non si possono recuperare**: conservala nel tuo gestore di password.
+- Per una copia fuori dal Mac puoi copiare i file `.enc` su un disco esterno: sono già cifrati.
+
 ## Prossime sezioni
-- Notifiche iMessage ed email, permessi di Automazione macOS *(fase 2)*
-- Comandi Rapidi «Aggiungi spesa» e «Riconcilia contanti» *(fase 2)*
-- Job launchd *(fase 2)*
 - Collegamento Enable Banking *(fase 3)*
-- Password per le app di Gmail ed etichetta «Bollette» *(fase 4)*
-- Backup automatico cifrato e ripristino *(fase 2)*
+- Etichetta Gmail «Bollette» *(fase 4)*
 - Migrazione su VM Linux *(fase 6)*

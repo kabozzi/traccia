@@ -157,6 +157,215 @@ def cmd_export(s: Settings, a) -> int:
     return 0
 
 
+
+# ------------------------------------------------------------------ fase 2
+
+def cmd_notify_test(s: Settings, a) -> int:
+    from budget.adapters.factory import ChannelConfigError, build_notifier, build_notifiers
+    from budget.core.notify import notify
+    from budget.core.ports import Message
+    from budget.services import dashboard_url
+
+    if a.via_launchd:
+        from budget.adapters.factory import build_scheduler
+        conn = open_db(s)
+        conn.execute("INSERT OR REPLACE INTO app_state(key, value) VALUES ('pending_test_notification', '1')")
+        print(f"Richiesta inviata al job launchd: {build_scheduler(s).kickstart('runner')}")
+        print("Se compare la richiesta «Python vuole controllare Messaggi», scegli Consenti.")
+        print(f"Esito nel log: {s.logs_dir / 'budget.log'}")
+        return 0
+    try:
+        notifiers = [build_notifier(s, a.channel)] if a.channel else build_notifiers(s, "alerts")
+    except ChannelConfigError as exc:
+        print(f"Errore: {exc}", file=sys.stderr)
+        return 2
+    msg = Message(kind="test", title="Budget: notifica di prova",
+                  body="Se leggi questo messaggio, il canale funziona. Il link qui sotto deve essere cliccabile.",
+                  minimal="Budget: notifica di prova", link=dashboard_url(s, "/"))
+    for ch, status in notify(None, notifiers, msg, dry_run=a.dry_run):
+        print(f"{ch}: {status}")
+    return 0
+
+
+def _cash_entry(a, etype: str) -> dict:
+    from datetime import datetime
+    import uuid
+
+    now = datetime.now().astimezone()
+    return {"v": 1, "id": f"cli-{now:%Y%m%d%H%M%S}-{uuid.uuid4().hex[:8]}", "type": etype,
+            "text": a.text if etype != "reconcile" else None, "amount": a.amount if etype == "reconcile" else None,
+            "category": getattr(a, "category", None), "occurred_at": now.isoformat(timespec="seconds"),
+            "source": "cli"}
+
+
+def cmd_cash_add(s: Settings, a) -> int:
+    from datetime import datetime
+
+    from budget.core.cash.ingest import CashEntryError, ingest_entry, parse_entry
+
+    conn = open_db(s)
+    now = datetime.now().astimezone()
+    try:
+        with transaction(conn, dry_run=a.dry_run):
+            res = ingest_entry(conn, parse_entry(_cash_entry(a, "expense"), now), today=now.date())
+    except CashEntryError as exc:
+        print(f"Errore: {exc}", file=sys.stderr)
+        return 2
+    print(("[DRY-RUN] " if a.dry_run else "") + f"{res.summary}" + (" (da rivedere)" if res.needs_review else ""))
+    return 0
+
+
+def cmd_cash_reconcile(s: Settings, a) -> int:
+    from datetime import datetime
+
+    from budget.core.cash.ingest import CashEntryError, ingest_entry, parse_entry
+
+    conn = open_db(s)
+    now = datetime.now().astimezone()
+    try:
+        with transaction(conn, dry_run=a.dry_run):
+            res = ingest_entry(conn, parse_entry(_cash_entry(a, "reconcile"), now), today=now.date())
+    except CashEntryError as exc:
+        print(f"Errore: {exc}", file=sys.stderr)
+        return 2
+    print(("[DRY-RUN] " if a.dry_run else "") + res.summary)
+    return 0
+
+
+def cmd_cash_inbox(s: Settings, a) -> int:
+    from budget.adapters.factory import build_inbox, build_notifiers
+    from budget.services import process_cash_inbox
+
+    inbox = build_inbox(s)
+    if inbox is None:
+        print("Nessuna inbox a cartella configurata.")
+        return 0
+    conn = open_db(s)
+    st = process_cash_inbox(conn, inbox, build_notifiers(s), s, dry_run=a.dry_run)
+    for line in st["lines"]:
+        print(("[DRY-RUN] " if a.dry_run else "") + line)
+    print(f"Importate {st['imported']}, doppie {st['duplicate']}, errori {st['errors']}, da rivedere {st['review']}")
+    return 0
+
+
+def cmd_icloud_setup(s: Settings, a) -> int:
+    from budget.adapters.factory import build_inbox
+
+    inbox = build_inbox(s)
+    if inbox is None or not hasattr(inbox, "ensure"):
+        print("Inbox a cartella non configurata.")
+        return 2
+    if a.dry_run:
+        print(f"[DRY-RUN] creerei {inbox.root} con processed/ ed errors/")
+        return 0
+    inbox.ensure()
+    print(f"Cartella pronta: {inbox.root}\n(su iPhone: File › iCloud Drive › Budget › inbox)")
+    return 0
+
+
+def _runner_lock(s: Settings):
+    import fcntl
+
+    fh = open(s.data_dir / "runner.lock", "w")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fh.close()
+        return None
+    return fh
+
+
+def cmd_run_due(s: Settings, a) -> int:
+    from budget.core.jobs import run_due
+    from budget.services import build_jobs
+
+    s.ensure_dirs()
+    lock = _runner_lock(s)
+    if lock is None:
+        print("Un'altra esecuzione è in corso.")
+        return 0
+    try:
+        conn = open_db(s)
+        results = run_due(conn, build_jobs(conn, s), dry_run=a.dry_run, force=set(a.force or []))
+        for name, summary in results:
+            line = f"{name}: {summary}"
+            print(("[DRY-RUN] " if a.dry_run else "") + line)
+            log.info("job %s", line)
+    finally:
+        lock.close()
+    return 0
+
+
+def cmd_backup(s: Settings, a) -> int:
+    from budget.core import backup as bk
+    from budget.services import run_backup
+
+    passphrase = s.get("BUDGET_BACKUP_PASSPHRASE")
+    if a.backup_cmd == "set-passphrase":
+        if passphrase and not a.force:
+            print("Passphrase già impostata. Usa --force per cambiarla (i vecchi backup restano con la vecchia).")
+            return 1
+        pw = getpass.getpass("Passphrase per i backup (invio = generane una casuale): ")
+        if not pw:
+            pw = secrets.token_urlsafe(24)
+            print("\nPassphrase generata (mostrata SOLO ora, salvala nel tuo gestore di password):\n")
+            print(f"    {pw}\n")
+        elif len(pw) < 12 or pw != getpass.getpass("Ripeti: "):
+            print("Troppo corta (min 12) o diversa.", file=sys.stderr)
+            return 2
+        set_env_values(s.env_file, {"BUDGET_BACKUP_PASSPHRASE": pw})
+        print(f"Salvata in {s.env_file} (permessi 600). I prossimi backup saranno cifrati.")
+        return 0
+    if a.backup_cmd == "create":
+        print(run_backup(open_db(s), s, dry_run=a.dry_run))
+    elif a.backup_cmd == "list":
+        for b in bk.list_backups(s.backups_dir):
+            print(f"{b.when:%Y-%m-%d %H:%M}  {'cifrato ' if b.encrypted else 'in chiaro'}  {b.path.name}")
+    elif a.backup_cmd in ("verify", "restore"):
+        path = Path(a.file).expanduser()
+        if not path.is_absolute() and not path.exists():
+            path = s.backups_dir / a.file
+        try:
+            if a.backup_cmd == "verify":
+                info = bk.verify_backup(path, passphrase)
+                print(f"OK: schema v{info['schema']}, {info['transactions']} movimenti")
+            else:
+                if not a.dry_run and not getattr(a, "yes", False):
+                    print("Il ripristino sostituisce il database attuale (ne viene salvata una copia).")
+                    if input("Scrivi RIPRISTINA per confermare: ").strip() != "RIPRISTINA":
+                        print("Annullato.")
+                        return 1
+                info = bk.restore_backup(path, s.db_path, passphrase, s.backups_dir, dry_run=a.dry_run)
+                print(("[DRY-RUN] verificato, non ripristinato: " if a.dry_run else "Ripristinato: ")
+                      + f"schema v{info['schema']}, {info['transactions']} movimenti")
+        except bk.BackupError as exc:
+            print(f"Errore: {exc}", file=sys.stderr)
+            return 2
+    return 0
+
+
+def cmd_launchd(s: Settings, a) -> int:
+    from budget.adapters.factory import build_scheduler
+
+    sch = build_scheduler(s)
+    if a.launchd_cmd == "install":
+        if not a.dry_run and (not s.web_password_hash or not s.session_secret):
+            print("Prima imposta la password: budget set-password", file=sys.stderr)
+            return 2
+        if a.dry_run:
+            for name, content in sch.render().items():
+                print(f"--- {name}\n{content}")
+        lines = sch.install(dry_run=a.dry_run)
+    elif a.launchd_cmd == "uninstall":
+        lines = sch.uninstall(dry_run=a.dry_run)
+    elif a.launchd_cmd == "run-now":
+        lines = [f"runner avviato: {sch.kickstart('runner')}"]
+    else:
+        lines = sch.status()
+    print("\n".join(lines))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="budget", description="Budget personale")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -192,6 +401,64 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--month", help="AAAA-MM")
     sp.add_argument("--out", required=True)
     sp.set_defaults(func=cmd_export)
+
+    sp = sub.add_parser("notify", help="notifiche")
+    ns = sp.add_subparsers(dest="notify_cmd", required=True)
+    nt = ns.add_parser("test", help="invia una notifica di prova")
+    nt.add_argument("--channel", choices=["imessage", "email", "console"])
+    nt.add_argument("--dry-run", action="store_true")
+    nt.add_argument("--via-launchd", action="store_true", help="invia la prova dal job launchd (permessi)")
+    nt.set_defaults(func=cmd_notify_test)
+
+    sp = sub.add_parser("cash", help="contanti")
+    cs = sp.add_subparsers(dest="cash_cmd", required=True)
+    ca = cs.add_parser("add", help='registra una spesa: budget cash add "12,50 caffè"')
+    ca.add_argument("text")
+    ca.add_argument("--category")
+    ca.add_argument("--dry-run", action="store_true")
+    ca.set_defaults(func=cmd_cash_add)
+    cr = cs.add_parser("reconcile", help="quanto hai davvero nel portafoglio")
+    cr.add_argument("amount")
+    cr.add_argument("--dry-run", action="store_true")
+    cr.set_defaults(func=cmd_cash_reconcile)
+    ci = cs.add_parser("inbox", help="elabora subito la cartella inbox")
+    ci.add_argument("--dry-run", action="store_true")
+    ci.set_defaults(func=cmd_cash_inbox)
+
+    sp = sub.add_parser("icloud-setup", help="crea la cartella iCloud Drive/Budget/inbox")
+    sp.add_argument("--dry-run", action="store_true")
+    sp.set_defaults(func=cmd_icloud_setup)
+
+    sp = sub.add_parser("run-due", help="esegue i job scaduti (lanciato da launchd)")
+    sp.add_argument("--dry-run", action="store_true")
+    sp.add_argument("--force", nargs="*", help="forza i job indicati (es. backup)")
+    sp.set_defaults(func=cmd_run_due)
+
+    sp = sub.add_parser("backup", help="backup del database")
+    bs = sp.add_subparsers(dest="backup_cmd", required=True)
+    b1 = bs.add_parser("create", help="crea un backup ora")
+    b1.add_argument("--dry-run", action="store_true")
+    b2 = bs.add_parser("list", help="elenca i backup")
+    b3 = bs.add_parser("verify", help="verifica integrità di un backup")
+    b3.add_argument("file")
+    b4 = bs.add_parser("restore", help="ripristina un backup")
+    b4.add_argument("file")
+    b4.add_argument("--dry-run", action="store_true")
+    b4.add_argument("--yes", action="store_true", help="non chiedere conferma")
+    b5 = bs.add_parser("set-passphrase", help="imposta la passphrase di cifratura dei backup")
+    b5.add_argument("--force", action="store_true")
+    b5.set_defaults(dry_run=False)
+    for b in (b1, b2, b3, b4, b5):
+        b.set_defaults(func=cmd_backup)
+    b2.set_defaults(dry_run=False)
+    b3.set_defaults(dry_run=False)
+
+    sp = sub.add_parser("launchd", help="job pianificati su macOS")
+    ls_ = sp.add_subparsers(dest="launchd_cmd", required=True)
+    for name in ("install", "uninstall", "status", "run-now"):
+        x = ls_.add_parser(name)
+        x.add_argument("--dry-run", action="store_true")
+    sp.set_defaults(func=cmd_launchd)
     return p
 
 

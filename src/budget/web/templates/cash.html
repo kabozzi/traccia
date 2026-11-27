@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="head"><h1>Contanti</h1><span class="big-inline">Saldo previsto: <strong>{{ balance|eur }}</strong></span></div>
+
+<div class="two">
+<form class="card" method="post" action="/contanti">
+  <h2>Aggiungi spesa</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="add">
+  <label>Cosa e quanto <input name="text" placeholder="12,50 caffè · 40 benzina ieri · +50 rimborso" required autofocus></label>
+  <label>Categoria (facoltativa)
+    <select name="category"><option value="">— decidi tu —</option>
+      {% for c in categories %}<option value="{{ c.label }}">{{ c.label }}</option>{% endfor %}</select></label>
+  <button>Registra</button>
+</form>
+
+<form class="card" method="post" action="/contanti">
+  <h2>Riconcilia</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="reconcile">
+  <label>Quanto hai davvero nel portafoglio? <input name="amount" placeholder="es. 35,50" required inputmode="decimal"></label>
+  <p class="muted">La differenza con il saldo previsto diventa «Contanti non tracciati» (se manca) o «Rettifica» (se ce n'è di più).</p>
+  <button>Riconcilia</button>
+</form>
+</div>
+
+{% if errors %}
+<section class="card">
+  <h2>File non importati dall'inbox</h2>
+  <p class="muted">Sono in iCloud Drive › Budget › inbox › errors. Correggi e rimetti il file in inbox, oppure inserisci la spesa qui sopra.</p>
+  <table class="data"><tbody>{% for e in errors %}<tr><td>{{ e.received_at[:16]|replace('T',' ') }}</td><td>{{ e.filename }}</td><td class="err">{{ e.error }}</td></tr>{% endfor %}</tbody></table>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Ultimi movimenti in contanti</h2>
+  <table class="data"><thead><tr><th>Data</th><th>Descrizione</th><th>Categoria</th><th class="num">Importo</th></tr></thead>
+  <tbody>{% for t in rows %}<tr class="{{ 'review' if t.needs_review }}"><td>{{ t.booking_date|date_it }}</td><td>{{ t.description_clean }}</td>
+  <td>{{ t.category_path }}</td><td class="num {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</td></tr>{% endfor %}</tbody></table>
+  <p class="muted">Per cambiare la categoria usa <a href="/movimenti?account=2">Movimenti</a> o <a href="/da-rivedere">Da rivedere</a>.</p>
+</section>
+
+{% if recs %}
+<section class="card">
+  <h2>Riconciliazioni</h2>
+  <table class="data"><thead><tr><th>Quando</th><th class="num">Dichiarati</th><th class="num">Previsti</th><th class="num">Differenza</th></tr></thead>
+  <tbody>{% for r in recs %}<tr><td>{{ r.at[:16]|replace('T',' ') }}</td><td class="num">{{ r.declared_cents|eur }}</td>
+  <td class="num">{{ r.computed_cents|eur }}</td><td class="num">{{ r.diff_cents|eur(true) }}</td></tr>{% endfor %}</tbody></table>
+</section>
+{% endif %}
+{% endblock %}

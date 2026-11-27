@@ -9,3 +9,23 @@ max_upload_mb = 10
 
 [web]
 session_hours = 12
+
+[notify]
+# canali per gli avvisi (imessage, email, ntfy*, console). *ntfy dalla fase 6
+alerts = ["imessage"]
+# canali per i riepiloghi (fase 5)
+summaries = ["email"]
+
+[cash]
+inbox = "icloud_folder"   # icloud_folder | folder | http (fase 6, disattivato)
+notify_on_import = false  # true = conferma via iMessage per ogni spesa importata
+
+[jobs]
+interval_minutes = 5      # ogni quanto launchd lancia `budget run-due`
+backup_at = "03:00"       # backup giornaliero (recuperato al risveglio se il Mac dormiva)
+
+[backup]
+encrypt = true
+keep_daily = 7
+keep_weekly = 4
+keep_monthly = 12

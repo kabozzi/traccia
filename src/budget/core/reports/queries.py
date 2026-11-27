@@ -43,7 +43,7 @@ def monthly_totals(conn: sqlite3.Connection, end_month: str, months: int = 12) -
     _, end = month_bounds(end_month)
     rows = conn.execute(
         "SELECT substr(booking_date,1,7) ym,"
-        " SUM(CASE WHEN amount_cents > 0 THEN amount_cents ELSE 0 END) inc,"
+        " SUM(CASE WHEN amount_cents > 0 AND kind != 'adjustment' THEN amount_cents ELSE 0 END) inc,"
         " SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END) exp"
         " FROM transactions WHERE kind != 'transfer' AND booking_date >= ? AND booking_date < ?"
         " GROUP BY ym", (start, end),

@@ -245,6 +245,44 @@ def create_app(settings: Settings) -> FastAPI:
             return JSONResponse({"error": str(exc)}, status_code=400)
         return {"ok": True, "rule_id": rid, "applied": applied}
 
+
+    # ------------------------------------------------------------- contanti
+    @app.get("/contanti", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def cash_page(request: Request, conn=Depends(get_conn)):
+        from budget.core.cash.ingest import cash_account_id
+        from budget.core.cash.reconcile import computed_balance
+
+        acc_id = cash_account_id(conn)
+        rows = q.list_transactions(conn, account_id=acc_id, limit=50)
+        recs = conn.execute("SELECT * FROM reconciliations WHERE account_id=? ORDER BY at DESC LIMIT 10",
+                            (acc_id,)).fetchall()
+        errors = conn.execute("SELECT * FROM inbox_files WHERE status='error' ORDER BY id DESC LIMIT 10").fetchall()
+        return render(request, "cash.html", rows=rows, recs=recs, errors=errors,
+                      balance=computed_balance(conn, acc_id, "9999-12-31"),
+                      categories=[c for c in categories_flat(conn) if not c["is_parent"]])
+
+    @app.post("/contanti", dependencies=[Depends(user), Depends(check_csrf)])
+    def cash_add(request: Request, action: str = Form(...), text: str = Form(""), amount: str = Form(""),
+                 category: str = Form(""), conn=Depends(get_conn)):
+        import uuid
+        from datetime import datetime as _dt
+
+        from budget.core.cash.ingest import CashEntryError, ingest_entry, parse_entry
+
+        now = _dt.now().astimezone()
+        entry = {"v": 1, "id": f"web-{now:%Y%m%d%H%M%S}-{uuid.uuid4().hex[:8]}",
+                 "type": "reconcile" if action == "reconcile" else "expense",
+                 "text": text if action != "reconcile" else None,
+                 "amount": amount if action == "reconcile" else None,
+                 "category": category or None, "occurred_at": now.isoformat(timespec="seconds"), "source": "web"}
+        try:
+            with transaction(conn):
+                res = ingest_entry(conn, parse_entry(entry, now), today=now.date())
+            flash(request, res.summary + (" · da rivedere" if res.needs_review else ""))
+        except CashEntryError as exc:
+            flash(request, f"Non registrato: {exc}", "err")
+        return RedirectResponse("/contanti", status_code=303)
+
     # ------------------------------------------------------------- import
     @app.get("/importa", response_class=HTMLResponse, dependencies=[Depends(user)])
     def import_form(request: Request, conn=Depends(get_conn)):

@@ -90,3 +90,6 @@ form.inline { display: inline-flex; gap: 4px; margin-left: 6px; }
 code { background: var(--border); padding: 1px 5px; border-radius: 4px; }
 details summary { cursor: pointer; color: var(--text-secondary); margin-top: 8px; }
 @media (max-width: 700px) { .hbar { grid-template-columns: 110px 1fr 90px; } .hbar .delta { display: none; } }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.two .card { display: flex; flex-direction: column; gap: 10px; }
+.big-inline { color: var(--text-secondary); }

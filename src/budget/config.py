@@ -47,13 +47,18 @@ class Settings:
     config_dir: Path
     data_dir: Path
     web_host: str = "127.0.0.1"
-    web_port: int = 8765
+    web_port: int = 8766
     web_password_hash: str | None = None
     session_secret: str | None = None
     tls_cert: Path | None = None
     tls_key: Path | None = None
     log_level: str = "INFO"
     toml: dict = field(default_factory=dict)
+    env: dict = field(default_factory=dict, repr=False)   # contiene segreti: mai stampato
+
+    def get(self, key: str, default: str | None = None) -> str | None:
+        v = self.env.get(key)
+        return v if v not in (None, "") else default
 
     @property
     def db_path(self) -> Path:
@@ -122,7 +127,7 @@ def load_settings(config_dir: str | Path | None = None, overrides: dict | None =
             "Imposta BUDGET_DATA_DIR fuori da iCloud Drive."
         )
     try:
-        port = int(env.get("BUDGET_WEB_PORT") or 8765)
+        port = int(env.get("BUDGET_WEB_PORT") or 8766)
     except ValueError as exc:
         raise ConfigError("BUDGET_WEB_PORT non è un numero") from exc
 
@@ -137,6 +142,7 @@ def load_settings(config_dir: str | Path | None = None, overrides: dict | None =
         tls_key=_opt_path(env.get("BUDGET_TLS_KEY")),
         log_level=(env.get("BUDGET_LOG_LEVEL") or "INFO").upper(),
         toml=toml_data,
+        env={k: v for k, v in env.items() if k.startswith("BUDGET_") and v is not None},
     )
 
 

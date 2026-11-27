@@ -100,3 +100,14 @@ def test_recategorize_and_rule_proposal(client):
     assert "imparata" in client.get("/regole").text
     # senza token: rifiutato
     assert client.post(f"/movimenti/{tx_id}/categoria", json={"category_id": hobby}).status_code == 403
+
+
+def test_cash_page_add_and_reconcile(client):
+    tok = login(client)
+    r = client.post("/contanti", data={"csrf": tok, "action": "add", "text": "12,50 caffè", "category": ""},
+                    follow_redirects=True)
+    assert "Caffè" in r.text and "-12,50 €" in r.text
+    r = client.post("/contanti", data={"csrf": tok, "action": "reconcile", "amount": "0"}, follow_redirects=True)
+    assert "non tracciati" in r.text
+    r = client.post("/contanti", data={"csrf": tok, "action": "add", "text": "caffè"}, follow_redirects=True)
+    assert "Non registrato" in r.text
