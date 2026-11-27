@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Sicurezza</h1>
-{% if forza == 'password' or weak %}<div class="flash err">La password attuale è più corta di {{ min_len }} caratteri: impostane una nuova per continuare.</div>{% endif %}
+{% if forza == 'password' or weak %}<div class="flash err">La password attuale non rispetta le regole (almeno {{ min_len }} caratteri, non troppo prevedibile): impostane una nuova per continuare. Se l'hai appena resa conforme altrove, esci e rientra.</div>{% endif %}
 
 <div class="two">
 <form class="card" method="post" action="/sicurezza/password">
