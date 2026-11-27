@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Sicurezza</h1>
+{% if forza == 'password' or weak %}<div class="flash err">La password attuale è più corta di {{ min_len }} caratteri: impostane una nuova per continuare.</div>{% endif %}
+
+<div class="two">
+<form class="card" method="post" action="/sicurezza/password">
+  <h2>Cambia password</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Password attuale <input type="password" name="current" required autocomplete="current-password"></label>
+  <label>Nuova password (almeno {{ min_len }} caratteri; meglio una frase) <input type="password" name="new" required minlength="{{ min_len }}" autocomplete="new-password"></label>
+  <label>Ripeti la nuova password <input type="password" name="new2" required minlength="{{ min_len }}" autocomplete="new-password"></label>
+  <label>Codice 2FA attuale <input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="7"></label>
+  <button>Cambia password</button>
+  <p class="muted small">{% if changed %}Ultimo cambio: {{ changed[:10]|date_it }}. {% endif %}Le altre sessioni verranno chiuse.</p>
+</form>
+
+<div class="card">
+  <h2>Verifica in due passaggi</h2>
+  <p>Attiva dal {{ (totp_since or '')[:10]|date_it }}. Codici di recupero ancora validi: <strong>{{ left }}</strong>{% if left < 3 %} <span class="err">— rigenerali</span>{% endif %}.</p>
+  <form method="post" action="/sicurezza/codici" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="code" inputmode="numeric" placeholder="codice 2FA" required maxlength="7" aria-label="codice 2FA">
+    <button class="ghost" data-confirm="I vecchi codici di recupero smetteranno di funzionare. Continuare?">Nuovi codici di recupero</button>
+  </form>
+  <form method="post" action="/sicurezza/2fa" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="code" inputmode="numeric" placeholder="codice 2FA" maxlength="7" aria-label="codice 2FA">
+    <input name="recovery" placeholder="o codice di recupero" aria-label="codice di recupero">
+    <button class="ghost">Telefono nuovo: riconfigura</button>
+  </form>
+</div>
+</div>
+
+<section class="card">
+  <div class="cardhead"><h2>Sessioni attive ({{ sessions|length }})</h2>
+    <div class="row">
+      <form method="post" action="/sicurezza/sessioni"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="ghost" name="action" value="others">Chiudi le altre</button></form>
+      <form method="post" action="/sicurezza/sessioni"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="ghost danger" name="action" value="all" data-confirm="Chiudere tutte le sessioni, compresa questa?">Chiudi tutte</button></form>
+    </div></div>
+  <table class="data"><thead><tr><th>Dispositivo</th><th>Accesso</th><th>Ultima attività</th><th>IP (approssimativo)</th><th>Scade</th><th></th></tr></thead>
+  <tbody>{% for x in sessions %}<tr>
+    <td>{{ x.device }}{% if x.current %} <strong>(questa)</strong>{% endif %}{% if x.remember %} <span class="muted">· resta collegato</span>{% endif %}</td>
+    <td>{{ x.created_at[:16]|replace('T',' ') }}</td><td>{{ x.last_seen_at[:16]|replace('T',' ') }}</td>
+    <td>{{ x.ip_approx }}{% if x.country %} · {{ x.country }}{% endif %}</td><td>{{ x.expires_at[:10]|date_it }}</td>
+    <td><form class="inline" method="post" action="/sicurezza/sessioni"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="session_id" value="{{ x.id }}"><button class="ghost" name="action" value="one">Chiudi</button></form></td>
+  </tr>{% endfor %}</tbody></table>
+  <p class="muted small">Orari in UTC. «Resta collegato» vale 30 giorni; chiudendo la sessione si revoca subito.</p>
+</section>
+
+<section class="card">
+  <h2>Blocco geografico (facoltativo)</h2>
+  <form method="post" action="/sicurezza/geo" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="chk"><input type="checkbox" name="enabled" value="1" {{ 'checked' if geo_on }}> Attivo</label>
+    <label>Paesi ammessi (codici a 2 lettere, «EU» = Unione Europea) <input name="countries" value="{{ geo_spec }}"></label>
+    <button>Salva</button>
+  </form>
+  <p class="muted small">Ora risulti in: <strong>{{ my_country or 'sconosciuto' }}</strong>.
+    {% if not geo_ready %}Database geografico non ancora scaricato (avviene in automatico).{% endif %}
+    Disattivalo prima di viaggiare fuori dai Paesi ammessi. Chi usa una VPN può aggirarlo.
+    Se resti fuori: dal Mac <code>budget</code> via SSH, comando <code>budget security geo-off</code>.
+    IP Geolocation by <a href="https://db-ip.com" rel="noreferrer">DB-IP</a> (CC BY 4.0).</p>
+</section>
+
+<section class="card">
+  <div class="cardhead"><h2>Registro degli accessi</h2><a class="ghost" href="/sicurezza?accessi=1000">mostra di più</a></div>
+  <table class="data"><thead><tr><th>Quando (UTC)</th><th>Esito</th><th>Passaggio</th><th>IP</th><th>Paese</th><th>Dispositivo</th><th>Nota</th></tr></thead>
+  <tbody>{% for a in attempts %}<tr>
+    <td>{{ a.at[:19]|replace('T',' ') }}</td>
+    <td class="{{ 'pos' if a.ok else 'err' }}">{{ '✓ riuscito' if a.ok else '✕ fallito' }}</td>
+    <td>{{ {'password':'password','totp':'codice 2FA','recovery':'codice di recupero','geo':'filtro Paese'}.get(a.stage, a.stage) }}</td>
+    <td>{{ a.ip_approx }}</td><td>{{ a.country or '—' }}</td><td>{{ a.device }}</td><td class="muted">{{ a.reason }}</td>
+  </tr>{% endfor %}</tbody></table>
+</section>
+{% endblock %}

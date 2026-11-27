@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card login wide2">
+  <h1>Configura la verifica in due passaggi</h1>
+  <p>È obbligatoria. Ti servirà un'app di autenticazione sul telefono (Password di Apple, Google Authenticator, 2FAS…).</p>
+  <ol>
+    <li>Nell'app aggiungi un nuovo codice e <strong>inquadra il QR code</strong>.</li>
+    <li>Se non puoi inquadrarlo, inserisci a mano la chiave qui sotto (tipo «basato sul tempo», 6 cifre, 30 secondi).</li>
+    <li>Scrivi qui il codice a 6 cifre che l'app mostra.</li>
+  </ol>
+  <img class="qr" src="{{ qr }}" alt="QR code per l'app di autenticazione" width="220" height="220">
+  <p class="muted small">Chiave: <code class="secret">{{ secret_groups }}</code></p>
+  {% if request.query_params.get('errore') %}<p class="err">Codice non valido: controlla che l'ora del telefono sia automatica e riprova.</p>{% endif %}
+  <form method="post" action="/login/configura-2fa" class="row">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="7" required autofocus>
+    <button>Conferma</button>
+  </form>
+</div>
+{% endblock %}

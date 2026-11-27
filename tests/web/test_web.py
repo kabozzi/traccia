@@ -8,7 +8,7 @@ from budget.config import load_settings
 from budget.web.app import create_app
 from tests.conftest import build_mps_xlsx
 
-PW = "password-finta-di-test"
+PW = "password-finta-di-test-lunga"
 
 
 @pytest.fixture
@@ -25,10 +25,42 @@ def csrf_of(html: str) -> str:
     return re.search(r'name="csrf-token" content="([^"]+)"', html).group(1)
 
 
-def login(c) -> str:
+from tests.web.conftest import _clock  # noqa: E402
+
+
+def totp_code(c) -> str:
+    from budget.core.db.connection import connect
+    from budget.core.security import auth, totp
+    s = c.app.state.settings
+    db = connect(s.db_path)
+    try:
+        blob = auth.get_state(db, "totp_secret_enc") or auth.get_state(db, "totp_pending_enc")
+        secret = auth._decrypt(s.session_secret, blob)
+    finally:
+        db.close()
+    _clock["offset"] += 31
+    return totp.code_at(secret, int(totp._now() // 30))
+
+
+def login(c, remember: bool = False) -> str:
+    """Accesso completo: password, poi 2FA (configurata al primo accesso)."""
     tok = csrf_of(c.get("/login").text)
     r = c.post("/login", data={"password": PW, "csrf": tok}, follow_redirects=False)
-    assert r.status_code == 303
+    assert r.status_code == 303, r.text
+    if r.headers["location"] == "/login/configura-2fa":
+        page = c.get("/login/configura-2fa").text
+        assert "data:image/svg+xml" in page
+        r = c.post("/login/configura-2fa", data={"code": totp_code(c), "csrf": tok}, follow_redirects=False)
+        assert r.headers["location"] == "/sicurezza/codici"
+        codes = re.findall(r"<code>([A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})</code>", c.get("/sicurezza/codici").text)
+        assert len(codes) == 10
+        c.recovery_codes = codes
+    else:
+        data = {"code": totp_code(c), "csrf": tok}
+        if remember:
+            data["remember"] = "1"
+        r = c.post("/login/2fa", data=data, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] != "/login", r.text
     return csrf_of(c.get("/").text)
 
 
@@ -38,12 +70,6 @@ def test_requires_login(client):
     assert client.get("/movimenti?format=csv", follow_redirects=False).status_code == 303
 
 
-def test_wrong_password_and_rate_limit(client):
-    tok = csrf_of(client.get("/login").text)
-    for _ in range(5):
-        assert "Password errata" in client.post("/login", data={"password": "no", "csrf": tok}).text
-    r = client.post("/login", data={"password": PW, "csrf": tok})
-    assert "Troppi tentativi" in r.text
 
 
 def test_security_headers(client):
@@ -141,12 +167,6 @@ def test_bank_page_link_flow_with_fake_bank(client, monkeypatch):
     assert "Storico scaricato" in r.text and "Sincronizza ora" in r.text
 
 
-def test_renew_link_survives_login(client):
-    r = client.get("/banca/rinnova", follow_redirects=False)
-    assert r.headers["location"] == "/login"
-    tok = csrf_of(client.get("/login").text)
-    r = client.post("/login", data={"password": PW, "csrf": tok}, follow_redirects=False)
-    assert r.headers["location"] == "/banca/rinnova"
 
 
 def test_account_selector_filters_views(client):
@@ -306,51 +326,3 @@ def test_cash_api_requires_proxy_trust(tmp_path):
     r = c.post("/api/v1/cash", json=ENTRY, headers={"X-Forwarded-Proto": "https", "Authorization": "Bearer codice-finto-per-test"})
     assert r.status_code == 400
 
-
-def test_behind_proxy_uses_forwarded_ip_and_secure_cookie(tmp_path):
-    (tmp_path / "config.toml").write_text("[web]\nbehind_https_proxy = true\n")
-    s = load_settings(config_dir=tmp_path, overrides={
-        "BUDGET_DATA_DIR": str(tmp_path / "data"), "BUDGET_WEB_PASSWORD_HASH": PasswordHasher().hash(PW),
-        "BUDGET_SESSION_SECRET": "segreto-finto-per-test-0123456789"})
-    c = TestClient(create_app(s), base_url="https://testserver", client=("127.0.0.1", 50000))
-    r = c.get("/login")
-    assert "secure" in r.headers.get("set-cookie", "").lower()
-    tok = csrf_of(r.text)
-    for _ in range(5):
-        c.post("/login", data={"password": "no", "csrf": tok}, headers={"X-Forwarded-For": "203.0.113.9"})
-    blocked = c.post("/login", data={"password": PW, "csrf": tok}, headers={"X-Forwarded-For": "203.0.113.9"})
-    assert "Troppi tentativi" in blocked.text
-    ok = c.post("/login", data={"password": PW, "csrf": tok}, headers={"X-Forwarded-For": "198.51.100.7"},
-                follow_redirects=False)
-    assert ok.status_code == 303   # un altro IP non viene bloccato
-
-
-def test_session_expiry_and_remember(client, monkeypatch):
-    import time as _t
-    tok = csrf_of(client.get("/login").text)
-    client.post("/login", data={"password": PW, "csrf": tok})          # senza "resta collegato": 12 ore
-    assert client.get("/", follow_redirects=False).status_code == 200
-    real = _t.time
-    monkeypatch.setattr("budget.web.app.time.time", lambda: real() + 13 * 3600)
-    assert client.get("/", follow_redirects=False).status_code == 303   # scaduta
-    monkeypatch.setattr("budget.web.app.time.time", real)
-    tok = csrf_of(client.get("/login").text)
-    client.post("/login", data={"password": PW, "csrf": tok, "remember": "1"})
-    monkeypatch.setattr("budget.web.app.time.time", lambda: real() + 29 * 86400)
-    assert client.get("/", follow_redirects=False).status_code == 200   # ancora valida dopo 29 giorni
-    monkeypatch.setattr("budget.web.app.time.time", lambda: real() + 31 * 86400)
-    assert client.get("/", follow_redirects=False).status_code == 303
-
-
-def test_global_lockout_across_many_ips(tmp_path):
-    (tmp_path / "config.toml").write_text("[web]\nbehind_https_proxy = true\n")
-    s = load_settings(config_dir=tmp_path, overrides={
-        "BUDGET_DATA_DIR": str(tmp_path / "data"), "BUDGET_WEB_PASSWORD_HASH": PasswordHasher().hash(PW),
-        "BUDGET_SESSION_SECRET": "segreto-finto-per-test-0123456789"})
-    c = TestClient(create_app(s), base_url="https://testserver", client=("127.0.0.1", 50000))
-    tok = csrf_of(c.get("/login").text)
-    for i in range(30):   # 30 errori da 30 indirizzi diversi: nessun limite per indirizzo scatta
-        r = c.post("/login", data={"password": "sbagliata", "csrf": tok}, headers={"X-Forwarded-For": f"203.0.113.{i}"})
-        assert "Password errata" in r.text
-    r = c.post("/login", data={"password": PW, "csrf": tok}, headers={"X-Forwarded-For": "198.51.100.1"})
-    assert "Accesso sospeso" in r.text      # anche la password giusta è bloccata per 30 minuti

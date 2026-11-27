@@ -11,8 +11,6 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Iterator
 
-from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -46,32 +44,16 @@ class LoginRequired(Exception):
     pass
 
 
+class PasswordUpgradeRequired(Exception):
+    pass
+
+
 REMEMBER_DAYS = 30
-GLOBAL_MAX_FAILURES = 30        # tentativi sbagliati in un'ora, da qualsiasi indirizzo
-GLOBAL_LOCK_S = 30 * 60         # blocco totale del login per 30 minuti
-
-
-class LoginLimiter:
-    def __init__(self, max_failures: int = 5, window_s: int = 600) -> None:
-        self.max, self.window = max_failures, window_s
-        self.fails: dict[str, deque] = defaultdict(deque)
-
-    def blocked(self, key: str) -> bool:
-        dq = self.fails[key]
-        while dq and dq[0] < time.monotonic() - self.window:
-            dq.popleft()
-        return len(dq) >= self.max
-
-    def fail(self, key: str) -> None:
-        self.fails[key].append(time.monotonic())
-
-    def reset(self, key: str) -> None:
-        self.fails.pop(key, None)
 
 
 def create_app(settings: Settings) -> FastAPI:
-    if not settings.web_password_hash or not settings.session_secret:
-        raise RuntimeError("password o segreto di sessione mancanti: esegui `budget set-password`")
+    if not settings.session_secret:
+        raise RuntimeError("segreto di sessione mancante: esegui `budget set-password`")
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
@@ -94,25 +76,6 @@ def create_app(settings: Settings) -> FastAPI:
     templates.env.filters["eur"] = lambda c, signed=False: format_eur(c, signed=signed)
     templates.env.filters["date_it"] = lambda d: f"{d[8:10]}/{d[5:7]}/{d[:4]}" if d else ""
     templates.env.globals["month_label"] = q.month_label
-    hasher = PasswordHasher()
-    limiter = LoginLimiter()
-    global_limiter = LoginLimiter(GLOBAL_MAX_FAILURES, 3600)
-    global_lock = {"until": 0.0}
-
-    def _alert_lockout() -> None:
-        try:
-            from budget.adapters.factory import build_notifiers
-            from budget.core.notify import notify
-            from budget.core.ports import Message
-            from datetime import datetime as _dt
-            notify(None, build_notifiers(settings), Message(
-                kind="security", title="Budget: login sospeso",
-                body=f"{GLOBAL_MAX_FAILURES} password sbagliate in un'ora: il login è sospeso per "
-                     f"{GLOBAL_LOCK_S // 60} minuti. Se non eri tu, qualcuno sta provando a entrare.",
-                minimal="Budget: troppi tentativi di accesso, login sospeso.",
-                dedup_key=f"lockout:{_dt.now():%Y%m%d%H}"))
-        except Exception:  # l'avviso non deve mai bloccare il login
-            log.exception("avviso di blocco non inviato")
     max_upload = int(settings.section("import").get("max_upload_mb", 10)) * 1024 * 1024
     settings.ensure_dirs()
     with connect(settings.db_path) as c0:
@@ -124,12 +87,41 @@ def create_app(settings: Settings) -> FastAPI:
         resp = await call_next(request)
         resp.headers["Content-Security-Policy"] = (
             "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
-            "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+            "form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+        resp.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        resp.headers["X-Robots-Tag"] = "noindex, nofollow"
         resp.headers["Cache-Control"] = "no-store"
         return resp
+
+    @app.exception_handler(PasswordUpgradeRequired)
+    async def _upgrade_redirect(request: Request, exc: PasswordUpgradeRequired):
+        return RedirectResponse("/sicurezza?forza=password", status_code=303)
+
+    # errori generici: nessun dettaglio tecnico verso l'esterno
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error(request: Request, exc: StarletteHTTPException):
+        text = {403: "Operazione non consentita.", 404: "Pagina non trovata.", 405: "Operazione non consentita.",
+                413: "Richiesta troppo grande."}.get(exc.status_code, "Richiesta non valida.")
+        if request.headers.get("x-requested-with") == "fetch" or request.url.path.startswith("/api/"):
+            return JSONResponse({"error": text}, status_code=exc.status_code)
+        return Response(text, status_code=exc.status_code, media_type="text/plain; charset=utf-8")
+
+    from fastapi.exceptions import RequestValidationError
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error(request: Request, exc: RequestValidationError):
+        return Response("Richiesta non valida.", status_code=400, media_type="text/plain; charset=utf-8")
+
+    @app.exception_handler(Exception)
+    async def _server_error(request: Request, exc: Exception):
+        log.exception("errore interno su %s", request.url.path)
+        return Response("Si è verificato un errore.", status_code=500, media_type="text/plain; charset=utf-8")
 
     @app.exception_handler(LoginRequired)
     async def _login_redirect(request: Request, exc: LoginRequired):
@@ -145,13 +137,28 @@ def create_app(settings: Settings) -> FastAPI:
             conn.close()
 
     def user(request: Request) -> bool:
-        exp = request.session.get("exp")
-        if request.session.get("auth") and exp and time.time() > float(exp):
-            request.session.clear()                      # sessione scaduta
-        if not request.session.get("auth"):
+        from budget.core.security import auth as _auth
+
+        token = request.session.get("sid")
+        conn = connect(settings.db_path)
+        try:
+            sess = _auth.get_session(conn, token)
+            if sess and sess.stage == "active":
+                _auth.touch_session(conn, sess.id, client_ip(request))
+                weak = _auth.password_is_weak(conn)
+            else:
+                weak = False
+        finally:
+            conn.close()
+        if not sess or sess.stage != "active":
             if request.method == "GET" and request.url.path.startswith("/banca"):
                 request.session["next"] = request.url.path
+            if sess is None:
+                request.session.pop("sid", None)   # scaduta o revocata; una sessione in attesa della 2FA resta valida
             raise LoginRequired()
+        request.state.auth_session_id = sess.id
+        if weak and not request.url.path.startswith(("/sicurezza", "/logout")):
+            raise PasswordUpgradeRequired()
         return True
 
     def csrf_token(request: Request) -> str:
@@ -191,7 +198,7 @@ def create_app(settings: Settings) -> FastAPI:
     def render(request: Request, name: str, **ctx) -> HTMLResponse:
         ctx.setdefault("flash", request.session.pop("flash", None))
         base = {"csrf": csrf_token(request), "path": request.url.path}
-        if request.session.get("auth"):
+        if getattr(request.state, "auth_session_id", None):   # solo per chi ha superato password e 2FA
             base.update(nav_accounts=nav_accounts(), current_account=selected_account(request))
         return templates.TemplateResponse(request, name, {**base, **ctx})
 
@@ -207,43 +214,6 @@ def create_app(settings: Settings) -> FastAPI:
         return out
 
     # ------------------------------------------------------------- login
-    @app.get("/login", response_class=HTMLResponse)
-    def login_form(request: Request):
-        return render(request, "login.html")
-
-    @app.post("/login")
-    def login(request: Request, password: str = Form(...), csrf: str = Form(...), remember: str = Form("")):
-        if not hmac.compare_digest(csrf, request.session.get("csrf", "")):
-            raise HTTPException(403, "token CSRF non valido")
-        key = client_ip(request)
-        if time.monotonic() < global_lock["until"]:
-            return render(request, "login.html", error="Accesso sospeso per troppi tentativi sbagliati. Riprova più tardi.")
-        if limiter.blocked(key):
-            return render(request, "login.html", error="Troppi tentativi. Riprova tra qualche minuto.")
-        try:
-            hasher.verify(settings.web_password_hash, password)
-        except (VerificationError, InvalidHashError):
-            limiter.fail(key)
-            global_limiter.fail("*")
-            log.warning("login fallito")
-            if global_limiter.blocked("*"):
-                global_lock["until"] = time.monotonic() + GLOBAL_LOCK_S
-                global_limiter.reset("*")
-                _alert_lockout()
-            return render(request, "login.html", error="Password errata.")
-        limiter.reset(key)
-        nxt = request.session.get("next")
-        request.session.clear()
-        request.session["auth"] = True
-        hours = REMEMBER_DAYS * 24 if remember else int(settings.section("web").get("session_hours", 12))
-        request.session["exp"] = time.time() + hours * 3600
-        target = nxt if nxt in ("/banca", "/banca/rinnova") else "/"
-        return RedirectResponse(target, status_code=303)
-
-    @app.post("/logout", dependencies=[Depends(user), Depends(check_csrf)])
-    def logout(request: Request):
-        request.session.clear()
-        return RedirectResponse("/login", status_code=303)
 
     @app.post("/conto", dependencies=[Depends(user), Depends(check_csrf)])
     def choose_account(request: Request, account_id: str = Form(...), back: str = Form("/")):
@@ -800,6 +770,65 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/healthz")
     def health():
-        return {"ok": True, "date": date.today().isoformat()}
+        return Response("ok", media_type="text/plain")
+
+    @app.get("/robots.txt")
+    def robots():
+        return Response("User-agent: *\nDisallow: /\n", media_type="text/plain")
+
+    # ------------------------------------------------------------- blocco geografico (facoltativo)
+    from types import SimpleNamespace
+
+    from budget.adapters.geo.dbip import DbIpGeo
+    from budget.core.security import auth as _auth
+    from budget.web import auth_routes
+
+    geo = DbIpGeo(settings.data_dir / "geo" / "dbip-country.sqlite3")
+    _geo_cache: dict[str, str | None] = {}
+
+    def country_of(ip: str) -> str | None:
+        if ip in _geo_cache:
+            return _geo_cache[ip]
+        cc = geo.lookup(ip) if geo.available() else None
+        if len(_geo_cache) > 5000:
+            _geo_cache.clear()
+        _geo_cache[ip] = cc
+        return cc
+
+    def geo_enabled(conn) -> bool:
+        return _auth.get_state(conn, "geo_enabled") == "1"
+
+    def geo_spec(conn) -> str:
+        return _auth.get_state(conn, "geo_countries") or "IT"
+
+    @app.middleware("http")
+    async def geo_block(request: Request, call_next):
+        if request.url.path == "/healthz":
+            return await call_next(request)
+        conn = connect(settings.db_path)
+        try:
+            on, spec = geo_enabled(conn), geo_spec(conn)
+        finally:
+            conn.close()
+        if on and geo.available():
+            ip = client_ip(request)
+            cc = country_of(ip)
+            if cc != "LAN" and (cc is None or cc not in auth_routes.allowed_countries(spec)):
+                log.warning("accesso bloccato dal filtro geografico (%s)", cc or "sconosciuto")
+                return Response("Operazione non consentita.", status_code=403, media_type="text/plain; charset=utf-8")
+        return await call_next(request)
+
+    def verify_form_csrf(request: Request, token: str) -> None:
+        if not token or not hmac.compare_digest(str(token), request.session.get("csrf", "")):
+            raise HTTPException(status_code=403)
+
+    def _notifiers():
+        from budget.adapters.factory import build_notifiers
+        return build_notifiers(settings)
+
+    auth_routes.register(app, SimpleNamespace(
+        settings=settings, render=render, flash=flash, csrf_token=csrf_token, check_csrf=check_csrf,
+        verify_form_csrf=verify_form_csrf, client_ip=client_ip, country_of=country_of, user=user,
+        notifiers=_notifiers, geo_enabled=geo_enabled, geo_spec=geo_spec, geo_ready=geo.available))
 
     return app

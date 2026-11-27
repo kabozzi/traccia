@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card login wide2">
+  <h1>Codici di recupero</h1>
+  <p><strong>Salvali adesso</strong> (gestore di password, oppure stampati in un posto sicuro). Non verranno più mostrati.</p>
+  <p>Servono se perdi il telefono: ognuno vale <strong>una sola volta</strong> al posto del codice a 6 cifre.</p>
+  <ol class="codes">{% for c in codes %}<li><code>{{ c }}</code></li>{% endfor %}</ol>
+  <p><a class="button" href="/sicurezza">Li ho salvati, continua</a></p>
+</div>
+{% endblock %}

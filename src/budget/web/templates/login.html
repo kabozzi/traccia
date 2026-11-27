@@ -4,8 +4,8 @@
   <h1>Budget</h1>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <label>Password <input type="password" name="password" autofocus required autocomplete="current-password"></label>
-  <label class="chk"><input type="checkbox" name="remember" value="1"> Resta collegato 30 giorni su questo dispositivo</label>
   {% if error %}<p class="err">{{ error }}</p>{% endif %}
-  <button>Entra</button>
+  <button>Avanti</button>
+  <p class="muted small">Poi ti verrà chiesto il codice dell'app di autenticazione.</p>
 </form>
 {% endblock %}

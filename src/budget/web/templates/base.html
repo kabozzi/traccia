@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
 <meta name="csrf-token" content="{{ csrf }}">
 <title>{% block title %}Budget{% endblock %}</title>
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/app.js" defer></script>
 </head>
 <body>
-{% if path != '/login' %}
+{% if not path.startswith('/login') %}
 <header class="top">
   {% if nav_accounts %}
   <form class="accsel" method="post" action="/conto">
@@ -37,6 +38,7 @@
     <a href="/importa" class="{{ 'on' if path == '/importa' }}">Importa</a>
     <a href="/categorie" class="{{ 'on' if path == '/categorie' }}">Categorie</a>
     <a href="/regole" class="{{ 'on' if path == '/regole' }}">Regole</a>
+    <a href="/sicurezza" class="{{ 'on' if path.startswith('/sicurezza') }}">Sicurezza</a>
   </nav>
   <form class="logout" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Esci</button></form>
   </div>
