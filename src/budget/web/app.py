@@ -112,6 +112,8 @@ def create_app(settings: Settings) -> FastAPI:
 
     def user(request: Request) -> bool:
         if not request.session.get("auth"):
+            if request.method == "GET" and request.url.path.startswith("/banca"):
+                request.session["next"] = request.url.path
             raise LoginRequired()
         return True
 
@@ -164,9 +166,11 @@ def create_app(settings: Settings) -> FastAPI:
             log.warning("login fallito")
             return render(request, "login.html", error="Password errata.")
         limiter.reset(key)
+        nxt = request.session.get("next")
         request.session.clear()
         request.session["auth"] = True
-        return RedirectResponse("/", status_code=303)
+        target = nxt if nxt in ("/banca", "/banca/rinnova") else "/"
+        return RedirectResponse(target, status_code=303)
 
     @app.post("/logout", dependencies=[Depends(user), Depends(check_csrf)])
     def logout(request: Request):
@@ -282,6 +286,127 @@ def create_app(settings: Settings) -> FastAPI:
         except CashEntryError as exc:
             flash(request, f"Non registrato: {exc}", "err")
         return RedirectResponse("/contanti", status_code=303)
+
+
+    # ------------------------------------------------------------- banca
+    def _bank_view(conn):
+        from datetime import datetime as _dt
+
+        from budget.core.banking.service import days_left
+
+        now = _dt.now().astimezone()
+        conns = []
+        for r in conn.execute("SELECT * FROM bank_connections ORDER BY id"):
+            d = dict(r)
+            d["days_left"] = days_left(r["valid_until"], now)
+            d["accounts"] = [x["name"] for x in conn.execute(
+                "SELECT a.name FROM bank_connection_accounts b JOIN accounts a ON a.id=b.account_id"
+                " WHERE b.connection_id=?", (r["id"],))]
+            conns.append(d)
+        runs = conn.execute("SELECT * FROM sync_runs ORDER BY id DESC LIMIT 10").fetchall()
+        gaps = conn.execute("SELECT * FROM coverage_gaps WHERE resolved_at IS NULL").fetchall()
+        return conns, runs, gaps
+
+    @app.get("/banca", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def bank_page(request: Request, conn=Depends(get_conn)):
+        from budget.adapters.factory import bank_configured
+        from budget.services import bank_settings
+
+        conns, runs, gaps = _bank_view(conn)
+        return render(request, "bank.html", conns=conns, runs=runs, gaps=gaps, configured=bank_configured(settings),
+                      bank_name=bank_settings(settings)["aspsp_name"],
+                      history_from=bank_settings(settings).get("history_from") or "")
+
+    def _bank_redirect(request: Request, conn, purpose: str):
+        from budget.core.banking.models import BankError
+        from budget.core.banking.service import BankingError
+        from budget.services import bank_start_auth
+
+        try:
+            url = bank_start_auth(conn, settings, purpose)
+        except (BankError, BankingError, ValueError) as exc:
+            flash(request, f"Impossibile avviare l'autorizzazione: {exc}", "err")
+            return RedirectResponse("/banca", status_code=303)
+        request.session["bank_auth_started"] = True
+        return RedirectResponse(url, status_code=303)
+
+    @app.post("/banca/collega", dependencies=[Depends(user), Depends(check_csrf)])
+    def bank_link(request: Request, conn=Depends(get_conn)):
+        return _bank_redirect(request, conn, "link")
+
+    @app.get("/banca/rinnova", dependencies=[Depends(user)])
+    def bank_renew(request: Request, conn=Depends(get_conn)):
+        # link delle notifiche: un clic e si arriva alla banca (dopo l'eventuale login)
+        return _bank_redirect(request, conn, "renew")
+
+    def _complete(request: Request, conn, callback: str):
+        from budget.core.banking.models import BankError
+        from budget.core.banking.service import BankingError
+        from budget.services import bank_complete_auth
+
+        try:
+            res = bank_complete_auth(conn, settings, callback)
+        except (BankError, BankingError, ValueError) as exc:
+            flash(request, f"Autorizzazione non completata: {exc}", "err")
+            return RedirectResponse("/banca", status_code=303)
+        msg = f"Collegato: {', '.join(res.accounts)}. Consenso valido fino al {(res.valid_until or '?')[:10]}."
+        if res.history_ready:
+            msg += " Ora scarica lo storico (si può fare una sola volta)."
+        for m in res.messages:
+            msg += " " + m
+        flash(request, msg)
+        return RedirectResponse("/banca", status_code=303)
+
+    @app.post("/banca/ritorno", dependencies=[Depends(user), Depends(check_csrf)])
+    def bank_callback_paste(request: Request, callback_url: str = Form(...), conn=Depends(get_conn)):
+        return _complete(request, conn, callback_url)
+
+    @app.get("/enablebanking/callback", dependencies=[Depends(user)])
+    def bank_callback_direct(request: Request, conn=Depends(get_conn)):
+        return _complete(request, conn, "?" + request.url.query)
+
+    @app.post("/banca/storico", dependencies=[Depends(user), Depends(check_csrf)])
+    def bank_history(request: Request, conferma: str = Form(""), date_from: str = Form(""), conn=Depends(get_conn)):
+        from datetime import date as _date
+
+        from budget.adapters.factory import build_bank_client, build_session_store
+        from budget.core.banking.models import BankError
+        from budget.core.banking.service import BankingError, run_history
+
+        if conferma.strip().upper() != "SCARICA":
+            flash(request, "Per sicurezza scrivi SCARICA nel campo di conferma.", "err")
+            return RedirectResponse("/banca", status_code=303)
+        row = conn.execute("SELECT id FROM bank_connections ORDER BY id LIMIT 1").fetchone()
+        try:
+            df = _date.fromisoformat(date_from) if date_from.strip() else None
+            r = run_history(conn, build_bank_client(settings), build_session_store(settings), row["id"], _date.today(), df)
+            flash(request, f"Storico scaricato: {r.counts.new} nuovi movimenti, {r.counts.linked} collegati a quelli "
+                           f"già importati da Excel, {r.counts.duplicate} già presenti.")
+        except (BankError, BankingError, ValueError, TypeError) as exc:
+            flash(request, f"Storico non completato: {exc}. Se si è interrotto a metà, riprova: riparte da dove era arrivato.", "err")
+        return RedirectResponse("/banca", status_code=303)
+
+    @app.post("/banca/salta-storico", dependencies=[Depends(user), Depends(check_csrf)])
+    def bank_skip_history(request: Request, conn=Depends(get_conn)):
+        from budget.core.banking.service import skip_history
+
+        row = conn.execute("SELECT id FROM bank_connections ORDER BY id LIMIT 1").fetchone()
+        if row:
+            with transaction(conn):
+                skip_history(conn, row["id"])
+            flash(request, "Storico saltato. La sincronizzazione copre gli ultimi 89 giorni.")
+        return RedirectResponse("/banca", status_code=303)
+
+    @app.post("/banca/sincronizza", dependencies=[Depends(user), Depends(check_csrf)])
+    def bank_sync_now(request: Request, conn=Depends(get_conn)):
+        from budget.adapters.factory import build_notifiers
+        from budget.services import run_bank_sync
+
+        try:
+            flash(request, run_bank_sync(conn, settings, build_notifiers(settings), kind="manual"))
+        except Exception as exc:  # errore già registrato in sync_runs
+            flash(request, f"Sincronizzazione non riuscita: {exc}", "err")
+        return RedirectResponse("/banca", status_code=303)
 
     # ------------------------------------------------------------- import
     @app.get("/importa", response_class=HTMLResponse, dependencies=[Depends(user)])

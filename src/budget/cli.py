@@ -366,6 +366,95 @@ def cmd_launchd(s: Settings, a) -> int:
     return 0
 
 
+
+# ------------------------------------------------------------------ fase 3: banca
+
+def _bank_status_lines(conn) -> list[str]:
+    from datetime import datetime as _dt
+
+    from budget.core.banking.service import days_left
+
+    rows = conn.execute("SELECT * FROM bank_connections").fetchall()
+    if not rows:
+        return ["Nessun conto collegato."]
+    out = []
+    now = _dt.now().astimezone()
+    for r in rows:
+        left = days_left(r["valid_until"], now)
+        accs = ", ".join(x["name"] for x in conn.execute(
+            "SELECT a.name FROM bank_connection_accounts b JOIN accounts a ON a.id=b.account_id WHERE b.connection_id=?",
+            (r["id"],)))
+        out.append(f"{r['aspsp_name']} [{r['status']}] conti: {accs or '-'}")
+        out.append(f"  consenso fino al {(r['valid_until'] or '?')[:10]}" + (f" ({left} giorni)" if left is not None else ""))
+        out.append(f"  storico: {r['history_status']} | ultima sincronizzazione: {(r['last_success_sync_at'] or 'mai')[:16]}"
+                   f" | coperto fino al {r['last_synced_date'] or '-'}")
+        if r["last_error"]:
+            out.append(f"  ultimo errore: {r['last_error']}")
+    for g in conn.execute("SELECT * FROM coverage_gaps WHERE resolved_at IS NULL"):
+        out.append(f"Periodo da coprire con l'export Excel: {g['gap_from']} → {g['gap_to']}")
+    return out
+
+
+def cmd_bank(s: Settings, a) -> int:
+    from datetime import date as _date
+
+    from budget.adapters.factory import ChannelConfigError, build_bank_client, build_notifiers, build_session_store
+    from budget.core.banking.models import BankError
+    from budget.core.banking.service import BankingError, plan_history, run_history, skip_history
+    from budget.services import bank_complete_auth, bank_settings, bank_start_auth, run_bank_sync
+
+    conn = open_db(s)
+    try:
+        if a.bank_cmd == "status":
+            print("\n".join(_bank_status_lines(conn)))
+        elif a.bank_cmd == "check-app":
+            app = build_bank_client(s).application()
+            print(f"Applicazione: {app.get('name')} | ambiente {app.get('environment')} | attiva: {app.get('active')}")
+        elif a.bank_cmd in ("link", "renew"):
+            url = bank_start_auth(conn, s, "link" if a.bank_cmd == "link" else "renew")
+            print("Apri questo indirizzo nel browser e completa l'accesso alla banca:\n")
+            print(url + "\n")
+            print("Alla fine il browser mostrerà una pagina di errore: è normale. Copia l'indirizzo completo")
+            print("dalla barra e incollalo nella dashboard (pagina Banca) oppure: budget bank callback '<indirizzo>'")
+        elif a.bank_cmd == "callback":
+            res = bank_complete_auth(conn, s, a.url)
+            print(f"Collegato: {', '.join(res.accounts)} | consenso fino al {(res.valid_until or '?')[:10]}")
+            for m in res.messages:
+                print("Attenzione: " + m)
+            if res.history_ready:
+                print("Ora scarica lo storico (una sola volta): budget bank history --dry-run, poi --confirm")
+        elif a.bank_cmd == "history":
+            row = conn.execute("SELECT id FROM bank_connections ORDER BY id LIMIT 1").fetchone()
+            if not row:
+                print("Nessun conto collegato.")
+                return 2
+            hf = a.date_from or bank_settings(s).get("history_from") or None
+            plan = plan_history(conn, row["id"], _date.today(), _date.fromisoformat(hf) if hf else None)
+            print(f"Storico per: {', '.join(plan.accounts)} | dal {plan.date_from or 'più vecchio disponibile'} al {plan.date_to}"
+                  + (" | RIPRESA di uno scaricamento interrotto" if plan.resume else ""))
+            if a.dry_run or not a.confirm:
+                print("[DRY-RUN] Nessuna chiamata alla banca. Per scaricare davvero (una sola volta): --confirm")
+                return 0
+            r = run_history(conn, build_bank_client(s), build_session_store(s), row["id"], _date.today(),
+                            _date.fromisoformat(hf) if hf else None)
+            print(f"Storico scaricato: {r.counts.new} nuovi, {r.counts.linked} collegati a import da file, "
+                  f"{r.counts.duplicate} già presenti, {r.pages} pagine")
+        elif a.bank_cmd == "skip-history":
+            row = conn.execute("SELECT id FROM bank_connections ORDER BY id LIMIT 1").fetchone()
+            if a.dry_run:
+                print("[DRY-RUN] segnerei lo storico come saltato (non si potrà più scaricare con questo flusso)")
+            elif row:
+                with transaction(conn):
+                    skip_history(conn, row["id"])
+                print("Storico saltato: da ora la sincronizzazione copre gli ultimi 89 giorni.")
+        elif a.bank_cmd == "sync":
+            print(run_bank_sync(conn, s, build_notifiers(s), dry_run=a.dry_run, kind="manual"))
+    except (BankingError, BankError, ChannelConfigError, ValueError) as exc:
+        print(f"Errore: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="budget", description="Budget personale")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -452,6 +541,28 @@ def build_parser() -> argparse.ArgumentParser:
         b.set_defaults(func=cmd_backup)
     b2.set_defaults(dry_run=False)
     b3.set_defaults(dry_run=False)
+
+
+    sp = sub.add_parser("bank", help="collegamento bancario (Enable Banking)")
+    bks = sp.add_subparsers(dest="bank_cmd", required=True)
+    for name, hlp in (("status", "stato del collegamento e del consenso"), ("check-app", "verifica l'applicazione"),
+                      ("link", "primo collegamento: genera il link della banca"), ("renew", "rinnova il consenso")):
+        x = bks.add_parser(name, help=hlp)
+        x.set_defaults(func=cmd_bank, dry_run=False)
+    x = bks.add_parser("callback", help="completa l'autorizzazione con l'indirizzo di ritorno")
+    x.add_argument("url")
+    x.set_defaults(func=cmd_bank, dry_run=False)
+    x = bks.add_parser("history", help="scarica lo storico completo (UNA sola volta)")
+    x.add_argument("--from", dest="date_from", help="AAAA-MM-GG (predefinito: tutto il disponibile)")
+    x.add_argument("--dry-run", action="store_true")
+    x.add_argument("--confirm", action="store_true", help="esegue davvero lo scaricamento unico")
+    x.set_defaults(func=cmd_bank)
+    x = bks.add_parser("skip-history", help="rinuncia allo storico e abilita la sincronizzazione")
+    x.add_argument("--dry-run", action="store_true")
+    x.set_defaults(func=cmd_bank)
+    x = bks.add_parser("sync", help="sincronizza ora")
+    x.add_argument("--dry-run", action="store_true")
+    x.set_defaults(func=cmd_bank)
 
     sp = sub.add_parser("launchd", help="job pianificati su macOS")
     ls_ = sp.add_subparsers(dest="launchd_cmd", required=True)

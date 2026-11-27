@@ -111,3 +111,38 @@ def test_cash_page_add_and_reconcile(client):
     assert "non tracciati" in r.text
     r = client.post("/contanti", data={"csrf": tok, "action": "add", "text": "caffè"}, follow_redirects=True)
     assert "Non registrato" in r.text
+
+
+def test_bank_page_link_flow_with_fake_bank(client, monkeypatch):
+    from budget.adapters.bank.session_store import MemorySessionStore
+    from tests.core.test_banking import FakeBank
+
+    bank, store = FakeBank(), MemorySessionStore()
+    monkeypatch.setattr("budget.adapters.factory.bank_configured", lambda s: True)
+    monkeypatch.setattr("budget.adapters.factory.build_bank_client", lambda s: bank)
+    monkeypatch.setattr("budget.adapters.factory.build_session_store", lambda s: store)
+    monkeypatch.setattr("budget.config.Settings.get",
+                        lambda self, k, d=None: "https://localhost:8766/enablebanking/callback"
+                        if k == "BUDGET_EB_REDIRECT_URL" else self.env.get(k) or d)
+    tok = login(client)
+    page = client.get("/banca").text
+    assert "Collega" in page and "style=" not in page
+    r = client.post("/banca/collega", data={"csrf": tok}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("https://banca.finta.invalid/auth")
+    state = r.headers["location"].split("state=")[1]
+    r = client.post("/banca/ritorno", data={"csrf": tok,
+                    "callback_url": f"https://localhost:8766/enablebanking/callback?code=xyz&state={state}"},
+                    follow_redirects=True)
+    assert "Collegato: MPS" in r.text and "SCARICA" in r.text
+    r = client.post("/banca/storico", data={"csrf": tok, "conferma": "no"}, follow_redirects=True)
+    assert "scrivi SCARICA" in r.text
+    r = client.post("/banca/storico", data={"csrf": tok, "conferma": "SCARICA"}, follow_redirects=True)
+    assert "Storico scaricato" in r.text and "Sincronizza ora" in r.text
+
+
+def test_renew_link_survives_login(client):
+    r = client.get("/banca/rinnova", follow_redirects=False)
+    assert r.headers["location"] == "/login"
+    tok = csrf_of(client.get("/login").text)
+    r = client.post("/login", data={"password": PW, "csrf": tok}, follow_redirects=False)
+    assert r.headers["location"] == "/banca/rinnova"

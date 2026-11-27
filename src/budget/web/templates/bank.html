@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Banca</h1>
+{% if not configured %}
+<div class="card"><p class="err">Enable Banking non è configurato: mancano BUDGET_EB_APP_ID o BUDGET_EB_KEY_FILE in .env.</p></div>
+{% elif not conns %}
+<div class="card">
+  <h2>Collega {{ bank_name }}</h2>
+  <ol>
+    <li>Premi <strong>Collega</strong>: si apre la pagina della banca (tramite Enable Banking). Accedi e autorizza la <em>sola lettura</em>.
+      Se Enable Banking chiede <strong>due consensi di seguito</strong>, completali entrambi.</li>
+    <li>Alla fine il browser mostrerà una pagina di errore («impossibile connettersi»): <strong>è normale</strong>.
+      Copia l'indirizzo completo dalla barra in alto (inizia con <code>https://localhost:8766/…</code>).</li>
+    <li>Torna qui e incollalo nel riquadro qui sotto.</li>
+  </ol>
+  <form method="post" action="/banca/collega"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Collega {{ bank_name }}</button></form>
+</div>
+{% endif %}
+
+{% for c in conns %}
+<div class="card">
+  <div class="cardhead"><h2>{{ c.aspsp_name }}</h2>
+    <span class="{{ 'err' if c.status != 'active' else ('warn' if c.days_left is not none and c.days_left <= 7 else 'muted') }}">
+      {{ {'active':'attivo','pending':'in attesa','expired':'consenso scaduto','revoked':'accesso revocato','error':'errore'}[c.status] }}</span></div>
+  <ul>
+    <li>Conti: {{ c.accounts|join(', ') or '—' }}</li>
+    <li>Consenso valido fino al <strong>{{ (c.valid_until or '')[:10]|date_it }}</strong>{% if c.days_left is not none %} ({{ c.days_left }} giorni){% endif %}</li>
+    <li>Ultima sincronizzazione: {{ (c.last_success_sync_at or 'mai')[:16]|replace('T',' ') }} · movimenti coperti fino al {{ (c.last_synced_date or '')|date_it or '—' }}</li>
+    {% if c.last_error %}<li class="err">Ultimo errore: {{ c.last_error }}</li>{% endif %}
+  </ul>
+  <div class="row">
+    {% if c.status == 'active' and c.history_status not in ('ready','in_progress') %}
+    <form method="post" action="/banca/sincronizza"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Sincronizza ora</button></form>
+    {% endif %}
+    <a class="ghost" href="/banca/rinnova">Rinnova consenso</a>
+  </div>
+</div>
+
+{% if c.history_status in ('ready','in_progress') %}
+<div class="card">
+  <h2>Storico completo (una sola volta)</h2>
+  <p>La banca permette di scaricare i movimenti <strong>più vecchi di 90 giorni una sola volta</strong>, subito dopo questo collegamento.
+    Finché non lo scarichi (o non scegli di saltarlo) la sincronizzazione giornaliera resta in pausa, per non sprecare l'occasione.</p>
+  {% if c.history_status == 'in_progress' %}<p class="warn">Uno scaricamento si è interrotto: riprovando riparte da dove era arrivato.</p>{% endif %}
+  <form method="post" action="/banca/storico" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Dal (facoltativo, vuoto = tutto il disponibile) <input type="date" name="date_from" value="{{ history_from }}"></label>
+    <label>Scrivi <strong>SCARICA</strong> per confermare <input name="conferma" autocomplete="off" required></label>
+    <button>Scarica lo storico</button>
+  </form>
+  <form method="post" action="/banca/salta-storico"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="ghost danger" data-confirm="Rinunciare allo storico? Non potrai più scaricarlo con questo collegamento.">Salta lo storico</button></form>
+</div>
+{% endif %}
+{% endfor %}
+
+{% if configured %}
+<div class="card">
+  <h2>Incolla l'indirizzo di ritorno dalla banca</h2>
+  <form method="post" action="/banca/ritorno" class="grid">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="wide">Indirizzo completo dalla barra del browser
+      <input name="callback_url" placeholder="https://localhost:8766/enablebanking/callback?code=…&state=…" required autocomplete="off"></label>
+    <button>Completa il collegamento</button>
+  </form>
+</div>
+{% endif %}
+
+{% if gaps %}
+<div class="card"><h2>Periodi da coprire con l'export Excel</h2>
+  <p class="muted">Dopo un'interruzione di oltre 90 giorni la banca non fornisce più quei movimenti: scarica l'export dal Digital Banking e importalo da <a href="/importa">Importa</a>.</p>
+  <ul>{% for g in gaps %}<li>dal {{ g.gap_from|date_it }} al {{ g.gap_to|date_it }}</li>{% endfor %}</ul></div>
+{% endif %}
+
+{% if runs %}
+<div class="card"><h2>Ultime sincronizzazioni</h2>
+<table class="data"><thead><tr><th>Quando</th><th>Tipo</th><th>Periodo</th><th>Esito</th><th class="num">Nuovi</th><th class="num">Già presenti</th><th class="num">Collegati</th></tr></thead>
+<tbody>{% for r in runs %}<tr><td>{{ r.started_at[:16]|replace('T',' ') }}</td><td>{{ r.kind }}</td><td>{{ (r.date_from or '…')|date_it }} – {{ r.date_to|date_it }}</td>
+<td class="{{ 'err' if r.status == 'error' }}">{{ r.status }}{% if r.error %}: {{ r.error }}{% endif %}</td>
+<td class="num">{{ r.tx_new }}</td><td class="num">{{ r.tx_dup }}</td><td class="num">{{ r.tx_linked }}</td></tr>{% endfor %}</tbody></table></div>
+{% endif %}
+{% endblock %}

@@ -3,7 +3,7 @@
 App locale per controllare entrate e uscite del conto **MPS**, dei **contanti** e delle **bollette**.
 Gira sul Mac senza diritti di amministratore; il nucleo è portabile su Linux.
 
-> Stato: **Fase 2** (fase 1 + notifiche iMessage/email, contanti da iPhone, riconciliazione, job launchd, backup cifrati).
+> Stato: **Fase 3** (fasi 1-2 + collegamento MPS via Enable Banking con gestione del consenso e storico).
 > Le sezioni segnate *(fase N)* verranno completate nelle fasi successive.
 
 ## Dove stanno le cose
@@ -173,7 +173,40 @@ budget backup restore <file>    # ripristina (il DB attuale viene prima copiato)
   backup cifrati non si possono recuperare**: conservala nel tuo gestore di password.
 - Per una copia fuori dal Mac puoi copiare i file `.enc` su un disco esterno: sono già cifrati.
 
+## Collegamento a MPS con Enable Banking (sola lettura)
+
+**Fatto una volta:**
+1. Registra l'applicazione nel Control Panel di Enable Banking: ambiente **Production**,
+   chiave generata nel browser, redirect URL `https://localhost:8766/enablebanking/callback`
+   (e `https://127.0.0.1:8766/enablebanking/callback`).
+2. Sposta la chiave `.pem` scaricata in `secrets/` (permessi 600) e imposta in `.env`
+   `BUDGET_EB_APP_ID`, `BUDGET_EB_KEY_FILE`, `BUDGET_EB_REDIRECT_URL`.
+   Verifica: `budget bank check-app`.
+3. Nel Control Panel: **Activate by linking accounts** (modalità restricted: solo i tuoi conti).
+
+**Collegamento dall'app:** dashboard › **Banca** › *Collega* › accedi alla banca e autorizza
+(se vengono chiesti due consensi di seguito, completali entrambi). Alla fine il browser mostra una
+pagina di errore: è previsto. Copia l'indirizzo dalla barra e incollalo nella pagina Banca
+(oppure `budget bank callback '<indirizzo>'`).
+
+**Storico oltre 90 giorni (una sola volta):** subito dopo il collegamento la pagina Banca propone
+*Scarica lo storico*. Finché non lo fai (o scegli *Salta*), la sincronizzazione giornaliera resta in
+pausa, così la prima richiesta di movimenti è proprio quella dello storico. Lo scaricamento salva
+pagina per pagina: se si interrompe, riprova e riparte da dove era arrivato.
+Da terminale: `budget bank history --dry-run` (nessuna chiamata alla banca), poi `--confirm`.
+
+**Ogni giorno** (job launchd, alle 07:00 o al risveglio del Mac): movimenti degli ultimi giorni e saldi.
+Lo stesso movimento arrivato sia dall'export Excel sia dalla banca viene riconosciuto e non duplicato.
+
+**Consenso:** la scadenza è nella pagina Banca. Avvisi a 7 giorni, 1 giorno e il giorno stesso, e subito
+se la banca revoca l'accesso; il link dell'avviso (`/banca/rinnova`) porta direttamente alla banca.
+Dopo il rinnovo i movimenti mancanti vengono recuperati; se l'interruzione supera i 90 giorni, la
+pagina Banca indica il periodo da coprire con l'export Excel.
+Nota: molte banche italiane ammettono un solo consenso attivo per servizio, quindi un nuovo
+consenso può annullare il precedente: usa sempre *Rinnova consenso* dall'app.
+
+Comandi: `budget bank status | link | renew | callback | history | skip-history | sync`.
+
 ## Prossime sezioni
-- Collegamento Enable Banking *(fase 3)*
 - Etichetta Gmail «Bollette» *(fase 4)*
 - Migrazione su VM Linux *(fase 6)*
