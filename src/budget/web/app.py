@@ -225,7 +225,7 @@ def create_app(settings: Settings) -> FastAPI:
             request, "dashboard.html", month=month, prev_month=q.shift_month(month, -1),
             next_month=q.shift_month(month, 1), balances=shown, total=acc.total(shown),
             account=shown[0] if acc_id and shown else None,
-            cur=cur, prev=prev, totals=totals, chart=income_expense_svg(totals),
+            cur=cur, prev=prev, totals=totals, chart=income_expense_svg(totals, link_base="/?month=", current=month),
             cats=cats, prev_cats=prev_cats, cat_max=cat_max, review=q.review_count(conn, acc_id),
             data_months=",".join(q.months_with_data(conn, acc_id)), this_month=date.today().strftime("%Y-%m"),
         )

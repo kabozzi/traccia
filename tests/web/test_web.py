@@ -204,3 +204,12 @@ def test_month_picker_data(client):
     assert 'id="monthbtn"' in home and 'data-current="2026-03"' in home
     assert re.search(r'data-months="[^"]*2026-03', home)
     assert "style=" not in home
+
+
+def test_chart_months_are_links(client):
+    tok = login(client)
+    _import(client, tok)
+    home = client.get("/?month=2026-03").text
+    assert '<a href="/?month=2026-02"' in home and '<a href="/?month=2026-03"' in home
+    assert 'class="curmonth"' in home
+    assert client.get("/?month=2026-02").status_code == 200

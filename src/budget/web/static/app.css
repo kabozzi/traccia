@@ -121,3 +121,6 @@ a.button { display: inline-block; background: var(--accent); color: #fff; paddin
 .mgrid a.cur { background: var(--accent); color: #fff; border-color: var(--accent); }
 .mgrid span.off { opacity: .35; }
 .mfoot { margin-top: 10px; text-align: right; }
+svg a .hit { cursor: pointer; }
+svg .curmonth { fill: var(--border); }
+svg .tick.cur { fill: var(--text-primary); font-weight: 700; }

@@ -39,7 +39,9 @@ def _short_eur(cents: int) -> str:
     return f"{e:.0f} €"
 
 
-def income_expense_svg(data: list[MonthTotals], width: int = 760, height: int = 260) -> str:
+def income_expense_svg(data: list[MonthTotals], width: int = 760, height: int = 260,
+                       link_base: str | None = None, current: str | None = None) -> str:
+    """link_base: se dato, ogni mese è un link a link_base + "AAAA-MM" (es. "/?month=")."""
     left, right, top, bottom = 56, 8, 12, 28
     pw, ph = width - left - right, height - top - bottom
     vmax = _nice_max(max([max(d.income_cents, d.expense_cents) for d in data] + [0]))
@@ -57,6 +59,8 @@ def income_expense_svg(data: list[MonthTotals], width: int = 760, height: int = 
     for i, d in enumerate(data):
         gx = left + group * i
         cx = gx + group / 2
+        if d.month == current:   # sfondo del mese selezionato, sotto le barre
+            parts.append(f'<rect class="curmonth" x="{gx + 2:.1f}" y="{top}" width="{group - 4:.1f}" height="{ph}"/>')
         for j, (val, cls) in enumerate(((d.income_cents, "s1"), (d.expense_cents, "s2"))):
             h = ph * val / vmax
             x = cx - bar_w - 1 if j == 0 else cx + 1   # 2px di spazio tra le barre
@@ -65,9 +69,15 @@ def income_expense_svg(data: list[MonthTotals], width: int = 760, height: int = 
                 parts.append(f'<path class="{cls}" d="{path}"/>')
         tip = (f"{month_label(d.month)} · Entrate {format_eur(d.income_cents)} · "
                f"Uscite {format_eur(d.expense_cents)} · Saldo {format_eur(d.net_cents, signed=True)}")
-        parts.append(f'<rect class="hit" x="{gx:.1f}" y="{top}" width="{group:.1f}" height="{ph}" '
-                     f'data-tip="{escape(tip)}"/>')
-        parts.append(f'<text class="tick" x="{cx:.1f}" y="{height - 8}" text-anchor="middle">'
-                     f'{escape(month_label(d.month))}</text>')
+        is_cur = d.month == current
+        hit = (f'<rect class="hit" x="{gx:.1f}" y="{top}" width="{group:.1f}" height="{ph + bottom}" '
+               f'data-tip="{escape(tip)}"/>')
+        label = (f'<text class="tick{" cur" if is_cur else ""}" x="{cx:.1f}" y="{height - 8}" text-anchor="middle">'
+                 f'{escape(month_label(d.month))}</text>')
+        if link_base is not None:
+            href = escape(f"{link_base}{d.month}")
+            parts.append(f'<a href="{href}" aria-label="{escape(month_label(d.month))}">{label}{hit}</a>')
+        else:
+            parts.append(label + hit)
     parts.append("</svg>")
     return "".join(parts)
