@@ -150,7 +150,10 @@ def test_bank_page_link_flow_with_fake_bank(client, monkeypatch):
 
     bank, store = FakeBank(), MemorySessionStore()
     monkeypatch.setattr("budget.adapters.factory.bank_configured", lambda s: True)
-    monkeypatch.setattr("budget.adapters.factory.build_bank_client", lambda s: bank)
+    from budget.core.banking.quota import RecordingClient
+
+    monkeypatch.setattr("budget.adapters.factory.build_bank_client",
+                        lambda s, conn=None, source="auto": RecordingClient(bank, conn, source) if conn is not None else bank)
     monkeypatch.setattr("budget.adapters.factory.build_session_store", lambda s: store)
     monkeypatch.setattr("budget.config.Settings.get",
                         lambda self, k, d=None: "https://localhost:8766/enablebanking/callback"
@@ -170,6 +173,15 @@ def test_bank_page_link_flow_with_fake_bank(client, monkeypatch):
     assert "scrivi SCARICA" in r.text
     r = client.post("/banca/storico", data={"csrf": tok, "conferma": "SCARICA"}, follow_redirects=True)
     assert "Storico scaricato" in r.text and "Sincronizza ora" in r.text
+    # contatore: storico = 1 pagina di movimenti + 1 lettura saldi
+    assert "richieste nelle ultime 24 ore: <strong>2 di 6</strong>" in r.text
+    for expected in ("4 di 6", "6 di 6"):
+        r = client.post("/banca/sincronizza", data={"csrf": tok}, follow_redirects=True)
+        assert f"<strong>{expected}</strong>" in r.text
+    calls = len(bank.calls)
+    r = client.post("/banca/sincronizza", data={"csrf": tok}, follow_redirects=True)
+    assert "quota della banca probabilmente esaurita" in r.text and "riprova dopo le" in r.text
+    assert len(bank.calls) == calls          # nessuna chiamata alla banca
 
 
 

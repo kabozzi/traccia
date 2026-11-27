@@ -17,7 +17,7 @@ import sqlite3
 import urllib.parse
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from typing import Protocol
+from typing import Callable, Protocol
 
 from budget.core.banking.enrich import EnrichStats, match as enrich_match, provider_for, store as enrich_store
 from budget.core.banking.matching import find_file_twin
@@ -324,8 +324,8 @@ def import_bank_txs(conn: sqlite3.Connection, account_id: int, txs: list[BankTx]
     return counts
 
 
-def _store_balances(conn: sqlite3.Connection, client: BankClient, account_id: int, uid: str, today: date) -> None:
-    for b in client.balances(uid):
+def _store_balances(conn: sqlite3.Connection, balances, account_id: int, today: date) -> None:
+    for b in balances:
         if b.balance_type not in ("booked", "available"):
             continue
         conn.execute(
@@ -360,8 +360,10 @@ def _mark_consent_lost(conn: sqlite3.Connection, cid: int, err: Exception) -> No
 
 
 def sync_connection(conn: sqlite3.Connection, client: BankClient, store: SessionStore, cid: int,
-                    today: date | None = None, kind: str = "daily") -> SyncResult:
-    """Sincronizza gli ultimi giorni (finestra di 89 giorni al massimo). Gestisce le proprie transazioni."""
+                    today: date | None = None, kind: str = "daily",
+                    balances_ok: Callable[[str], bool] | None = None) -> SyncResult:
+    """Sincronizza gli ultimi giorni (finestra di 89 giorni al massimo). Gestisce le proprie transazioni.
+    balances_ok(uid): se False la lettura dei saldi viene saltata (quota della banca quasi finita)."""
     today = today or date.today()
     row = connection_by_id(conn, cid)
     if row["status"] != "active":
@@ -395,9 +397,14 @@ def sync_connection(conn: sqlite3.Connection, client: BankClient, store: Session
                 cursor = page.continuation_key
                 if not cursor:
                     break
-            with transaction(conn):
-                _store_balances(conn, client, acc["account_id"], acc["provider_account_uid"], today)
-                recompute_opening_balance(conn, acc["account_id"])
+            uid = acc["provider_account_uid"]
+            if balances_ok is None or balances_ok(uid):
+                bals = client.balances(uid)    # fuori dalla transazione: la richiesta resta registrata
+                with transaction(conn):
+                    _store_balances(conn, bals, acc["account_id"], today)
+                    recompute_opening_balance(conn, acc["account_id"])
+            else:
+                res.messages.append("saldo non letto per non superare la quota della banca")
     except ConsentError as exc:
         _mark_consent_lost(conn, cid, exc)
         conn.execute("UPDATE sync_runs SET status='error', error=?, finished_at=? WHERE id=?", (str(exc)[:300], now_iso(), run_id))
@@ -478,8 +485,9 @@ def run_history(conn: sqlite3.Connection, client: BankClient, store: SessionStor
                     setattr(res.counts, f, getattr(res.counts, f) + getattr(c, f))
                 if not cursor:
                     break
+            bals = client.balances(acc["provider_account_uid"])
             with transaction(conn):
-                _store_balances(conn, client, acc["account_id"], acc["provider_account_uid"], today)
+                _store_balances(conn, bals, acc["account_id"], today)
                 recompute_opening_balance(conn, acc["account_id"])
             resume_acc = None
     except ConsentError as exc:

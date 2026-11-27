@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
+{% macro quotacell(qv) %}{% if qv %}<span class="{{ 'warn' if qv.exhausted else 'muted' }}" data-tip="Stima: la banca permette pochi accessi automatici al giorno per conto. Ogni lettura dei movimenti o dei saldi è una richiesta.">richieste nelle ultime 24 ore: <strong>{{ qv.used }} di {{ qv.quota }}</strong>{% if qv.exhausted and qv.free_at %} · libera dalle {{ qv.free_at }}{% endif %}</span>{% if qv.last_limit %}<span class="muted small"> · ultimo blocco della banca: {{ qv.last_limit }}{% if qv.used_at_last_limit is not none %} (dopo {{ qv.used_at_last_limit }} richieste){% endif %}</span>{% endif %}{% endif %}{% endmacro %}
 <h1>Banca</h1>
 {% if not configured %}
 <div class="card"><p class="err">Enable Banking non è configurato: mancano BUDGET_EB_APP_ID o BUDGET_EB_KEY_FILE in .env.</p></div>
@@ -23,11 +24,13 @@
     <span class="{{ 'err' if c.status != 'active' else ('warn' if c.days_left is not none and c.days_left <= 7 else 'muted') }}">
       {{ {'active':'attivo','pending':'in attesa','expired':'consenso scaduto','revoked':'accesso revocato','error':'errore'}[c.status] }}</span></div>
   <ul>
-    {% if c.mode == 'enrich' %}<li>Addebiti rinominati finora: <strong>{{ c.enriched }}</strong> · pagamenti letti: {{ c.enrich_total }}</li>{% else %}
+    {% if c.mode == 'enrich' %}<li>Addebiti rinominati finora: <strong>{{ c.enriched }}</strong> · pagamenti letti: {{ c.enrich_total }}</li>
+    {% for a in c.accounts if a.enabled %}<li>{{ quotacell(quota.get(a.id)) }}</li>{% endfor %}{% else %}
     <li>Conti:
       <table class="data">{% for a in c.accounts %}<tr class="{{ 'off' if not a.enabled }}">
         <td>{{ a.name }}{% if a.label %} <span class="muted">· {{ a.label }}</span>{% endif %}</td>
         <td>{{ 'sincronizzato' if a.enabled else 'non sincronizzato' }}</td>
+        <td>{{ quotacell(quota.get(a.id)) }}</td>
         <td><form class="inline" method="post" action="/banca/conto/{{ a.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
           {% if a.enabled %}<button class="ghost" name="enabled" value="0">Disattiva</button>
           {% else %}<button class="ghost" name="enabled" value="1"

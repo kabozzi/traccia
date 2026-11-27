@@ -260,6 +260,13 @@ pagina Banca indica il periodo da coprire con l'export Excel.
 Nota: molte banche italiane ammettono un solo consenso attivo per servizio, quindi un nuovo
 consenso può annullare il precedente: usa sempre *Rinnova consenso* dall'app.
 
+**Quota della banca:** PSD2 consente pochi accessi automatici al giorno per conto (circa 4; MPS ha
+bloccato dopo 5-6). L'app registra ogni lettura di movimenti (una per pagina) e di saldi in `bank_requests`
+e la pagina Banca mostra «richieste nelle ultime 24 ore: X di N» e l'ultimo blocco ricevuto.
+*Sincronizza ora* non chiama la banca se la quota stimata è finita e indica da che ora riprovare;
+i giri automatici leggono sempre i movimenti ma saltano i saldi se farebbero superare la quota.
+La quota si regola in `config.toml`: `[bank] daily_quota = 6` (2 giri al giorno usano 4 richieste per conto).
+
 Comandi: `budget bank status | link | renew | callback | history | skip-history | sync`.
 
 ## PayPal (facoltativo, sola lettura)

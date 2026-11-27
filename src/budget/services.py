@@ -118,9 +118,34 @@ def security_jobs_list(conn: sqlite3.Connection, settings: Settings) -> list[Job
 
 def bank_settings(settings: Settings) -> dict:
     cfg = {"aspsp_name": "Banca Monte dei Paschi di Siena", "country": "IT", "sync_at": "06:00,18:00",
-           "consent_check_at": "09:00", "history_from": ""}
+           "consent_check_at": "09:00", "history_from": "", "daily_quota": 6}
     cfg.update(settings.section("bank"))
     return cfg
+
+
+def bank_quota(settings: Settings) -> int:
+    """Richieste stimate per conto nelle 24 ore ([bank] daily_quota, predefinito 6)."""
+    try:
+        return max(1, int(bank_settings(settings)["daily_quota"]))
+    except (TypeError, ValueError):
+        return 6
+
+
+def bank_quota_view(conn: sqlite3.Connection, settings: Settings) -> dict[int, dict]:
+    """Per conto collegato (account_id): richieste nelle ultime 24 ore, quota, prossima liberazione, ultimo blocco."""
+    from budget.core.banking import quota as q
+
+    limit = bank_quota(settings)
+    out = {}
+    for r in conn.execute("SELECT account_id, provider_account_uid FROM bank_connection_accounts"):
+        i = q.info(conn, r["provider_account_uid"], limit)
+        out[r["account_id"]] = {
+            "used": i.used, "quota": i.quota, "exhausted": i.exhausted,
+            "free_at": i.free_at.astimezone().strftime("%d/%m %H:%M") if i.free_at else None,
+            "last_limit": i.last_limit_at.astimezone().strftime("%d/%m %H:%M") if i.last_limit_at else None,
+            "used_at_last_limit": i.used_at_last_limit,
+        }
+    return out
 
 
 def sync_times(settings: Settings) -> tuple[time, ...]:
@@ -198,12 +223,28 @@ def run_bank_sync(conn: sqlite3.Connection, settings: Settings, notifiers: list[
         return "nessun conto collegato"
     if dry_run:
         return f"[dry-run] sincronizzerei {len(rows)} collegamenti (nessuna chiamata alla banca)"
-    client, store = build_bank_client(settings), build_session_store(settings)
+    from budget.core.banking import quota as q
+
+    limit = bank_quota(settings)
+    manual = kind == "manual"
+    client = build_bank_client(settings, conn, "manual" if manual else "auto")
+    store = build_session_store(settings)
+    q.prune(conn)
     out = []
     for row in rows:
         if row["status"] != "active":
             out.append(f"{row['aspsp_name']}: non attivo ({row['status']})")
             continue
+        uids = [r[0] for r in conn.execute("SELECT provider_account_uid FROM bank_connection_accounts"
+                                           " WHERE connection_id=? AND enabled=1", (row["id"],))]
+        if manual:   # su richiesta: non chiamare la banca se la stima dice che la quota è finita
+            full = [q.free_at(conn, u, limit) for u in uids if q.used(conn, u) >= limit]
+            if full:
+                when = max(full).astimezone()
+                day = "" if when.date() == datetime.now().astimezone().date() else " di domani"
+                out.append(f"{row['aspsp_name']}: quota della banca probabilmente esaurita "
+                           f"({limit} richieste nelle ultime 24 ore): riprova dopo le {when:%H:%M}{day}")
+                continue
         try:
             if row["mode"] == "enrich":
                 from budget.core.banking.service import sync_enrichment
@@ -211,9 +252,12 @@ def run_bank_sync(conn: sqlite3.Connection, settings: Settings, notifiers: list[
                 out.append(f"{row['aspsp_name']}: {e.stored} pagamenti letti, {e.matched} addebiti rinominati,"
                            f" {e.unmatched} senza addebito corrispondente")
                 continue
-            r = sync_connection(conn, client, store, row["id"], kind=kind)
+            # la lettura dei saldi è la meno importante: saltata se farebbe superare la quota
+            r = sync_connection(conn, client, store, row["id"], kind=kind,
+                                balances_ok=lambda u: q.used(conn, u) < limit)
             out.append(f"{row['aspsp_name']}: {r.counts.new} nuovi, {r.counts.duplicate} già presenti, "
-                       f"{r.counts.linked} collegati a import da file")
+                       f"{r.counts.linked} collegati a import da file"
+                       + ("".join(f" ({m})" for m in sorted(set(r.messages)))))
         except HistoryPendingError as exc:
             out.append(f"{row['aspsp_name']}: {exc}")
         except RateLimitError as exc:
@@ -226,6 +270,8 @@ def run_bank_sync(conn: sqlite3.Connection, settings: Settings, notifiers: list[
                 link=dashboard_url(settings, "/banca/rinnova"),
                 dedup_key=f"consent_revoked:{row['id']}:{datetime.now():%Y-%m-%d}"))
             out.append(f"{row['aspsp_name']}: consenso non valido, avviso inviato")
+    if hasattr(client, "flush"):
+        client.flush()
     return "; ".join(out)
 
 

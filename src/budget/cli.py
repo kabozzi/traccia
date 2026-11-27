@@ -472,7 +472,7 @@ def cmd_bank(s: Settings, a) -> int:
             if a.dry_run or not a.confirm:
                 print("[DRY-RUN] Nessuna chiamata alla banca. Per scaricare davvero (una sola volta): --confirm")
                 return 0
-            r = run_history(conn, build_bank_client(s), build_session_store(s), row["id"], _date.today(),
+            r = run_history(conn, build_bank_client(s, conn, "history"), build_session_store(s), row["id"], _date.today(),
                             _date.fromisoformat(hf) if hf else None)
             print(f"Storico scaricato: {r.counts.new} nuovi, {r.counts.linked} collegati a import da file, "
                   f"{r.counts.duplicate} già presenti, {r.pages} pagine")

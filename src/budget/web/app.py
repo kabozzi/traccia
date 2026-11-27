@@ -412,10 +412,11 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/banca", response_class=HTMLResponse, dependencies=[Depends(user)])
     def bank_page(request: Request, conn=Depends(get_conn)):
         from budget.adapters.factory import bank_configured
-        from budget.services import bank_settings
+        from budget.services import bank_quota_view, bank_settings
 
         conns, runs, gaps = _bank_view(conn)
         return render(request, "bank.html", conns=conns, runs=runs, gaps=gaps, configured=bank_configured(settings),
+                      quota=bank_quota_view(conn, settings),
                       bank_name=bank_settings(settings)["aspsp_name"],
                       history_from=bank_settings(settings).get("history_from") or "")
 
@@ -487,7 +488,7 @@ def create_app(settings: Settings) -> FastAPI:
         row = conn.execute("SELECT id FROM bank_connections ORDER BY id LIMIT 1").fetchone()
         try:
             df = _date.fromisoformat(date_from) if date_from.strip() else None
-            r = run_history(conn, build_bank_client(settings), build_session_store(settings), row["id"], _date.today(), df)
+            r = run_history(conn, build_bank_client(settings, conn, "history"), build_session_store(settings), row["id"], _date.today(), df)
             flash(request, f"Storico scaricato: {r.counts.new} nuovi movimenti, {r.counts.linked} collegati a quelli "
                            f"già importati da Excel, {r.counts.duplicate} già presenti.")
         except (BankError, BankingError, ValueError, TypeError) as exc:
