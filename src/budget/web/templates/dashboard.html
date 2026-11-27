@@ -17,10 +17,10 @@
   <div class="tile"><span class="lbl">Saldo totale</span><span class="big">{{ total|eur }}</span>
     <span class="sub">{% for b in balances %}{{ b.name }} {{ b.balance_cents|eur }}{% if not loop.last %} · {% endif %}{% endfor %}</span></div>
   {% endif %}
-  <div class="tile"><span class="lbl">Entrate {{ month_label(month) }}</span><span class="big">{{ cur.income_cents|eur }}</span>
-    <span class="sub">mese prec. {{ prev.income_cents|eur }}</span></div>
-  <div class="tile"><span class="lbl">Uscite {{ month_label(month) }}</span><span class="big">{{ cur.expense_cents|eur }}</span>
-    <span class="sub">mese prec. {{ prev.expense_cents|eur }}{% if prev.expense_cents %} · {{ '%+.0f'|format((cur.expense_cents - prev.expense_cents) * 100 / prev.expense_cents) }}%{% endif %}</span></div>
+  <a class="tile link" href="/movimenti?month={{ month }}{% if account %}&account={{ account.id }}{% else %}&account={% endif %}&tipo=entrate"><span class="lbl">Entrate {{ month_label(month) }}</span><span class="big">{{ cur.income_cents|eur }}</span>
+    <span class="sub">mese prec. {{ prev.income_cents|eur }} · vedi elenco →</span></a>
+  <a class="tile link" href="/movimenti?month={{ month }}{% if account %}&account={{ account.id }}{% else %}&account={% endif %}&tipo=uscite"><span class="lbl">Uscite {{ month_label(month) }}</span><span class="big">{{ cur.expense_cents|eur }}</span>
+    <span class="sub">mese prec. {{ prev.expense_cents|eur }}{% if prev.expense_cents %} · {{ '%+.0f'|format((cur.expense_cents - prev.expense_cents) * 100 / prev.expense_cents) }}%{% endif %} · vedi elenco →</span></a>
   <div class="tile"><span class="lbl">Risparmio del mese</span><span class="big">{{ cur.net_cents|eur(true) }}</span>
     <span class="sub">entrate − uscite, senza trasferimenti</span></div>
   <a class="tile link" href="/da-rivedere"><span class="lbl">Da rivedere</span><span class="big">{{ review }}</span>

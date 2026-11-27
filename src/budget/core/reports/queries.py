@@ -107,7 +107,7 @@ TX_COLUMNS = [
 
 def list_transactions(conn: sqlite3.Connection, *, month: str | None = None, account_id: int | None = None,
                       category_id: int | None = None, q: str | None = None, review_only: bool = False,
-                      limit: int | None = 500) -> list[dict]:
+                      direction: str | None = None, limit: int | None = 500) -> list[dict]:
     where, params = ["1=1"], []
     if month:
         start, end = month_bounds(month)
@@ -125,6 +125,11 @@ def list_transactions(conn: sqlite3.Connection, *, month: str | None = None, acc
         params += [f"%{q}%"] * 4
     if review_only:
         where.append("t.needs_review = 1")
+    # stesse regole dei totali della panoramica: trasferimenti esclusi, rettifiche positive non sono entrate
+    if direction == "in":
+        where.append("t.amount_cents > 0 AND t.kind NOT IN ('transfer','adjustment')")
+    elif direction == "out":
+        where.append("t.amount_cents < 0 AND t.kind != 'transfer'")
     sql = (
         "SELECT t.*, a.name account, c.name category_name, c.slug category_slug,"
         " CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END category_path"

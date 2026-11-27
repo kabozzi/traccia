@@ -168,3 +168,30 @@ def test_account_selector_filters_views(client):
     # valori non validi ignorati, back non valido -> /
     r = client.post("/conto", data={"csrf": tok, "account_id": "999", "back": "https://evil.example"}, follow_redirects=False)
     assert r.headers["location"] == "/"
+
+
+def test_income_expense_tiles_open_filtered_lists(client):
+    tok = login(client)
+    _import(client, tok)
+    home = client.get("/?month=2026-03").text
+    m_in = re.search(r'href="(/movimenti\?month=2026-03(?:&amp;|&)account=\d+(?:&amp;|&)tipo=entrate)"', home)
+    m_out = re.search(r'href="(/movimenti\?month=2026-03(?:&amp;|&)account=\d+(?:&amp;|&)tipo=uscite)"', home)
+    assert m_in and m_out
+    inc = client.get(m_in.group(1).replace("&amp;", "&")).text
+    assert "Entrate mar 26" in inc and "1.530,00 €" in inc and "Esselunga" not in inc
+    out = client.get(m_out.group(1).replace("&amp;", "&")).text
+    assert "Uscite mar 26" in out and "-81,29 €" in out          # stessi numeri del riquadro, senza il prelievo
+    assert "Prelievo ATM" in out                                  # la commissione del prelievo è una spesa
+    assert out.count('class="num ') >= 6
+
+
+def test_export_buttons_keep_filters(client):
+    tok = login(client)
+    _import(client, tok)
+    page = client.get("/movimenti?month=2026-03&tipo=uscite").text
+    m = re.search(r'href="\?([^"]*format=csv)"', page)
+    assert m
+    url = "/movimenti?" + m.group(1).replace("&amp;", "&")
+    assert "month=2026-03" in url and "tipo=uscite" in url and "account=" in url
+    csv = client.get(url)
+    assert csv.status_code == 200 and b"Esselunga" in csv.content and b"1530" not in csv.content

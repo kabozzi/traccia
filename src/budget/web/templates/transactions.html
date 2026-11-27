@@ -16,12 +16,15 @@
     {% for a in accounts %}<option value="{{ a.id }}" {{ 'selected' if f.account_id == a.id }}>{{ a.name }}</option>{% endfor %}</select>
   <select name="category"><option value="">Tutte le categorie</option>
     {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if f.category_id == c.id }}>{{ c.label }}</option>{% endfor %}</select>
+  <select name="tipo"><option value="">Entrate e uscite</option>
+    <option value="entrate" {{ 'selected' if tipo == 'entrate' }}>Solo entrate</option>
+    <option value="uscite" {{ 'selected' if tipo == 'uscite' }}>Solo uscite</option></select>
   <input type="search" name="text" placeholder="Cerca…" value="{{ f.q or '' }}">
   <label class="chk"><input type="checkbox" name="review" value="1" {{ 'checked' if f.review_only }}> da rivedere</label>
   <button>Filtra</button>
 </form>
 {% endif %}
-<p class="muted">{{ rows|length }} movimenti{% if rows|length >= 1000 %} (mostrati i primi 1000: usa i filtri o l'export){% endif %}</p>
+<p class="muted">{{ rows|length }} movimenti{% if total is defined and f.direction %} · totale <strong class="{{ 'pos' if total > 0 }}">{{ total|eur }}</strong>{% endif %}{% if rows|length >= 1000 %} (mostrati i primi 1000: usa i filtri o l'export){% endif %}</p>
 <table class="data tx">
 <thead><tr><th>Data</th><th>Conto</th><th>Descrizione</th><th>Categoria</th><th class="num">Importo</th></tr></thead>
 <tbody>

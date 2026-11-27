@@ -230,19 +230,20 @@ def create_app(settings: Settings) -> FastAPI:
         )
 
     # ------------------------------------------------------------- movimenti
-    def _tx_filters(month, account, category, text, review):
+    def _tx_filters(month, account, category, text, review, tipo=None):
         return dict(month=month or None, account_id=int(account) if account else None,
                     category_id=int(category) if category else None, q=(text or "").strip() or None,
-                    review_only=bool(review))
+                    review_only=bool(review),
+                    direction={"entrate": "in", "uscite": "out"}.get(tipo or ""))
 
     @app.get("/movimenti", response_class=HTMLResponse, dependencies=[Depends(user)])
     def transactions(request: Request, month: str | None = None, account: str | None = None,
                      category: str | None = None, text: str | None = None, review: str | None = None,
-                     format: str | None = None, conn=Depends(get_conn)):
+                     tipo: str | None = None, format: str | None = None, conn=Depends(get_conn)):
         if account is None:
             sel = selected_account(request)
             account = str(sel) if sel else ""
-        f = _tx_filters(month, account, category, text, review)
+        f = _tx_filters(month, account, category, text, review, tipo)
         if format in ("csv", "xlsx"):
             rows = prepare_tx_rows(q.list_transactions(conn, limit=None, **f))
             name = f"movimenti-{month or 'tutti'}.{format}"
@@ -253,9 +254,16 @@ def create_app(settings: Settings) -> FastAPI:
                             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
         rows = q.list_transactions(conn, limit=1000, **f)
-        return render(request, "transactions.html", rows=rows, f=f, raw=request.query_params,
+        title = {"in": "Entrate", "out": "Uscite"}.get(f["direction"], "Movimenti")
+        if f["month"]:
+            title += f" {q.month_label(f['month'])}"
+        # filtri correnti (senza "format") per i pulsanti di esportazione; il conto scelto è sempre esplicito
+        raw = [(k, v) for k, v in request.query_params.multi_items() if k not in ("format", "account")]
+        raw.append(("account", str(f["account_id"] or "")))
+        return render(request, "transactions.html", rows=rows, f=f, raw=raw, tipo=tipo or "",
+                      total=sum(r["amount_cents"] for r in rows),
                       accounts=conn.execute("SELECT id, name FROM accounts ORDER BY sort_order").fetchall(),
-                      categories=categories_flat(conn), title="Movimenti")
+                      categories=categories_flat(conn), title=title)
 
     @app.get("/da-rivedere", response_class=HTMLResponse, dependencies=[Depends(user)])
     def review(request: Request, conn=Depends(get_conn)):
