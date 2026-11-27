@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="head"><h1>{{ title }}</h1>
+<div class="head"><h1>{{ title }}{% for a in nav_accounts if a.id == f.account_id %} · {{ a.name }}{% endfor %}{% if f.account_id is none and nav_accounts %} · tutti i conti{% endif %}</h1>
 {% if not review_page %}
   <div class="exports">
     <a class="ghost" href="?{{ raw|urlencode }}&format=csv">CSV</a>

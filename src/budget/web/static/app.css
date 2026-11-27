@@ -95,3 +95,7 @@ details summary { cursor: pointer; color: var(--text-secondary); margin-top: 8px
 .big-inline { color: var(--text-secondary); }
 .wide { flex: 1; min-width: 320px; } .wide input { width: 100%; }
 a.button { display: inline-block; background: var(--accent); color: #fff; padding: 9px 16px; border-radius: 6px; font-weight: 600; }
+.top { gap: 12px; }
+.accsel { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.accsel label { color: var(--text-secondary); font-size: 12px; }
+.accsel select { font-weight: 600; }

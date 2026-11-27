@@ -132,9 +132,31 @@ def create_app(settings: Settings) -> FastAPI:
         if not sent or not hmac.compare_digest(str(sent), request.session.get("csrf", "")):
             raise HTTPException(status_code=403, detail="token CSRF non valido")
 
+    def nav_accounts() -> list[dict]:
+        c = connect(settings.db_path)
+        try:
+            return [dict(r) for r in c.execute(
+                "SELECT id, name, kind FROM accounts WHERE is_active=1 ORDER BY sort_order, id")]
+        finally:
+            c.close()
+
+    def selected_account(request: Request) -> int | None:
+        """Conto scelto nel selettore in alto. None = tutti i conti. Predefinito: il primo conto bancario."""
+        accs = nav_accounts()
+        sel = request.session.get("account_id")
+        if sel == "all":
+            return None
+        if isinstance(sel, int) and any(a["id"] == sel for a in accs):
+            return sel
+        bank = next((a for a in accs if a["kind"] == "bank"), accs[0] if accs else None)
+        return bank["id"] if bank else None
+
     def render(request: Request, name: str, **ctx) -> HTMLResponse:
         ctx.setdefault("flash", request.session.pop("flash", None))
-        return templates.TemplateResponse(request, name, {"csrf": csrf_token(request), "path": request.url.path, **ctx})
+        base = {"csrf": csrf_token(request), "path": request.url.path}
+        if request.session.get("auth"):
+            base.update(nav_accounts=nav_accounts(), current_account=selected_account(request))
+        return templates.TemplateResponse(request, name, {**base, **ctx})
 
     def flash(request: Request, msg: str, kind: str = "ok") -> None:
         request.session["flash"] = {"msg": msg, "kind": kind}
@@ -177,21 +199,34 @@ def create_app(settings: Settings) -> FastAPI:
         request.session.clear()
         return RedirectResponse("/login", status_code=303)
 
+    @app.post("/conto", dependencies=[Depends(user), Depends(check_csrf)])
+    def choose_account(request: Request, account_id: str = Form(...), back: str = Form("/")):
+        if account_id == "all":
+            request.session["account_id"] = "all"
+        elif account_id.isdigit() and any(a["id"] == int(account_id) for a in nav_accounts()):
+            request.session["account_id"] = int(account_id)
+        target = back if back in ("/", "/movimenti", "/da-rivedere") else "/"
+        return RedirectResponse(target, status_code=303)
+
     # ------------------------------------------------------------- dashboard
     @app.get("/", response_class=HTMLResponse, dependencies=[Depends(user)])
     def dashboard(request: Request, month: str | None = None, conn=Depends(get_conn)):
-        month = month or q.latest_month(conn)
+        acc_id = selected_account(request)
+        month = month or q.latest_month(conn, acc_id)
         bals = acc.balances(conn)
-        totals = q.monthly_totals(conn, month, 12)
+        shown = [b for b in bals if b.id == acc_id] if acc_id else bals
+        totals = q.monthly_totals(conn, month, 12, account_id=acc_id)
         cur, prev = totals[-1], totals[-2]
-        cats = q.spend_by_category(conn, month)
-        prev_cats = {c.category_id: c.amount_cents for c in q.spend_by_category(conn, q.shift_month(month, -1))}
+        cats = q.spend_by_category(conn, month, account_id=acc_id)
+        prev_cats = {c.category_id: c.amount_cents
+                     for c in q.spend_by_category(conn, q.shift_month(month, -1), account_id=acc_id)}
         cat_max = max([c.amount_cents for c in cats] + [1])
         return render(
             request, "dashboard.html", month=month, prev_month=q.shift_month(month, -1),
-            next_month=q.shift_month(month, 1), balances=bals, total=acc.total(bals),
+            next_month=q.shift_month(month, 1), balances=shown, total=acc.total(shown),
+            account=shown[0] if acc_id and shown else None,
             cur=cur, prev=prev, totals=totals, chart=income_expense_svg(totals),
-            cats=cats, prev_cats=prev_cats, cat_max=cat_max, review=q.review_count(conn),
+            cats=cats, prev_cats=prev_cats, cat_max=cat_max, review=q.review_count(conn, acc_id),
         )
 
     # ------------------------------------------------------------- movimenti
@@ -204,6 +239,9 @@ def create_app(settings: Settings) -> FastAPI:
     def transactions(request: Request, month: str | None = None, account: str | None = None,
                      category: str | None = None, text: str | None = None, review: str | None = None,
                      format: str | None = None, conn=Depends(get_conn)):
+        if account is None:
+            sel = selected_account(request)
+            account = str(sel) if sel else ""
         f = _tx_filters(month, account, category, text, review)
         if format in ("csv", "xlsx"):
             rows = prepare_tx_rows(q.list_transactions(conn, limit=None, **f))
@@ -221,8 +259,9 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/da-rivedere", response_class=HTMLResponse, dependencies=[Depends(user)])
     def review(request: Request, conn=Depends(get_conn)):
-        rows = q.list_transactions(conn, review_only=True, limit=1000)
-        return render(request, "transactions.html", rows=rows, f={"review_only": True}, raw={},
+        acc_id = selected_account(request)
+        rows = q.list_transactions(conn, review_only=True, account_id=acc_id, limit=1000)
+        return render(request, "transactions.html", rows=rows, f={"review_only": True, "account_id": acc_id}, raw={},
                       accounts=[], categories=categories_flat(conn), title="Da rivedere", review_page=True)
 
     @app.post("/movimenti/{tx_id}/categoria", dependencies=[Depends(user), Depends(check_csrf)])

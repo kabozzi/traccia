@@ -37,7 +37,8 @@ class MonthTotals:
         return self.income_cents - self.expense_cents
 
 
-def monthly_totals(conn: sqlite3.Connection, end_month: str, months: int = 12) -> list[MonthTotals]:
+def monthly_totals(conn: sqlite3.Connection, end_month: str, months: int = 12,
+                   account_id: int | None = None) -> list[MonthTotals]:
     start_month = shift_month(end_month, -(months - 1))
     start, _ = month_bounds(start_month)
     _, end = month_bounds(end_month)
@@ -46,7 +47,8 @@ def monthly_totals(conn: sqlite3.Connection, end_month: str, months: int = 12) -
         " SUM(CASE WHEN amount_cents > 0 AND kind != 'adjustment' THEN amount_cents ELSE 0 END) inc,"
         " SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END) exp"
         " FROM transactions WHERE kind != 'transfer' AND booking_date >= ? AND booking_date < ?"
-        " GROUP BY ym", (start, end),
+        + (" AND account_id = ?" if account_id else "") +
+        " GROUP BY ym", (start, end, *([account_id] if account_id else [])),
     ).fetchall()
     by = {r["ym"]: r for r in rows}
     out = []
@@ -64,7 +66,8 @@ class CategorySpend:
     amount_cents: int  # spesa netta positiva
 
 
-def spend_by_category(conn: sqlite3.Connection, month: str, top_level: bool = True) -> list[CategorySpend]:
+def spend_by_category(conn: sqlite3.Connection, month: str, top_level: bool = True,
+                      account_id: int | None = None) -> list[CategorySpend]:
     start, end = month_bounds(month)
     group = "COALESCE(p.id, c.id)" if top_level else "c.id"
     name = "COALESCE(p.name, c.name)" if top_level else "c.name"
@@ -73,17 +76,25 @@ def spend_by_category(conn: sqlite3.Connection, month: str, top_level: bool = Tr
         " FROM transactions t LEFT JOIN categories c ON c.id = t.category_id"
         " LEFT JOIN categories p ON p.id = c.parent_id"
         " WHERE t.kind != 'transfer' AND t.amount_cents < 0 AND t.booking_date >= ? AND t.booking_date < ?"
-        f" GROUP BY {group} ORDER BY spent DESC", (start, end),
+        + (" AND t.account_id = ?" if account_id else "") +
+        f" GROUP BY {group} ORDER BY spent DESC", (start, end, *([account_id] if account_id else [])),
     ).fetchall()
     return [CategorySpend(r["cid"], r["cname"] or "Senza categoria", r["spent"]) for r in rows]
 
 
-def review_count(conn: sqlite3.Connection) -> int:
-    return conn.execute("SELECT COUNT(*) FROM review_queue WHERE resolved_at IS NULL").fetchone()[0]
+def review_count(conn: sqlite3.Connection, account_id: int | None = None) -> int:
+    if not account_id:
+        return conn.execute("SELECT COUNT(*) FROM review_queue WHERE resolved_at IS NULL").fetchone()[0]
+    return conn.execute(
+        "SELECT COUNT(*) FROM review_queue r JOIN transactions t ON t.id = r.ref_id"
+        " WHERE r.resolved_at IS NULL AND r.item_type = 'tx_category' AND t.account_id = ?", (account_id,)).fetchone()[0]
 
 
-def latest_month(conn: sqlite3.Connection) -> str:
-    row = conn.execute("SELECT MAX(booking_date) d FROM transactions").fetchone()
+def latest_month(conn: sqlite3.Connection, account_id: int | None = None) -> str:
+    if account_id:
+        row = conn.execute("SELECT MAX(booking_date) d FROM transactions WHERE account_id=?", (account_id,)).fetchone()
+    else:
+        row = conn.execute("SELECT MAX(booking_date) d FROM transactions").fetchone()
     return (row["d"] or date.today().isoformat())[:7]
 
 

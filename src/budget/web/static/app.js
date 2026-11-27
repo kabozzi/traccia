@@ -14,6 +14,9 @@
     return data;
   }
 
+  // Selettore del conto: cambia subito al cambio di selezione
+  document.querySelectorAll("select.autosubmit").forEach(sel => sel.addEventListener("change", () => sel.form.submit()));
+
   // Larghezze delle barre orizzontali (niente stili inline: CSP)
   document.querySelectorAll(".hbar .fill[data-w]").forEach(el => { el.style.width = el.dataset.w + "%"; });
 

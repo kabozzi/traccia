@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="head">
-  <h1>Panoramica</h1>
+  <h1>Panoramica · {{ account.name if account else 'tutti i conti' }}</h1>
   <div class="monthnav">
     <a href="/?month={{ prev_month }}" aria-label="mese precedente">‹</a>
     <strong>{{ month_label(month) }}</strong>
@@ -10,8 +10,13 @@
 </div>
 
 <section class="tiles">
+  {% if account %}
+  <div class="tile"><span class="lbl">Saldo {{ account.name }}</span><span class="big">{{ account.balance_cents|eur }}</span>
+    <span class="sub">{% if account.iban_masked %}{{ account.iban_masked }}{% endif %}{% if account.bank_balance_as_of %} · banca al {{ account.bank_balance_as_of|date_it }}{% endif %}</span></div>
+  {% else %}
   <div class="tile"><span class="lbl">Saldo totale</span><span class="big">{{ total|eur }}</span>
     <span class="sub">{% for b in balances %}{{ b.name }} {{ b.balance_cents|eur }}{% if not loop.last %} · {% endif %}{% endfor %}</span></div>
+  {% endif %}
   <div class="tile"><span class="lbl">Entrate {{ month_label(month) }}</span><span class="big">{{ cur.income_cents|eur }}</span>
     <span class="sub">mese prec. {{ prev.income_cents|eur }}</span></div>
   <div class="tile"><span class="lbl">Uscite {{ month_label(month) }}</span><span class="big">{{ cur.expense_cents|eur }}</span>
@@ -35,12 +40,12 @@
 
 <section class="card">
   <div class="cardhead"><h2>Spesa per categoria · {{ month_label(month) }}</h2>
-    <a class="ghost" href="/movimenti?month={{ month }}">vedi movimenti</a></div>
+    <a class="ghost" href="/movimenti?month={{ month }}{% if account %}&account={{ account.id }}{% endif %}">vedi movimenti</a></div>
   {% if cats %}
   <div class="hbars">
     {% for c in cats %}
     {% set p = prev_cats.get(c.category_id, 0) %}
-    <a class="hbar" href="/movimenti?month={{ month }}{% if c.category_id %}&category={{ c.category_id }}{% endif %}"
+    <a class="hbar" href="/movimenti?month={{ month }}{% if account %}&account={{ account.id }}{% endif %}{% if c.category_id %}&category={{ c.category_id }}{% endif %}"
        data-tip="{{ c.name }}: {{ c.amount_cents|eur }} · mese prec. {{ p|eur }}">
       <span class="name">{{ c.name }}</span>
       <span class="track"><span class="fill" data-w="{{ (c.amount_cents * 100 / cat_max)|round(1) }}"></span></span>

@@ -147,3 +147,24 @@ def test_renew_link_survives_login(client):
     tok = csrf_of(client.get("/login").text)
     r = client.post("/login", data={"password": PW, "csrf": tok}, follow_redirects=False)
     assert r.headers["location"] == "/banca/rinnova"
+
+
+def test_account_selector_filters_views(client):
+    tok = login(client)
+    _import(client, tok)
+    client.post("/contanti", data={"csrf": tok, "action": "add", "text": "3,30 caffè ieri"})
+    home = client.get("/?month=2026-03").text
+    assert 'id="account_id"' in home and "Panoramica · MPS" in home and "Saldo MPS" in home
+    # MPS: la spesa in contanti non compare
+    assert "Caffè" not in client.get("/movimenti").text
+    cash_id = re.search(r'<option value="(\d+)"[^>]*>Contanti</option>', home).group(1)
+    r = client.post("/conto", data={"csrf": tok, "account_id": cash_id, "back": "/movimenti"}, follow_redirects=False)
+    assert r.headers["location"] == "/movimenti"
+    tx = client.get("/movimenti").text
+    assert "Caffè" in tx and "Supermercato Esselunga" not in tx
+    assert "Panoramica · Contanti" in client.get("/").text
+    client.post("/conto", data={"csrf": tok, "account_id": "all", "back": "/"})
+    assert "Saldo totale" in client.get("/").text
+    # valori non validi ignorati, back non valido -> /
+    r = client.post("/conto", data={"csrf": tok, "account_id": "999", "back": "https://evil.example"}, follow_redirects=False)
+    assert r.headers["location"] == "/"
