@@ -331,7 +331,7 @@ def create_app(settings: Settings) -> FastAPI:
         if request.method == "GET":
             return RedirectResponse(url, status_code=303)
         # dopo un POST, la CSP (form-action 'self') blocca il reindirizzamento verso un altro sito:
-        # mostriamo una pagina con un normale link (navigazione GET), aperto anche in automatico da app.js
+        # mostriamo una pagina con un normale link (navigazione GET) che apri con un clic
         return render(request, "bank_go.html", url=url)
 
     @app.post("/banca/collega", dependencies=[Depends(user), Depends(check_csrf)])
