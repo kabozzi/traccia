@@ -305,3 +305,21 @@ def test_cash_api_requires_proxy_trust(tmp_path):
     c = _api_client(tmp_path, trust_proxy=False)
     r = c.post("/api/v1/cash", json=ENTRY, headers={"X-Forwarded-Proto": "https", "Authorization": "Bearer codice-finto-per-test"})
     assert r.status_code == 400
+
+
+def test_behind_proxy_uses_forwarded_ip_and_secure_cookie(tmp_path):
+    (tmp_path / "config.toml").write_text("[web]\nbehind_https_proxy = true\n")
+    s = load_settings(config_dir=tmp_path, overrides={
+        "BUDGET_DATA_DIR": str(tmp_path / "data"), "BUDGET_WEB_PASSWORD_HASH": PasswordHasher().hash(PW),
+        "BUDGET_SESSION_SECRET": "segreto-finto-per-test-0123456789"})
+    c = TestClient(create_app(s), base_url="https://testserver", client=("127.0.0.1", 50000))
+    r = c.get("/login")
+    assert "secure" in r.headers.get("set-cookie", "").lower()
+    tok = csrf_of(r.text)
+    for _ in range(5):
+        c.post("/login", data={"password": "no", "csrf": tok}, headers={"X-Forwarded-For": "203.0.113.9"})
+    blocked = c.post("/login", data={"password": PW, "csrf": tok}, headers={"X-Forwarded-For": "203.0.113.9"})
+    assert "Troppi tentativi" in blocked.text
+    ok = c.post("/login", data={"password": PW, "csrf": tok}, headers={"X-Forwarded-For": "198.51.100.7"},
+                follow_redirects=False)
+    assert ok.status_code == 303   # un altro IP non viene bloccato

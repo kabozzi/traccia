@@ -70,10 +70,19 @@ def create_app(settings: Settings) -> FastAPI:
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
+    # dietro un proxy HTTPS sulla stessa macchina (es. Caddy): cookie solo HTTPS e IP reale da X-Forwarded-For
+    behind_proxy = bool(settings.section("web").get("behind_https_proxy", False))
+
+    def client_ip(request: Request) -> str:
+        if behind_proxy and request.client and request.client.host in ("127.0.0.1", "::1"):
+            fwd = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+            if fwd:
+                return fwd
+        return request.client.host if request.client else "?"
     app.add_middleware(
         SessionMiddleware, secret_key=settings.session_secret, session_cookie="budget_session",
         max_age=int(settings.section("web").get("session_hours", 12)) * 3600,
-        same_site="strict", https_only=bool(settings.tls_cert),
+        same_site="strict", https_only=bool(settings.tls_cert) or behind_proxy,
     )
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
@@ -181,7 +190,7 @@ def create_app(settings: Settings) -> FastAPI:
     def login(request: Request, password: str = Form(...), csrf: str = Form(...)):
         if not hmac.compare_digest(csrf, request.session.get("csrf", "")):
             raise HTTPException(403, "token CSRF non valido")
-        key = request.client.host if request.client else "?"
+        key = client_ip(request)
         if limiter.blocked(key):
             return render(request, "login.html", error="Troppi tentativi. Riprova tra qualche minuto.")
         try:
