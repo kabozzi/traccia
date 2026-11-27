@@ -189,7 +189,7 @@ def test_account_selector_filters_views(client):
     assert "Caffè" in tx and "Supermercato Esselunga" not in tx
     assert "Panoramica · Contanti" in client.get("/").text
     client.post("/conto", data={"csrf": tok, "account_id": "all", "back": "/"})
-    assert "Saldo totale" in client.get("/").text
+    assert "Disponibile totale" in client.get("/").text
     # valori non validi ignorati, back non valido -> /
     r = client.post("/conto", data={"csrf": tok, "account_id": "999", "back": "https://evil.example"}, follow_redirects=False)
     assert r.headers["location"] == "/"

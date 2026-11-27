@@ -26,7 +26,10 @@ class AccountBalance:
 
     @property
     def pending_cents(self) -> int | None:
-        return None if self.available_cents is None else self.available_cents - self.balance_cents
+        """Pagamenti in attesa: disponibile meno contabile, presi dalla stessa lettura della banca."""
+        if self.available_cents is None or self.bank_balance_cents is None:
+            return None
+        return self.available_cents - self.bank_balance_cents
 
 
 def balances(conn: sqlite3.Connection, as_of: date | None = None) -> list[AccountBalance]:
@@ -38,16 +41,16 @@ def balances(conn: sqlite3.Connection, as_of: date | None = None) -> list[Accoun
             " WHERE account_id=? AND booking_date <= ?", (a["id"], limit),
         ).fetchone()
         b = conn.execute(
-            "SELECT amount_cents, as_of FROM balances WHERE account_id=? AND balance_type='booked'"
+            "SELECT amount_cents, as_of, created_at, source FROM balances WHERE account_id=? AND balance_type='booked'"
             " AND as_of <= ? ORDER BY as_of DESC, id DESC LIMIT 1", (a["id"], limit),
         ).fetchone()
+        # il disponibile vale solo se viene dalla STESSA lettura della banca del contabile più recente
+        # (stessa fonte, stesso giorno): altrimenti il confronto «in attesa» sarebbe falso
         av = conn.execute(
             "SELECT amount_cents, as_of FROM balances WHERE account_id=? AND balance_type='available'"
-            " AND as_of <= ? ORDER BY as_of DESC, id DESC LIMIT 1", (a["id"], limit),
-        ).fetchone()
-        # il disponibile vale solo se è aggiornato almeno quanto il contabile della banca
-        if av and b and av["as_of"] < b["as_of"]:
-            av = None
+            " AND source=? AND as_of=? ORDER BY id DESC LIMIT 1",
+            (a["id"], b["source"], b["as_of"]),
+        ).fetchone() if b else None
         out.append(AccountBalance(
             a["id"], a["name"], a["kind"], a["iban_masked"], a["opening_balance_cents"] + s["s"],
             b["amount_cents"] if b else None, b["as_of"] if b else None, s["d"],

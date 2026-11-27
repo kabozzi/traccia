@@ -414,3 +414,12 @@ def test_dashboard_uses_available(conn):
     sync_connection(conn, bank, store, cid, TODAY)
     b = {x.name: x for x in balances(conn)}["MPS"]
     assert (b.balance_cents, b.available_cents, b.shown_cents, b.pending_cents) == (123456, 120000, 120000, -3456)
+
+
+def test_available_ignored_if_from_older_reading(conn):
+    from budget.core.accounts import balances
+    conn.execute("INSERT INTO balances(account_id, as_of, amount_cents, balance_type, source) VALUES (1,'2026-11-27',5000,'available','mps_xlsx')")
+    conn.execute("INSERT INTO balances(account_id, as_of, amount_cents, balance_type, source) VALUES (1,'2026-11-27',6000,'booked','mps_xlsx')")
+    conn.execute("INSERT INTO balances(account_id, as_of, amount_cents, balance_type, source) VALUES (1,'2026-11-27',9000,'booked','enablebanking')")
+    b = {x.name: x for x in balances(conn)}["MPS"]
+    assert b.available_cents is None and b.pending_cents is None   # il disponibile dell'Excel non va confrontato con la banca
