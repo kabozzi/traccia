@@ -170,16 +170,18 @@ details.card[open] > summary { margin-bottom: var(--s3); }
   border-left: 3px solid var(--warn-fill); margin: 0 0 var(--s3); }
 
 /* riquadri KPI: etichetta · valore · dettaglio */
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: var(--s3); margin-bottom: var(--s4); }
+/* tutti su una riga che si restringe; a capo solo quando lo spazio non basta */
+.tiles { display: flex; flex-wrap: wrap; gap: var(--s3); margin-bottom: var(--s4); }
+.tiles > .tile { flex: 1 1 0; min-width: 132px; }
+.tiles > .tile.hero { flex-grow: 1.7; min-width: 200px; }
 .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 14px var(--s4);
   display: flex; flex-direction: column; gap: 3px; color: var(--text-1); min-width: 0; }
 .tile .lbl { color: var(--text-3); font-size: var(--fs-sm); font-weight: 500; }
-.tile .big { font-size: var(--fs-kpi); font-weight: 600; letter-spacing: -.02em; line-height: 1.2; white-space: nowrap; }
+.tile .big { font-size: clamp(18px, 1.75vw, var(--fs-kpi)); font-weight: 600; letter-spacing: -.02em; line-height: 1.2; white-space: nowrap; }
 .tile .sub { color: var(--text-3); font-size: var(--fs-sm); line-height: 1.35; }
 a.tile:hover { border-color: var(--border-strong); text-decoration: none; background: color-mix(in srgb, var(--surface-2) 50%, var(--surface-1)); }
 .tile[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.tile.hero { grid-column: span 2; }
-.tile.hero .big { font-size: 30px; }
+.tile.hero .big { font-size: clamp(22px, 2.3vw, 30px); }
 .delta.good { color: var(--ok); } .delta.bad { color: var(--crit); }
 .tile .delta { font-weight: 600; }
 /* previsione: come è calcolata (leggibile anche senza tocco) */
@@ -469,21 +471,18 @@ a.textlink { color: var(--text-1); } a.textlink:hover { color: var(--accent); }
 .cathead .rowmenu, .catrow .rowmenu { margin-left: 0; }
 
 /* ============================================================== 8. telefono */
-@media (min-width: 761px) and (max-width: 1440px) {
+@media (min-width: 1101px) and (max-width: 1440px) {
   .top nav a { padding: 5px 7px; font-size: 12.5px; }
   .navgroup + .navgroup { margin-left: 3px; padding-left: 5px; }
   .accsel select { min-width: 130px; }
 }
 
-@media (max-width: 760px) {
-  main { padding: var(--s3) var(--s3) 40px; }
-  h1 { font-size: 19px; }
-  input, select, textarea, button { font-size: 16px; }            /* niente zoom automatico su iPhone */
-
+/* menu compatto (☰) su finestre strette e telefono: le 12 voci non stanno su una riga */
+@media (max-width: 1100px) {
   /* barra in alto: conto + menu */
   .top { flex-wrap: wrap; padding: 8px var(--s3); gap: var(--s2); }
   .accsel { flex: 1; min-width: 0; margin: 0; }
-  .accsel select { min-width: 0; width: 100%; font-size: 16px; }
+  .accsel select { min-width: 0; width: 100%; }
   .menubtn { display: block; flex: 0 0 auto; font-size: 20px; width: 44px; height: 40px; padding: 0; }
   .navwrap { display: none; flex-basis: 100%; flex-direction: column; align-items: stretch; gap: 6px;
     max-height: calc(100vh - 70px); overflow-y: auto; padding: 4px 0 6px; }
@@ -496,6 +495,20 @@ a.textlink { color: var(--text-1); } a.textlink:hover { color: var(--accent); }
   .top nav a { padding: 10px; border: 1px solid var(--border); border-radius: var(--r); text-align: center; font-size: 15px; }
   .navwrap .logout button { width: 100%; padding: 10px; }
 
+}
+
+@media (min-width: 761px) and (max-width: 1100px) {
+  .top { justify-content: space-between; }
+  .accsel { flex: 0 1 320px; }
+  .navgroup { grid-template-columns: repeat(4, 1fr); }
+}
+
+@media (max-width: 760px) {
+  main { padding: var(--s3) var(--s3) 40px; }
+  h1 { font-size: 19px; }
+  input, select, textarea, button { font-size: 16px; }            /* niente zoom automatico su iPhone */
+  .accsel select { font-size: 16px; }
+
   /* intestazioni e selettore mese */
   .head { gap: var(--s2); margin-bottom: var(--s3); }
   .headctl { width: 100%; justify-content: space-between; }
@@ -503,7 +516,10 @@ a.textlink { color: var(--text-1); } a.textlink:hover { color: var(--accent); }
   .syncline { margin-top: calc(-1 * var(--s2)); }
 
   /* riquadri: due per riga */
-  .tiles { grid-template-columns: 1fr 1fr; gap: var(--s2); }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+  .tiles > .tile { min-width: 0; }
+  .tiles > .tile.hero { grid-column: span 2; }
+  .tiles > .tile.hero ~ .tile:last-child:nth-child(even) { grid-column: span 2; }   /* niente riquadro da solo */
   .tile { padding: 10px var(--s3); }
   .tile .big { font-size: 19px; }
   .tile .sub { font-size: var(--fs-xs); }
