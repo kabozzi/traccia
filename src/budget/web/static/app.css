@@ -292,3 +292,19 @@ th.num.sortable a { justify-content: flex-end; width: 100%; }
   .top nav a { padding: 6px 7px; font-size: 13px; white-space: nowrap; }
   .accsel select { min-width: 140px; }
 }
+/* ricerca nelle categorie */
+.combo { position: relative; display: inline-block; min-width: 220px; }
+.combo-input { width: 100%; }
+.combo-native { display: none !important; }
+.combo-list { position: absolute; z-index: 60; max-height: 280px; overflow-y: auto; margin: 0; padding: 4px; list-style: none;
+  background: var(--surface-1); border: 1px solid var(--axis); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18); font-size: 14px; }
+.combo-list li { padding: 7px 9px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.combo-list li.hl { background: var(--accent); color: #fff; }
+.combo-list li.cur:not(.hl) { font-weight: 600; }
+.combo-list li.none { color: var(--muted); cursor: default; }
+.tx .combo { width: 100%; max-width: 260px; }
+@media (max-width: 760px) {
+  .combo, .tx .combo { width: 100%; max-width: none; }
+  .combo-list { max-width: calc(100vw - 24px); }
+  .combo-list li { padding: 10px; white-space: normal; }
+}

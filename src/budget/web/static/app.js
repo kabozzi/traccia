@@ -21,6 +21,96 @@
     catch { b.textContent = b.dataset.secret; }
   });
 
+  // ------------------------------------------------------------------ ricerca nelle categorie
+  // Ogni <select data-search> diventa un campo in cui si scrive e l'elenco si filtra man mano.
+  // Il <select> originale resta nella pagina (nascosto) e riceve il valore: i moduli e gli eventi
+  // "change" esistenti continuano a funzionare. Senza JavaScript resta il menu normale.
+  const norm = t => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  let list = null, active = null;          // un solo elenco condiviso, creato al primo uso
+  const closeList = () => { if (list) list.hidden = true; if (active) active.inp.setAttribute("aria-expanded", "false"); active = null; };
+  function openList(sel, inp, query) {
+    if (!list) {
+      list = document.createElement("ul");
+      list.className = "combo-list"; list.id = "combo-list"; list.setAttribute("role", "listbox");
+      document.body.appendChild(list);
+      list.addEventListener("pointerdown", e => e.preventDefault());           // non perdere il fuoco
+      list.addEventListener("click", e => { const li = e.target.closest("li[data-i]"); if (li && active) choose(active, +li.dataset.i); });
+    }
+    active = { sel, inp, idx: 0 };
+    const words = norm(query).split(/\s+/).filter(Boolean);
+    list.replaceChildren();
+    let shown = 0;
+    Array.from(sel.options).forEach((o, i) => {
+      const txt = norm(o.text);
+      if (words.length && !words.every(w => txt.includes(w))) return;
+      const li = document.createElement("li");
+      li.dataset.i = i; li.setAttribute("role", "option"); li.id = "combo-opt-" + shown;
+      li.textContent = o.text;
+      if (o.selected) li.classList.add("cur");
+      list.appendChild(li); shown++;
+    });
+    if (!shown) { const li = document.createElement("li"); li.className = "none"; li.textContent = "Nessuna categoria trovata"; list.appendChild(li); }
+    const r = inp.getBoundingClientRect();
+    list.style.left = (r.left + window.scrollX) + "px";
+    list.style.top = (r.bottom + window.scrollY + 2) + "px";
+    list.style.minWidth = Math.max(r.width, 220) + "px";
+    list.hidden = false;
+    inp.setAttribute("aria-expanded", "true");
+    highlight(0);
+  }
+  function highlight(n) {
+    const items = list.querySelectorAll("li[data-i]");
+    if (!items.length || !active) return;
+    active.idx = (n + items.length) % items.length;
+    items.forEach((li, k) => li.classList.toggle("hl", k === active.idx));
+    const li = items[active.idx];
+    li.scrollIntoView({ block: "nearest" });
+    active.inp.setAttribute("aria-activedescendant", li.id);
+  }
+  function choose(a, optionIndex) {
+    const o = a.sel.options[optionIndex];
+    a.inp.value = o.text;
+    if (a.sel.selectedIndex !== optionIndex) {
+      a.sel.selectedIndex = optionIndex;
+      a.sel.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    closeList();
+    a.inp.blur();
+  }
+  document.querySelectorAll("select[data-search]").forEach(sel => {
+    const wrap = document.createElement("span");
+    wrap.className = "combo";
+    const inp = document.createElement("input");
+    inp.type = "text"; inp.className = "combo-input"; inp.autocomplete = "off"; inp.spellcheck = false;
+    inp.placeholder = "Scrivi per cercare…";
+    inp.setAttribute("role", "combobox"); inp.setAttribute("aria-autocomplete", "list");
+    inp.setAttribute("aria-expanded", "false"); inp.setAttribute("aria-controls", "combo-list");
+    inp.setAttribute("aria-label", sel.getAttribute("aria-label") || "categoria");
+    inp.value = sel.selectedOptions[0] ? sel.selectedOptions[0].text : "";
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.append(inp, sel);
+    sel.classList.add("combo-native"); sel.tabIndex = -1; sel.setAttribute("aria-hidden", "true");
+    sel.addEventListener("change", () => { inp.value = sel.selectedOptions[0] ? sel.selectedOptions[0].text : ""; });
+    inp.addEventListener("focus", () => { inp.select(); openList(sel, inp, ""); });
+    inp.addEventListener("input", () => openList(sel, inp, inp.value));
+    inp.addEventListener("keydown", e => {
+      if (!active || active.inp !== inp) { if (e.key === "ArrowDown") openList(sel, inp, ""); return; }
+      if (e.key === "ArrowDown") { e.preventDefault(); highlight(active.idx + 1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); highlight(active.idx - 1); }
+      else if (e.key === "Enter") {
+        e.preventDefault();
+        const li = list.querySelectorAll("li[data-i]")[active.idx];
+        if (li) choose(active, +li.dataset.i);
+      } else if (e.key === "Escape") { inp.value = sel.selectedOptions[0] ? sel.selectedOptions[0].text : ""; closeList(); inp.blur(); }
+    });
+    inp.addEventListener("blur", () => setTimeout(() => {
+      if (document.activeElement === inp) return;
+      inp.value = sel.selectedOptions[0] ? sel.selectedOptions[0].text : "";   // niente scelta = resta com'era
+      if (active && active.inp === inp) closeList();
+    }, 120));
+  });
+  window.addEventListener("resize", closeList);
+
   // Menu su telefono
   const menubtn = document.getElementById("menubtn"), navwrap = document.getElementById("navwrap");
   menubtn?.addEventListener("click", () => {

@@ -8,7 +8,7 @@
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="add">
   <label>Cosa e quanto <input name="text" placeholder="12,50 caffè · 40 benzina ieri · +50 rimborso" required autofocus></label>
   <label>Categoria (facoltativa)
-    <select name="category"><option value="">— decidi tu —</option>
+    <select name="category" data-search><option value="">— decidi tu —</option>
       {% for c in categories %}<option value="{{ c.label }}">{{ c.label }}</option>{% endfor %}</select></label>
   <button>Registra</button>
 </form>

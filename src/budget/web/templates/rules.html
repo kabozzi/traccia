@@ -7,7 +7,7 @@
   <label>Se <select name="field">{% for k, v in FIELD_LABELS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
   <label><select name="match_type">{% for k, v in MATCH_LABELS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
   <label><input name="pattern" placeholder="testo" required></label>
-  <label>Allora <select name="category_id">{% for c in categories %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}</select></label>
+  <label>Allora <select name="category_id" data-search>{% for c in categories %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}</select></label>
   <label>Direzione <select name="direction">{% for k, v in DIR_LABELS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
   <label>Importo da <input name="amount_min" size="6" placeholder="€"></label>
   <label>a <input name="amount_max" size="6" placeholder="€"></label>

@@ -14,7 +14,7 @@
   <input type="month" name="month" value="{{ f.month or '' }}">
   <select name="account"><option value="">Tutti i conti</option>
     {% for a in accounts %}<option value="{{ a.id }}" {{ 'selected' if f.account_id == a.id }}>{{ a.name }}</option>{% endfor %}</select>
-  <select name="category"><option value="">Tutte le categorie</option>
+  <select name="category" data-search><option value="">Tutte le categorie</option>
     {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if f.category_id == c.id }}>{{ c.label }}</option>{% endfor %}</select>
   <select name="tipo"><option value="">Entrate e uscite</option>
     <option value="entrate" {{ 'selected' if tipo == 'entrate' }}>Solo entrate</option>
@@ -48,7 +48,7 @@
   <td class="c-cat">
   {% if t.source == 'system' %}<span class="muted">{{ t.category_path }} (automatico)</span>
   {% else %}
-    <select class="catsel" data-tx="{{ t.id }}">
+    <select class="catsel" data-tx="{{ t.id }}" data-search aria-label="categoria">
       {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if c.id == t.category_id }}>{{ c.label }}</option>{% endfor %}
     </select>
   {% endif %}
