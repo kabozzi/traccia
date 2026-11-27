@@ -98,7 +98,20 @@ def build_jobs(conn: sqlite3.Connection, settings: Settings) -> list[Job]:
     jobs.append(Job("backup", lambda dry: run_backup(conn, settings, dry), daily_at=time(hh, mm)))
     jobs.extend(bank_jobs(conn, settings))
     jobs.extend(planning_jobs(conn, settings))
+    jobs.extend(security_jobs_list(conn, settings))
     return jobs
+
+
+def security_jobs_list(conn: sqlite3.Connection, settings: Settings) -> list[Job]:
+    from budget.adapters.factory import build_notifiers
+    from budget import security_jobs as sj
+
+    return [
+        Job("monitor", lambda dry: sj.run_monitor(conn, settings, build_notifiers(settings), dry), every=timedelta(minutes=14)),
+        Job("dependency_audit", lambda dry: sj.run_dependency_audit(conn, build_notifiers(settings), dry),
+            every=timedelta(days=7)),
+        Job("geo_update", lambda dry: sj.run_geo_update(conn, settings, dry), daily_at=time(4, 30)),
+    ]
 
 
 # ------------------------------------------------------------------ banca (fase 3)

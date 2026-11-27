@@ -79,10 +79,64 @@ Ogni elenco di movimenti (con i filtri attivi) si esporta in CSV (formato Excel 
 virgola decimale) o in XLSX dai pulsanti in alto a destra.
 
 ## Sicurezza
-- Dashboard protetta da password (hash argon2), cookie di sessione `SameSite=Strict`, protezione CSRF,
-  blocco dopo 5 tentativi falliti, Content-Security-Policy restrittiva, nessuna risorsa esterna.
-- Log in `~/Library/Application Support/Budget/logs/`, con IBAN, carte, token e password oscurati.
-- Prima di ogni migrazione dello schema viene salvata una copia del DB in `backups/`.
+
+Il sito è pubblico su Internet (`https://budget-zaballi.duckdns.org`) e raggiungibile da qualsiasi
+dispositivo. Non ci sono servizi a pagamento né intermediari: la sicurezza è tutta nell'app e sulla macchina.
+
+### Livelli di protezione
+| Livello | Cosa fa |
+|---|---|
+| **Rete** | Firewall Google: da Internet sono aperte solo le porte 443 (HTTPS) e 80 (solo reindirizzamento a HTTPS). SSH solo tramite Google IAP (`gcloud compute ssh --tunnel-through-iap`); niente ping. L'app ascolta solo su 127.0.0.1. |
+| **HTTPS** | Caddy ottiene e rinnova da solo il certificato Let's Encrypt; HTTP → HTTPS sempre. Intestazioni HSTS, Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy. |
+| **Password** | Solo come hash **argon2id**, minimo **16 caratteri**, cambiabile dalla pagina *Sicurezza* (servono password attuale e codice 2FA; le altre sessioni vengono chiuse). |
+| **2FA obbligatoria** | Codice TOTP a 6 cifre da un'app di autenticazione; il segreto è salvato **cifrato**; un codice non si può riusare. **10 codici di recupero** monouso, salvati solo come impronta. |
+| **Sessioni** | Salvate sul server e revocabili: 12 ore, oppure 30 giorni con «Resta collegato» (scelta solo **dopo** la 2FA). Cookie `Secure`, `HttpOnly`, `SameSite=Strict`. Pagina *Sicurezza*: dispositivo, data, IP approssimativo, «Chiudi tutte». |
+| **Tentativi** | Attesa crescente (1, 2, 4, 8 s) e **blocco di 15 minuti dopo 5 errori**, sia per indirizzo IP sia per l'account; registro degli accessi in *Sicurezza*. |
+| **Avvisi** | A ogni nuovo accesso riuscito, 2FA configurata, password cambiata, blocco per tentativi; e se app, Caddy, DuckDNS o certificato smettono di funzionare (controllo ogni 15 minuti). Canale: `[notify] alerts` in `config.toml` sulla macchina (email). |
+| **CSRF** | Ogni modulo e ogni chiamata che modifica dati richiede il codice anti-falsificazione. |
+| **Superficie** | Tutte le pagine e le API richiedono l'accesso (un test lo verifica per **ogni rotta**); /docs, /redoc, /openapi.json disattivati; errori generici senza dettagli né versioni; `robots.txt` e meta `noindex`. |
+| **Blocco geografico** | Facoltativo, spento di default: *Sicurezza* › Paesi ammessi (es. `IT` o `EU`). Non ti lascia escluderti da solo. Database: DB-IP Lite (CC BY 4.0), aggiornato ogni mese. |
+| **Endpoint contanti** | `/api/v1/cash`, spento di default; se attivo: token segreto in `Authorization: Bearer`, limiti di frequenza, dati malformati rifiutati. |
+| **Dati** | Backup giornalieri cifrati (AES-256-GCM) con rotazione; segreti solo in `.env` e `secrets/` (permessi 600), mai nel codice, in Git o nei log. |
+| **Manutenzione** | Aggiornamenti di sicurezza di Debian automatici; controllo settimanale delle dipendenze Python con `pip-audit` e avviso se ci sono vulnerabilità. |
+
+### Primo accesso con la 2FA
+1. Inserisci la password: si apre la pagina **Configura la verifica in due passaggi**.
+2. Con l'app di autenticazione del telefono (Password di Apple, Google Authenticator, 2FAS…) inquadra il QR code.
+3. Scrivi il codice a 6 cifre: compaiono i **10 codici di recupero**. **Salvali subito** nel gestore di
+   password o stampali: non vengono più mostrati.
+4. Se la password era più corta di 16 caratteri, l'app ti chiede di cambiarla prima di proseguire.
+
+### Gestione quotidiana
+- **Cambiare password**: *Sicurezza* › Cambia password (password attuale + codice 2FA).
+- **Codici di recupero**: ogni codice vale una volta. Quando ne restano pochi: *Sicurezza* › Nuovi codici di recupero (i vecchi smettono di funzionare).
+- **Telefono nuovo**: *Sicurezza* › «Telefono nuovo: riconfigura», con un codice attuale o un codice di recupero.
+- **Telefono perso**: entra con un codice di recupero, poi *Chiudi tutte* le sessioni e riconfigura la 2FA.
+- **Dispositivo perso o sospetto**: *Sicurezza* › Sessioni attive › Chiudi (o *Chiudi tutte*).
+
+### Emergenze (dal Mac, via SSH sulla macchina)
+```bash
+G=~/google-cloud-sdk/bin/gcloud
+$G compute ssh budget-vm --zone us-central1-a --tunnel-through-iap -- 'cd ~/budget && .venv/bin/budget security log'
+#   security unlock      → toglie il blocco per tentativi falliti
+#   security geo-off     → disattiva il blocco geografico (es. sei all'estero)
+#   security logout-all  → chiude tutte le sessioni
+#   security reset-2fa   → azzera la 2FA: al prossimo accesso va riconfigurata (telefono e codici persi)
+#   set-password         → nuova password (con -t per l'inserimento interattivo)
+```
+
+### Aggiornamenti
+- Debian si aggiorna da solo (`unattended-upgrades`).
+- Dipendenze Python: quando arriva l'avviso di `pip-audit`, sulla macchina:
+  ```bash
+  cd ~/budget && .venv/bin/pip install -U -e ".[dev]" && .venv/bin/pytest -q && systemctl --user restart budget-web
+  .venv/bin/pip-audit        # deve dire «No known vulnerabilities found»
+  ```
+
+### Limiti noti
+- Il controllo di funzionamento gira sulla macchina stessa: se la macchina intera è spenta o irraggiungibile, nessuno può avvisarti.
+- Il blocco geografico si aggira con una VPN e la localizzazione degli IP può sbagliare.
+- Gli avvisi via email richiedono la password per le app di Gmail in `.env` sulla macchina; senza, restano nel log e nel registro *Sicurezza*.
 
 ## Test
 

@@ -104,20 +104,55 @@ def cmd_rules_apply(s: Settings, a) -> int:
 
 
 def cmd_set_password(s: Settings, a) -> int:
-    from argon2 import PasswordHasher
+    from budget.core.security import auth
 
-    pw = getpass.getpass("Nuova password della dashboard: ")
-    if len(pw) < 10:
-        print("Usa almeno 10 caratteri.", file=sys.stderr)
+    pw = getpass.getpass(f"Nuova password della dashboard (almeno {auth.MIN_PASSWORD_LEN} caratteri): ")
+    try:
+        auth.check_policy(pw)
+    except auth.AuthError as exc:
+        print(f"Password non valida: {exc}.", file=sys.stderr)
         return 2
     if pw != getpass.getpass("Ripeti la password: "):
         print("Le password non coincidono.", file=sys.stderr)
         return 2
-    values = {"BUDGET_WEB_PASSWORD_HASH": PasswordHasher().hash(pw)}
+    conn = open_db(s)
+    with transaction(conn):
+        auth.set_password(conn, pw)
+        n = auth.revoke_all(conn)
+    values = {}
     if not s.session_secret or a.rotate_secret:
         values["BUDGET_SESSION_SECRET"] = secrets.token_urlsafe(48)
-    set_env_values(s.env_file, values)
-    print(f"Password salvata (come hash) in {s.env_file}. Riavvia la dashboard se è in esecuzione.")
+    if values:
+        set_env_values(s.env_file, values)
+    print(f"Password salvata (solo come hash). Sessioni chiuse: {n}. Riavvia la dashboard se hai cambiato il segreto.")
+    return 0
+
+
+def cmd_security(s: Settings, a) -> int:
+    """Comandi di emergenza da usare via SSH (es. se resti chiuso fuori)."""
+    from budget.core.security import auth
+
+    conn = open_db(s)
+    with transaction(conn, dry_run=a.dry_run):
+        if a.security_cmd == "geo-off":
+            auth.set_state(conn, "geo_enabled", "0")
+            msg = "blocco geografico disattivato"
+        elif a.security_cmd == "unlock":
+            n = conn.execute("DELETE FROM login_attempts WHERE ok=0 AND at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day')").rowcount
+            msg = f"sblocco: rimossi {n} tentativi falliti recenti"
+        elif a.security_cmd == "logout-all":
+            msg = f"chiuse {auth.revoke_all(conn)} sessioni"
+        elif a.security_cmd == "reset-2fa":
+            for k in ("totp_secret_enc", "totp_confirmed_at", "totp_last_counter", "totp_pending_enc"):
+                auth.set_state(conn, k, None)
+            conn.execute("DELETE FROM recovery_codes")
+            n = auth.revoke_all(conn)
+            msg = f"2FA azzerata (al prossimo accesso andrà riconfigurata), chiuse {n} sessioni"
+        else:
+            rows = auth.attempts_log(conn, 20)
+            msg = "\n".join(f"{r['at']} {'OK ' if r['ok'] else 'KO '} {r['stage']:<8} {auth.approx_ip(r['ip'])} "
+                             f"{r['country'] or '-'} {r['reason'] or ''}" for r in rows) or "nessun tentativo registrato"
+    print(("[DRY-RUN] " if a.dry_run else "") + msg)
     return 0
 
 
@@ -126,7 +161,7 @@ def cmd_web(s: Settings, a) -> int:
 
     from budget.web.app import create_app
 
-    if not s.web_password_hash or not s.session_secret:
+    if not s.session_secret:
         print("Prima imposta la password: budget set-password", file=sys.stderr)
         return 2
     open_db(s).close()
@@ -734,6 +769,16 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--code-dir", help="se il pacchetto contiene il codice, estrailo qui")
     x.add_argument("--dry-run", action="store_true")
     x.set_defaults(func=cmd_bundle)
+
+
+    sp = sub.add_parser("security", help="emergenza: sblocca, disattiva il blocco geografico, chiudi sessioni, azzera la 2FA")
+    scs = sp.add_subparsers(dest="security_cmd", required=True)
+    for name, hlp in (("log", "ultimi tentativi di accesso"), ("unlock", "rimuove il blocco per tentativi falliti"),
+                      ("geo-off", "disattiva il blocco geografico"), ("logout-all", "chiude tutte le sessioni"),
+                      ("reset-2fa", "azzera la 2FA (da riconfigurare al prossimo accesso)")):
+        x = scs.add_parser(name, help=hlp)
+        x.add_argument("--dry-run", action="store_true")
+        x.set_defaults(func=cmd_security)
 
     sp = sub.add_parser("launchd", help="job pianificati su macOS")
     ls_ = sp.add_subparsers(dest="launchd_cmd", required=True)

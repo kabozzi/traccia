@@ -82,3 +82,26 @@ def test_sessions_lifecycle(conn):
 def test_describe_and_approx():
     assert auth.describe_device("Mozilla/5.0 (iPhone; CPU iPhone OS) CriOS/120") == "Chrome su iPhone"
     assert auth.approx_ip("203.0.113.57") == "203.0.113.…"
+
+
+def test_monitor_alerts_only_on_state_change(conn, monkeypatch):
+    from budget import security_jobs as sj
+    from budget.config import load_settings
+    sent = []
+
+    class N:
+        name, sensitive_ok = "t", True
+
+        def send(self, m):
+            sent.append(m.title)
+    s = load_settings(overrides={"BUDGET_PUBLIC_URL": "http://127.0.0.1:8766"})
+    state = {"ok": True}
+    monkeypatch.setattr(sj, "run_checks", lambda st: [("app", state["ok"], "x")])
+    sj.run_monitor(conn, s, [N()])
+    assert sent == []
+    state["ok"] = False
+    sj.run_monitor(conn, s, [N()]); sj.run_monitor(conn, s, [N()])
+    assert sent == ["Budget: qualcosa non funziona"]
+    state["ok"] = True
+    sj.run_monitor(conn, s, [N()])
+    assert sent[-1] == "Budget: tutto di nuovo funzionante" and len(sent) == 2
