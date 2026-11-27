@@ -129,7 +129,8 @@ $G compute ssh budget-vm --zone us-central1-a --tunnel-through-iap -- 'cd ~/budg
 - Debian si aggiorna da solo (`unattended-upgrades`).
 - Dipendenze Python: quando arriva l'avviso di `pip-audit`, sulla macchina:
   ```bash
-  cd ~/budget && .venv/bin/pip install -U -e ".[dev]" && .venv/bin/pytest -q && systemctl --user restart budget-web
+  cd ~/budget && .venv/bin/pip install -U pip setuptools wheel && .venv/bin/pip install -U -e ".[dev]" \
+    && .venv/bin/pytest -q && systemctl --user restart budget-web
   .venv/bin/pip-audit        # deve dire «No known vulnerabilities found»
   ```
 
