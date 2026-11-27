@@ -29,3 +29,10 @@ encrypt = true
 keep_daily = 7
 keep_weekly = 4
 keep_monthly = 12
+
+[bank]
+aspsp_name = "Banca Monte dei Paschi di Siena"   # nome come appare in Enable Banking
+country = "IT"
+sync_at = "07:00"          # sincronizzazione giornaliera (recuperata al risveglio)
+consent_check_at = "09:00" # controllo scadenza consenso
+history_from = ""          # vuoto = tutto lo storico disponibile; oppure "2024-01-01"

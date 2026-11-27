@@ -1,0 +1,250 @@
+"""Collegamento bancario con un client FINTO: nessuna chiamata reale."""
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+
+from budget.adapters.bank.session_store import MemorySessionStore
+from budget.core.banking.models import BankAccountRef, BankBalance, BankSession, BankTx, ConsentError, TxPage
+from budget.core.banking.service import (
+    BankingError, HistoryPendingError, begin_auth, complete_auth, consent_messages, parse_callback,
+    run_history, skip_history, sync_connection,
+)
+from budget.core.db.connection import transaction
+from budget.core.importing.mps_file import parse_file
+from budget.core.importing.service import import_statement
+from tests.conftest import FAKE_IBAN, atm, build_mps_xlsx, pos
+
+NOW = datetime(2026, 11, 27, 9, 0, tzinfo=timezone.utc)
+TODAY = NOW.date()
+
+
+def btx(ext, d, cents, desc, status="booked", cat="Pagam. Mastercard/Maestro"):
+    return BankTx(ext, date.fromisoformat(d), date.fromisoformat(d), cents, "EUR", status, desc, cat)
+
+
+class FakeBank:
+    def __init__(self, txs=None, page_size=2):
+        self.txs = txs or []
+        self.page_size = page_size
+        self.calls = []
+        self.fail_after = None
+        self.consent_lost = False
+
+    def list_aspsps(self, country):
+        return [{"name": "Banca Monte dei Paschi di Siena", "country": "IT", "maximum_consent_validity": 180 * 86400}]
+
+    def start_auth(self, aspsp_name, country, valid_until, redirect_url, state):
+        self.calls.append(("auth", valid_until))
+        return f"https://banca.finta.invalid/auth?state={state}"
+
+    def create_session(self, code):
+        self.calls.append(("session", code))
+        return BankSession("sessione-segreta-finta-123", (NOW + timedelta(days=180)).isoformat(), "AUTHORIZED",
+                           [BankAccountRef("uid-1", FAKE_IBAN, "Conto", "EUR")])
+
+    def get_session(self, sid):
+        return BankSession(sid, None, "AUTHORIZED")
+
+    def balances(self, uid):
+        return [BankBalance(123456, "EUR", "booked", TODAY)]
+
+    def transactions(self, uid, date_from, date_to, continuation_key=None, strategy=None):
+        if self.consent_lost:
+            raise ConsentError("HTTP 403 consenso revocato")
+        self.calls.append(("tx", date_from, date_to, continuation_key, strategy))
+        if self.fail_after is not None and len([c for c in self.calls if c[0] == "tx"]) > self.fail_after:
+            raise RuntimeError("rete caduta")
+        sel = [t for t in self.txs if (date_from is None or t.booking_date >= date_from) and t.booking_date <= date_to]
+        start = int(continuation_key or 0)
+        chunk = sel[start:start + self.page_size]
+        nxt = str(start + self.page_size) if start + self.page_size < len(sel) else None
+        return TxPage(chunk, nxt)
+
+
+def link(conn, bank, store):
+    with transaction(conn):
+        url = begin_auth(conn, bank, aspsp_name="Banca Monte dei Paschi di Siena", country="IT", purpose="link",
+                         redirect_url="https://localhost:8766/enablebanking/callback", validity_days=180, now=NOW)
+    state = url.split("state=")[1]
+    with transaction(conn):
+        return complete_auth(conn, bank, store, f"https://localhost:8766/enablebanking/callback?code=abc&state={state}", now=NOW)
+
+
+def test_parse_callback():
+    p = parse_callback("https://localhost:8766/enablebanking/callback?code=C1&state=S1")
+    assert (p.code, p.state, p.error) == ("C1", "S1", None)
+    p = parse_callback("?error=access_denied&error_description=Cancelled+by+user&state=S")
+    assert p.error == "access_denied" and p.error_description == "Cancelled by user"
+
+
+def test_link_maps_account_and_keeps_secret_out_of_db(conn):
+    bank, store = FakeBank(), MemorySessionStore()
+    res = link(conn, bank, store)
+    assert res.history_ready and res.accounts == ["MPS"]
+    assert store.get(res.connection_id) == "sessione-segreta-finta-123"
+    dump = "\n".join(str(tuple(r)) for t in ("bank_connections", "bank_auth_requests", "bank_connection_accounts")
+                     for r in conn.execute(f"SELECT * FROM {t}"))
+    assert "sessione-segreta-finta-123" not in dump
+    assert conn.execute("SELECT iban_masked FROM accounts WHERE name='MPS'").fetchone()[0] == "IT** **** 3456"
+
+
+def test_callback_state_checks(conn):
+    bank, store = FakeBank(), MemorySessionStore()
+    with pytest.raises(BankingError, match="sconosciuta"):
+        complete_auth(conn, bank, store, "https://x/cb?code=a&state=inventato", now=NOW)
+    res = link(conn, bank, store)
+    state = conn.execute("SELECT state FROM bank_auth_requests").fetchone()[0]
+    with pytest.raises(BankingError, match="già stato usato"):
+        complete_auth(conn, bank, store, f"https://x/cb?code=a&state={state}", now=NOW)
+    with transaction(conn):
+        url = begin_auth(conn, bank, aspsp_name="Banca Monte dei Paschi di Siena", country="IT", purpose="renew",
+                         redirect_url="https://x/cb", validity_days=180, now=NOW)
+    st = url.split("state=")[1]
+    with pytest.raises(BankingError, match="errore"):
+        complete_auth(conn, bank, store, f"https://x/cb?error=access_denied&state={st}", now=NOW)
+    assert res.connection_id
+
+
+def test_sync_blocked_until_history_then_history_once(conn):
+    txs = [btx(f"E{i}", (TODAY - timedelta(days=d)).isoformat(), -1000 - i, f"Esercente  : Negozio {i} Imp.in")
+           for i, d in enumerate([400, 200, 100, 30, 5])]
+    bank, store = FakeBank(txs), MemorySessionStore()
+    cid = link(conn, bank, store).connection_id
+    with pytest.raises(HistoryPendingError):
+        sync_connection(conn, bank, store, cid, TODAY)
+    assert not [c for c in bank.calls if c[0] == "tx"]   # nessuna chiamata ai movimenti prima dello storico
+    r = run_history(conn, bank, store, cid, TODAY, None)
+    assert r.counts.new == 5 and r.pages == 3
+    assert all(c[4] == "longest" for c in bank.calls if c[0] == "tx")
+    with pytest.raises(BankingError, match="una volta sola"):
+        run_history(conn, bank, store, cid, TODAY, None)
+    row = conn.execute("SELECT * FROM bank_connections").fetchone()
+    assert row["history_status"] == "done" and row["last_synced_date"] == TODAY.isoformat()
+    # la sincronizzazione normale ora funziona e non duplica
+    r2 = sync_connection(conn, bank, store, cid, TODAY)
+    assert r2.counts.new == 0 and r2.counts.duplicate >= 1
+
+
+def test_history_resumes_after_failure(conn):
+    txs = [btx(f"E{i}", (TODAY - timedelta(days=10 * i)).isoformat(), -100 * (i + 1), f"mov {i}") for i in range(6)]
+    bank, store = FakeBank(txs), MemorySessionStore()
+    cid = link(conn, bank, store).connection_id
+    bank.fail_after = 2
+    with pytest.raises(RuntimeError):
+        run_history(conn, bank, store, cid, TODAY, None)
+    row = conn.execute("SELECT history_status, history_cursor FROM bank_connections").fetchone()
+    assert row["history_status"] == "in_progress" and row["history_cursor"]
+    n1 = conn.execute("SELECT COUNT(*) FROM transactions WHERE source='enablebanking'").fetchone()[0]
+    assert n1 == 4
+    bank.fail_after = None
+    r = run_history(conn, bank, store, cid, TODAY, None)
+    assert conn.execute("SELECT COUNT(*) FROM transactions WHERE source='enablebanking'").fetchone()[0] == 6
+    assert r.counts.duplicate == 0   # ripresa dal cursore, non da capo
+
+
+def test_skip_history_allows_sync(conn):
+    bank, store = FakeBank([btx("E1", TODAY.isoformat(), -500, "x")]), MemorySessionStore()
+    cid = link(conn, bank, store).connection_id
+    with transaction(conn):
+        skip_history(conn, cid)
+    r = sync_connection(conn, bank, store, cid, TODAY)
+    assert r.counts.new == 1 and bank.calls[-1][1] == TODAY - timedelta(days=89)
+
+
+def test_file_then_api_no_duplicates_including_atm_split(conn):
+    lines = [pos("2026-11-20", "Bar Finto", -1.50), atm("2026-11-21", 50.0, 2.10)]
+    with transaction(conn):
+        import_statement(conn, parse_file(data=build_mps_xlsx(lines), filename="x.xlsx"), "MPS")
+    before = conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
+    api = [btx("E1", "2026-11-20", -150, "descrizione diversa dall'export"),
+           btx("E2", "2026-11-21", -5210, "Prel.cont. descrizione diversa", cat="Prelievo")]
+    bank, store = FakeBank(api), MemorySessionStore()
+    cid = link(conn, bank, store).connection_id
+    with transaction(conn):
+        skip_history(conn, cid)
+    r = sync_connection(conn, bank, store, cid, TODAY)
+    assert r.counts.linked == 2 and r.counts.new == 0
+    assert conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0] == before
+    r2 = sync_connection(conn, bank, store, cid, TODAY)
+    assert r2.counts.duplicate == 2 and r2.counts.new == 0
+
+
+def test_api_then_file_no_duplicates(conn):
+    bank, store = FakeBank([btx("E1", "2026-11-20", -150, "Bar finto da api")]), MemorySessionStore()
+    cid = link(conn, bank, store).connection_id
+    with transaction(conn):
+        skip_history(conn, cid)
+    sync_connection(conn, bank, store, cid, TODAY)
+    with transaction(conn):
+        rep = import_statement(conn, parse_file(data=build_mps_xlsx([pos("2026-11-20", "Bar Finto", -1.50)]),
+                                                filename="x.xlsx"), "MPS")
+    assert rep.rows_new == 0 and rep.rows_duplicate == 1
+
+
+def test_pending_skipped(conn):
+    bank, store = FakeBank([btx("E1", TODAY.isoformat(), -999, "in attesa", status="pending")]), MemorySessionStore()
+    cid = link(conn, bank, store).connection_id
+    with transaction(conn):
+        skip_history(conn, cid)
+    r = sync_connection(conn, bank, store, cid, TODAY)
+    assert r.counts.pending_skipped == 1 and r.counts.new == 0
+
+
+def test_consent_revoked_marks_and_alerts(conn):
+    bank, store = FakeBank(), MemorySessionStore()
+    cid = link(conn, bank, store).connection_id
+    with transaction(conn):
+        skip_history(conn, cid)
+    bank.consent_lost = True
+    with pytest.raises(ConsentError):
+        sync_connection(conn, bank, store, cid, TODAY)
+    assert conn.execute("SELECT status FROM bank_connections").fetchone()[0] == "revoked"
+    msgs = consent_messages(conn, NOW, "http://127.0.0.1:8766/banca/rinnova")
+    assert msgs and msgs[0].kind == "consent_revoked" and msgs[0].link.endswith("/banca/rinnova")
+
+
+@pytest.mark.parametrize("days,expected", [(30, None), (7, "7"), (5, "7"), (1, "1"), (0, "0"), (-1, "expired")])
+def test_consent_expiry_alerts(conn, days, expected):
+    bank, store = FakeBank(), MemorySessionStore()
+    link(conn, bank, store)
+    vu = (NOW + timedelta(days=days)).isoformat()
+    conn.execute("UPDATE bank_connections SET valid_until=?", (vu,))
+    msgs = consent_messages(conn, NOW, "http://x/banca/rinnova")
+    if expected is None:
+        assert msgs == []
+    elif expected == "expired":
+        assert msgs[0].kind == "consent_expired"
+        assert conn.execute("SELECT status FROM bank_connections").fetchone()[0] == "expired"
+    else:
+        assert msgs[0].dedup_key.endswith(f":{expected}")
+
+
+def test_renew_after_long_gap_records_csv_gap(conn):
+    bank, store = FakeBank(), MemorySessionStore()
+    cid = link(conn, bank, store).connection_id
+    conn.execute("UPDATE bank_connections SET history_status='done', last_synced_date=?, status='expired'",
+                 ((TODAY - timedelta(days=120)).isoformat(),))
+    with transaction(conn):
+        url = begin_auth(conn, bank, aspsp_name="Banca Monte dei Paschi di Siena", country="IT", purpose="renew",
+                         redirect_url="https://x/cb", validity_days=180, now=NOW)
+    st = url.split("state=")[1]
+    with transaction(conn):
+        res = complete_auth(conn, bank, store, f"https://x/cb?code=z&state={st}", now=NOW)
+    assert res.connection_id == cid and not res.history_ready and res.gap_days == 120
+    gap = conn.execute("SELECT * FROM coverage_gaps").fetchone()
+    assert gap and gap["gap_from"] == (TODAY - timedelta(days=119)).isoformat()
+    assert res.messages and "Excel" in res.messages[0]
+    # dopo il rinnovo la sincronizzazione recupera gli ultimi 89 giorni
+    sync_connection(conn, bank, store, cid, TODAY)
+    assert bank.calls[-1][1] == TODAY - timedelta(days=89)
+
+
+def test_balances_stored_and_opening_recomputed(conn):
+    bank, store = FakeBank([btx("E1", TODAY.isoformat(), -1000, "x")]), MemorySessionStore()
+    cid = link(conn, bank, store).connection_id
+    with transaction(conn):
+        skip_history(conn, cid)
+    sync_connection(conn, bank, store, cid, TODAY)
+    from budget.core.accounts import balances
+    b = {x.name: x for x in balances(conn)}["MPS"]
+    assert b.bank_balance_cents == 123456 and b.balance_cents == 123456

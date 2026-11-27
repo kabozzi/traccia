@@ -5,6 +5,7 @@ import hashlib
 import sqlite3
 from dataclasses import dataclass, field
 
+from budget.core.banking.matching import find_api_twin
 from budget.core.categorize.rules import first_match, load_rules
 from budget.core.cleaning.mps import apply_aliases, clean
 from budget.core.db.connection import now_iso
@@ -104,8 +105,14 @@ def import_statement(conn: sqlite3.Connection, st: ParsedStatement, account_name
 
     for ln in st.lines:
         line_key = keys.key(ln.booking_date, ln.amount_cents, ln.description)
-        if conn.execute("SELECT 1 FROM transactions WHERE account_id=? AND line_key=?",
-                        (account["id"], line_key)).fetchone():
+        if conn.execute("SELECT 1 FROM transactions WHERE account_id=? AND (line_key=? OR alt_key=?)",
+                        (account["id"], line_key, line_key)).fetchone():
+            rep.rows_duplicate += 1
+            continue
+        twin = find_api_twin(conn, account["id"], ln.booking_date, ln.amount_cents)
+        if twin:  # già arrivato dalla banca via API: collega e non duplicare
+            conn.execute("UPDATE transactions SET alt_key=? WHERE account_id=? AND line_key=?",
+                         (line_key, account["id"], twin))
             rep.rows_duplicate += 1
             continue
         c = apply_aliases(conn, clean(ln.bank_category, ln.description))

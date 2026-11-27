@@ -96,4 +96,105 @@ def build_jobs(conn: sqlite3.Connection, settings: Settings) -> list[Job]:
 
     hh, mm = map(int, str(settings.section("jobs").get("backup_at", "03:00")).split(":"))
     jobs.append(Job("backup", lambda dry: run_backup(conn, settings, dry), daily_at=time(hh, mm)))
+    jobs.extend(bank_jobs(conn, settings))
     return jobs
+
+
+# ------------------------------------------------------------------ banca (fase 3)
+
+def bank_settings(settings: Settings) -> dict:
+    cfg = {"aspsp_name": "Banca Monte dei Paschi di Siena", "country": "IT", "sync_at": "07:00",
+           "consent_check_at": "09:00", "history_from": ""}
+    cfg.update(settings.section("bank"))
+    return cfg
+
+
+def bank_start_auth(conn: sqlite3.Connection, settings: Settings, purpose: str) -> str:
+    """Genera il link di autorizzazione della banca (collegamento o rinnovo)."""
+    from budget.adapters.factory import build_bank_client
+    from budget.core.banking.service import BankingError, begin_auth, consent_validity_days, find_aspsp
+
+    cfg = bank_settings(settings)
+    client = build_bank_client(settings)
+    aspsp = find_aspsp(client.list_aspsps(cfg["country"]), cfg["aspsp_name"])
+    if not aspsp:
+        raise BankingError(f"banca «{cfg['aspsp_name']}» non trovata in Enable Banking")
+    redirect = settings.get("BUDGET_EB_REDIRECT_URL")
+    if not redirect:
+        raise BankingError("BUDGET_EB_REDIRECT_URL mancante in .env")
+    with transaction(conn):
+        return begin_auth(conn, client, aspsp_name=aspsp["name"], country=cfg["country"], purpose=purpose,
+                          redirect_url=redirect, validity_days=consent_validity_days(aspsp))
+
+
+def bank_complete_auth(conn: sqlite3.Connection, settings: Settings, callback: str):
+    from budget.adapters.factory import build_bank_client, build_session_store
+    from budget.core.banking.service import complete_auth
+
+    with transaction(conn):
+        return complete_auth(conn, build_bank_client(settings), build_session_store(settings), callback)
+
+
+def run_bank_sync(conn: sqlite3.Connection, settings: Settings, notifiers: list[Notifier],
+                  dry_run: bool = False, kind: str = "daily") -> str:
+    from budget.adapters.factory import bank_configured, build_bank_client, build_session_store
+    from budget.core.banking.models import ConsentError, RateLimitError
+    from budget.core.banking.service import HistoryPendingError, sync_connection
+
+    if not bank_configured(settings):
+        return "banca non configurata"
+    rows = conn.execute("SELECT * FROM bank_connections").fetchall()
+    if not rows:
+        return "nessun conto collegato"
+    if dry_run:
+        return f"[dry-run] sincronizzerei {len(rows)} collegamenti (nessuna chiamata alla banca)"
+    client, store = build_bank_client(settings), build_session_store(settings)
+    out = []
+    for row in rows:
+        if row["status"] != "active":
+            out.append(f"{row['aspsp_name']}: non attivo ({row['status']})")
+            continue
+        try:
+            r = sync_connection(conn, client, store, row["id"], kind=kind)
+            out.append(f"{row['aspsp_name']}: {r.counts.new} nuovi, {r.counts.duplicate} già presenti, "
+                       f"{r.counts.linked} collegati a import da file")
+        except HistoryPendingError as exc:
+            out.append(f"{row['aspsp_name']}: {exc}")
+        except RateLimitError as exc:
+            out.append(f"{row['aspsp_name']}: limite di richieste, riprovo più tardi ({exc})")
+        except ConsentError:
+            notify(conn, notifiers, Message(
+                kind="consent_revoked", title=f"{row['aspsp_name']}: accesso ai movimenti interrotto",
+                body="La banca ha rifiutato l'accesso (consenso scaduto o revocato). Rinnova dal link.",
+                minimal="Budget: serve rinnovare l'accesso alla banca.",
+                link=dashboard_url(settings, "/banca/rinnova"),
+                dedup_key=f"consent_revoked:{row['id']}:{datetime.now():%Y-%m-%d}"))
+            out.append(f"{row['aspsp_name']}: consenso non valido, avviso inviato")
+    return "; ".join(out)
+
+
+def run_consent_check(conn: sqlite3.Connection, settings: Settings, notifiers: list[Notifier],
+                      dry_run: bool = False) -> str:
+    from budget.core.banking.service import consent_messages
+
+    with transaction(conn, dry_run=dry_run):
+        msgs = consent_messages(conn, datetime.now().astimezone(), dashboard_url(settings, "/banca/rinnova"))
+    for m in msgs:
+        notify(conn, notifiers, m, dry_run=dry_run)
+    gaps = conn.execute("SELECT COUNT(*) FROM coverage_gaps WHERE resolved_at IS NULL").fetchone()[0]
+    return f"{len(msgs)} avvisi sul consenso, {gaps} periodi scoperti da coprire con l'export"
+
+
+def bank_jobs(conn: sqlite3.Connection, settings: Settings) -> list[Job]:
+    from budget.adapters.factory import bank_configured, build_notifiers
+
+    if not bank_configured(settings):
+        return []
+    cfg = bank_settings(settings)
+    hs, ms = map(int, cfg["sync_at"].split(":"))
+    hc, mc = map(int, cfg["consent_check_at"].split(":"))
+    return [
+        Job("bank_sync", lambda dry: run_bank_sync(conn, settings, build_notifiers(settings), dry), daily_at=time(hs, ms)),
+        Job("consent_check", lambda dry: run_consent_check(conn, settings, build_notifiers(settings), dry),
+            daily_at=time(hc, mc)),
+    ]

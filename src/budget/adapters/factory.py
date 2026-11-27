@@ -80,3 +80,22 @@ def build_scheduler(settings: Settings):
             interval_minutes=int(settings.section("jobs").get("interval_minutes", 5)),
         )
     raise ChannelConfigError("su Linux usa i file systemd (fase 6)")
+
+
+def bank_configured(settings: Settings) -> bool:
+    return bool(settings.get("BUDGET_EB_APP_ID") and settings.get("BUDGET_EB_KEY_FILE"))
+
+
+def build_bank_client(settings: Settings):
+    from budget.adapters.bank.enablebanking import EnableBankingClient
+    if not bank_configured(settings):
+        raise ChannelConfigError("Enable Banking non configurato (BUDGET_EB_APP_ID / BUDGET_EB_KEY_FILE)")
+    key = Path(settings.get("BUDGET_EB_KEY_FILE")).expanduser()
+    if not key.is_absolute():
+        key = settings.config_dir / key
+    return EnableBankingClient(settings.get("BUDGET_EB_APP_ID"), key)
+
+
+def build_session_store(settings: Settings):
+    from budget.adapters.bank.session_store import FileSessionStore
+    return FileSessionStore(settings.secrets_dir / "enablebanking_sessions.json")
