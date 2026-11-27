@@ -496,6 +496,24 @@ def cmd_plan(s: Settings, a) -> int:
     return 0
 
 
+
+# ------------------------------------------------------------------ fase 6: trasloco e API
+
+def cmd_api_token(s: Settings, a) -> int:
+    from budget.adapters.inbox.http_api import token_hash
+
+    if s.get("BUDGET_CASH_API_TOKEN_HASH") and not a.force:
+        print("Esiste già un codice. Usa --force per sostituirlo (quello vecchio smetterà di funzionare).")
+        return 1
+    token = secrets.token_urlsafe(32)
+    set_env_values(s.env_file, {"BUDGET_CASH_API_TOKEN_HASH": token_hash(token)})
+    print("Codice per il Comando Rapido (mostrato SOLO ora; sul server resta solo la sua impronta):\n")
+    print(f"    {token}\n")
+    print("Nel Comando Rapido: intestazione  Authorization: Bearer <codice>")
+    print("Per attivare l'endpoint: [cash] http_endpoint = true in config.toml (e HTTPS).")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="budget", description="Budget personale")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -621,6 +639,13 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("kind", choices=["weekly", "monthly"])
     x.add_argument("--dry-run", action="store_true")
     x.set_defaults(func=cmd_plan)
+
+
+    sp = sub.add_parser("api", help="endpoint HTTPS per le spese in contanti (fase 6)")
+    aps = sp.add_subparsers(dest="api_cmd", required=True)
+    x = aps.add_parser("new-token", help="genera il codice di accesso per il Comando Rapido")
+    x.add_argument("--force", action="store_true")
+    x.set_defaults(func=cmd_api_token, dry_run=False)
 
     sp = sub.add_parser("launchd", help="job pianificati su macOS")
     ls_ = sp.add_subparsers(dest="launchd_cmd", required=True)

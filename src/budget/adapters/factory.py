@@ -35,6 +35,13 @@ def build_notifier(settings: Settings, channel: str) -> Notifier:
             )
         except ValueError as exc:
             raise ChannelConfigError(str(exc)) from exc
+    if channel == "ntfy":
+        from budget.adapters.notify.ntfy import NtfyNotifier
+        try:
+            return NtfyNotifier(settings.get("BUDGET_NTFY_TOPIC", ""), settings.get("BUDGET_NTFY_SERVER", "https://ntfy.sh"),
+                                settings.get("BUDGET_NTFY_TOKEN"))
+        except ValueError as exc:
+            raise ChannelConfigError(str(exc)) from exc
     if channel == "console":
         from budget.adapters.notify.console import ConsoleNotifier
         return ConsoleNotifier(sink=lambda s: log.info("%s", s))

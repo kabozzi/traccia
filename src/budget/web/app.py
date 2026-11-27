@@ -749,6 +749,11 @@ def create_app(settings: Settings) -> FastAPI:
             flash(request, f"Regole riapplicate: {len(changes)} movimenti aggiornati.")
         return RedirectResponse("/regole", status_code=303)
 
+    # endpoint HTTPS per le voci in contanti (fase 6): montato solo se attivato in configurazione
+    from budget.adapters.inbox.http_api import build_router, endpoint_enabled
+    if endpoint_enabled(settings):
+        app.include_router(build_router(settings))
+
     @app.get("/healthz")
     def health():
         return {"ok": True, "date": date.today().isoformat()}

@@ -266,3 +266,42 @@ def test_recurring_page_points_to_other_accounts(client):
     client.post("/conto", data={"csrf": tok, "account_id": "1", "back": "/ricorrenze"})
     r = client.post(f"/ricorrenze/{rid}", data={"csrf": tok, "status": "confirmed"}, follow_redirects=True)
     assert "Confermate (1)" in r.text
+
+
+def _api_client(tmp_path, enabled=True, trust_proxy=True):
+    from budget.adapters.inbox.http_api import token_hash
+    (tmp_path / "config.toml").write_text(
+        f"[cash]\nhttp_endpoint = {'true' if enabled else 'false'}\ntrust_proxy_https = {'true' if trust_proxy else 'false'}\n")
+    s = load_settings(config_dir=tmp_path, overrides={
+        "BUDGET_DATA_DIR": str(tmp_path / "data"), "BUDGET_WEB_PASSWORD_HASH": PasswordHasher().hash(PW),
+        "BUDGET_SESSION_SECRET": "segreto-finto-per-test-0123456789",
+        "BUDGET_CASH_API_TOKEN_HASH": token_hash("codice-finto-per-test")})
+    return TestClient(create_app(s))
+
+
+ENTRY = {"v": 1, "id": "api-test-0001", "type": "expense", "text": "12,50 caffè",
+         "occurred_at": "2026-03-10T08:30:00+01:00", "source": "ios-shortcut"}
+
+
+def test_cash_api_disabled_by_default(tmp_path):
+    c = _api_client(tmp_path, enabled=False)
+    assert c.post("/api/v1/cash", json=ENTRY).status_code in (404, 405)
+
+
+def test_cash_api_auth_https_and_ingest(tmp_path):
+    c = _api_client(tmp_path)
+    https = {"X-Forwarded-Proto": "https"}
+    good = {**https, "Authorization": "Bearer codice-finto-per-test"}
+    assert c.post("/api/v1/cash", json=ENTRY, headers={"Authorization": "Bearer codice-finto-per-test"}).status_code == 400
+    assert c.post("/api/v1/cash", json=ENTRY, headers={**https, "Authorization": "Bearer sbagliato"}).status_code == 401
+    r = c.post("/api/v1/cash", json=ENTRY, headers=good)
+    assert r.status_code == 200 and r.json()["status"] == "imported" and "Caffè" in r.json()["summary"]
+    assert c.post("/api/v1/cash", json=ENTRY, headers=good).json()["status"] == "duplicate"
+    r = c.post("/api/v1/cash", content=b"{rotto", headers={**good, "Content-Type": "application/json"})
+    assert r.status_code == 400 and not r.json()["ok"]
+
+
+def test_cash_api_requires_proxy_trust(tmp_path):
+    c = _api_client(tmp_path, trust_proxy=False)
+    r = c.post("/api/v1/cash", json=ENTRY, headers={"X-Forwarded-Proto": "https", "Authorization": "Bearer codice-finto-per-test"})
+    assert r.status_code == 400

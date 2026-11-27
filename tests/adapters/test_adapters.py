@@ -98,3 +98,33 @@ def test_launchd_plists(tmp_path):
         sch.install()
         assert (tmp_path / "agents" / "local.budget.runner.plist").exists()
         assert any("bootstrap" in c for c in calls)
+
+
+def test_ntfy_sends_only_minimal_text():
+    from budget.adapters.notify.ntfy import NtfyNotifier
+    from budget.core.notify import notify
+    seen = {}
+
+    class R:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+
+    def opener(req, timeout):
+        seen["url"], seen["body"], seen["headers"] = req.full_url, req.data.decode(), dict(req.headers)
+        return R()
+    n = NtfyNotifier("topic_finto_molto_lungo_123456", opener=opener)
+    msg = Message("budget", "Budget superato: Bar", "Hai speso 180,72 € su 100,00 €", minimal="Budget Bar superato",
+                  link="https://budget.esempio.invalid/budget")
+    notify(None, [n], msg)
+    assert seen["url"] == "https://ntfy.sh/topic_finto_molto_lungo_123456"
+    assert seen["body"] == "Budget Bar superato" and "180" not in seen["body"]
+    assert seen["headers"]["Click"] == "https://budget.esempio.invalid/budget"
+
+
+def test_ntfy_rejects_weak_topic_and_http():
+    from budget.adapters.notify.ntfy import NtfyNotifier
+    with pytest.raises(ValueError):
+        NtfyNotifier("budget")
+    with pytest.raises(ValueError):
+        NtfyNotifier("topic_finto_molto_lungo_123456", server="http://ntfy.sh")
