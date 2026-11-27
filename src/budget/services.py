@@ -110,16 +110,17 @@ def bank_settings(settings: Settings) -> dict:
     return cfg
 
 
-def bank_start_auth(conn: sqlite3.Connection, settings: Settings, purpose: str) -> str:
-    """Genera il link di autorizzazione della banca (collegamento o rinnovo)."""
+def bank_start_auth(conn: sqlite3.Connection, settings: Settings, purpose: str, aspsp_name: str | None = None) -> str:
+    """Genera il link di autorizzazione della banca (collegamento o rinnovo). aspsp_name: altra banca/servizio."""
     from budget.adapters.factory import build_bank_client
     from budget.core.banking.service import BankingError, begin_auth, consent_validity_days, find_aspsp
 
     cfg = bank_settings(settings)
     client = build_bank_client(settings)
-    aspsp = find_aspsp(client.list_aspsps(cfg["country"]), cfg["aspsp_name"])
+    wanted = aspsp_name or cfg["aspsp_name"]
+    aspsp = find_aspsp(client.list_aspsps(cfg["country"]), wanted)
     if not aspsp:
-        raise BankingError(f"banca «{cfg['aspsp_name']}» non trovata in Enable Banking")
+        raise BankingError(f"banca «{wanted}» non trovata in Enable Banking")
     redirect = settings.get("BUDGET_EB_REDIRECT_URL")
     if not redirect:
         raise BankingError("BUDGET_EB_REDIRECT_URL mancante in .env")
@@ -156,6 +157,12 @@ def run_bank_sync(conn: sqlite3.Connection, settings: Settings, notifiers: list[
             out.append(f"{row['aspsp_name']}: non attivo ({row['status']})")
             continue
         try:
+            if row["mode"] == "enrich":
+                from budget.core.banking.service import sync_enrichment
+                e = sync_enrichment(conn, client, store, row["id"])
+                out.append(f"{row['aspsp_name']}: {e.stored} pagamenti letti, {e.matched} addebiti rinominati,"
+                           f" {e.unmatched} senza addebito corrispondente")
+                continue
             r = sync_connection(conn, client, store, row["id"], kind=kind)
             out.append(f"{row['aspsp_name']}: {r.counts.new} nuovi, {r.counts.duplicate} già presenti, "
                        f"{r.counts.linked} collegati a import da file")

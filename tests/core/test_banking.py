@@ -204,7 +204,7 @@ def test_consent_revoked_marks_and_alerts(conn):
         sync_connection(conn, bank, store, cid, TODAY)
     assert conn.execute("SELECT status FROM bank_connections").fetchone()[0] == "revoked"
     msgs = consent_messages(conn, NOW, "http://127.0.0.1:8766/banca/rinnova")
-    assert msgs and msgs[0].kind == "consent_revoked" and msgs[0].link.endswith("/banca/rinnova")
+    assert msgs and msgs[0].kind == "consent_revoked" and "/banca/rinnova?c=" in msgs[0].link
 
 
 @pytest.mark.parametrize("days,expected", [(30, None), (7, "7"), (5, "7"), (1, "1"), (0, "0"), (-1, "expired")])
@@ -293,3 +293,73 @@ def test_multi_account_only_known_enabled(conn):
     with transaction(conn):
         res2 = complete_auth(conn, bank, store, f"https://x/cb?code=r&state={st}", now=NOW)
     assert set(res2.accounts) == {"MPS", "Carta ****0531"}
+
+
+# ------------------------------------------------------------------ arricchimento PayPal
+
+class FakePayPal(FakeBank):
+    def list_aspsps(self, country):
+        return [{"name": "PayPal", "country": "IT", "maximum_consent_validity": 180 * 86400}]
+
+    def create_session(self, code):
+        return BankSession("sessione-paypal-finta", (NOW + timedelta(days=180)).isoformat(), "AUTHORIZED",
+                           [BankAccountRef("uid-pp", None, "PayPal")])
+
+
+def _link_paypal(conn, bank, store):
+    with transaction(conn):
+        url = begin_auth(conn, bank, aspsp_name="PayPal", country="IT", purpose="link",
+                         redirect_url="https://x/cb", validity_days=180, now=NOW)
+    st = url.split("state=")[1]
+    with transaction(conn):
+        return complete_auth(conn, bank, store, f"https://x/cb?code=p&state={st}", now=NOW)
+
+
+def test_paypal_enrichment_renames_bank_debits(conn):
+    from budget.core.banking.service import sync_enrichment
+    from tests.conftest import sdd
+    lines = [sdd("2026-11-12", "Paypal Europe S.a.r.l. Et Cie S.c.a", -10.99),
+             sdd("2026-11-14", "Paypal Europe S.a.r.l. Et Cie S.c.a", -10.99),
+             sdd("2026-11-20", "Paypal Europe S.a.r.l. Et Cie S.c.a", -33.42),
+             pos("2026-11-11", "Bar Finto", -10.99)]           # stesso importo ma non PayPal: non va toccato
+    with transaction(conn):
+        import_statement(conn, parse_file(data=build_mps_xlsx(lines), filename="x.xlsx"), "MPS")
+    pp = [BankTx("P1", date(2026, 11, 10), None, -1099, "EUR", "booked", "Abbonamento", None, "Streaming Finto AB"),
+          BankTx("P2", date(2026, 11, 13), None, -1099, "EUR", "booked", "Ordine", None, "Negozio Online Finto"),
+          BankTx("P3", date(2026, 11, 1), None, -5000, "EUR", "booked", "x", None, "Senza addebito"),
+          BankTx("P4", date(2026, 11, 9), None, 2000, "EUR", "booked", "rimborso", None, "Amico Finto")]
+    bank, store = FakePayPal(pp), MemorySessionStore()
+    res = _link_paypal(conn, bank, store)
+    row = conn.execute("SELECT mode, history_status FROM bank_connections WHERE id=?", (res.connection_id,)).fetchone()
+    assert (row["mode"], row["history_status"]) == ("enrich", "skipped")
+    assert conn.execute("SELECT is_active FROM accounts WHERE name='PayPal'").fetchone()[0] == 0   # niente saldo in panoramica
+    st = sync_enrichment(conn, bank, store, res.connection_id, TODAY)
+    assert (st.stored, st.matched, st.unmatched) == (4, 2, 1)
+    names = [r["merchant"] for r in conn.execute(
+        "SELECT merchant FROM transactions WHERE amount_cents=-1099 ORDER BY booking_date")]
+    assert names == ["Bar Finto", "Streaming Finto AB", "Negozio Online Finto"]
+    assert conn.execute("SELECT description_clean FROM transactions WHERE merchant='Streaming Finto AB'").fetchone()[0] \
+        == "Streaming Finto AB (via PayPal)"
+    # nessuna spesa in più: i pagamenti PayPal non diventano movimenti
+    assert conn.execute("SELECT COUNT(*) FROM transactions WHERE source='enablebanking'").fetchone()[0] == 0
+    # la seconda sincronizzazione non duplica e non riabbina
+    st2 = sync_enrichment(conn, bank, store, res.connection_id, TODAY)
+    assert st2.stored == 0 and st2.matched == 0
+    first_call = [c for c in bank.calls if c[0] == "tx"][0]
+    assert first_call[4] == "longest"
+
+
+def test_enrichment_undo(conn):
+    from budget.core.banking.enrich import undo
+    from budget.core.banking.service import sync_enrichment
+    from tests.conftest import sdd
+    with transaction(conn):
+        import_statement(conn, parse_file(data=build_mps_xlsx([sdd("2026-11-12", "Paypal Europe S.a.r.l.", -5.00)]),
+                                          filename="x.xlsx"), "MPS")
+    bank, store = FakePayPal([BankTx("P1", date(2026, 11, 11), None, -500, "EUR", "booked", "x", None, "Finto Srl")]), MemorySessionStore()
+    cid = _link_paypal(conn, bank, store).connection_id
+    sync_enrichment(conn, bank, store, cid, TODAY)
+    tx_id = conn.execute("SELECT id FROM transactions WHERE merchant='Finto Srl'").fetchone()[0]
+    with transaction(conn):
+        assert undo(conn, tx_id)
+    assert conn.execute("SELECT merchant FROM transactions WHERE id=?", (tx_id,)).fetchone()[0] == "PayPal"

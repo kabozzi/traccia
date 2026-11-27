@@ -19,10 +19,11 @@
 
 {% for c in conns %}
 <div class="card">
-  <div class="cardhead"><h2>{{ c.aspsp_name }}</h2>
+  <div class="cardhead"><h2>{{ c.aspsp_name }}{% if c.mode == 'enrich' %} <span class="muted small">· usato solo per dare il nome agli addebiti «{{ c.aspsp_name }}» sul conto</span>{% endif %}</h2>
     <span class="{{ 'err' if c.status != 'active' else ('warn' if c.days_left is not none and c.days_left <= 7 else 'muted') }}">
       {{ {'active':'attivo','pending':'in attesa','expired':'consenso scaduto','revoked':'accesso revocato','error':'errore'}[c.status] }}</span></div>
   <ul>
+    {% if c.mode == 'enrich' %}<li>Addebiti rinominati finora: <strong>{{ c.enriched }}</strong> · pagamenti letti: {{ c.enrich_total }}</li>{% else %}
     <li>Conti:
       <table class="data">{% for a in c.accounts %}<tr class="{{ 'off' if not a.enabled }}">
         <td>{{ a.name }}{% if a.label %} <span class="muted">· {{ a.label }}</span>{% endif %}</td>
@@ -31,7 +32,7 @@
           {% if a.enabled %}<button class="ghost" name="enabled" value="0">Disattiva</button>
           {% else %}<button class="ghost" name="enabled" value="1"
             {% if a.kind == 'card' %}data-confirm="Le spese della carta arrivano già sul conto come «Addebito Carta». Attivandola le conteresti due volte. Continuare?"{% endif %}>Attiva</button>{% endif %}
-        </form></td></tr>{% endfor %}</table></li>
+        </form></td></tr>{% endfor %}</table></li>{% endif %}
     <li>Consenso valido fino al <strong>{{ (c.valid_until or '')[:10]|date_it }}</strong>{% if c.days_left is not none %} ({{ c.days_left }} giorni){% endif %}</li>
     <li>Ultima sincronizzazione: {{ (c.last_success_sync_at or 'mai')[:16]|replace('T',' ') }} · movimenti coperti fino al {{ (c.last_synced_date or '')|date_it or '—' }}</li>
     {% if c.last_error %}<li class="err">Ultimo errore: {{ c.last_error }}</li>{% endif %}
@@ -40,7 +41,7 @@
     {% if c.status == 'active' and c.history_status not in ('ready','in_progress') %}
     <form method="post" action="/banca/sincronizza"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Sincronizza ora</button></form>
     {% endif %}
-    <a class="ghost" href="/banca/rinnova">Rinnova consenso</a>
+    <a class="ghost" href="/banca/rinnova?c={{ c.id }}">Rinnova consenso</a>
   </div>
 </div>
 
@@ -61,6 +62,16 @@
 </div>
 {% endif %}
 {% endfor %}
+
+{% if configured and conns and not (conns|selectattr('mode', 'equalto', 'enrich')|list) %}
+<div class="card">
+  <h2>Collega PayPal (facoltativo)</h2>
+  <p>Gli addebiti PayPal sul conto mostrano solo «PayPal». Collegando PayPal in sola lettura l'app scopre il vero
+    esercente (es. Spotify) e rinomina l'addebito. Le spese non vengono contate due volte.</p>
+  <form method="post" action="/banca/collega"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="aspsp" value="PayPal"><button>Collega PayPal</button></form>
+</div>
+{% endif %}
 
 {% if configured %}
 <div class="card">

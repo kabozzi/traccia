@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Protocol
 
+from budget.core.banking.enrich import EnrichStats, match as enrich_match, provider_for, store as enrich_store
 from budget.core.banking.matching import find_file_twin
 from budget.core.banking.models import BankClient, BankTx, ConsentError
 from budget.core.categorize.rules import first_match, load_rules
@@ -166,6 +167,15 @@ def _map_account(conn: sqlite3.Connection, ref, aspsp_name: str) -> tuple[int, b
     return cur.lastrowid, False
 
 
+def _enrich_account(conn: sqlite3.Connection, provider: str) -> int:
+    """Conto tecnico (nascosto) a cui appoggiare il collegamento di arricchimento."""
+    row = conn.execute("SELECT id FROM accounts WHERE name=? AND kind='other'", (provider,)).fetchone()
+    if row:
+        return row["id"]
+    return conn.execute("INSERT INTO accounts(name, kind, provider, sort_order, is_active)"
+                        " VALUES (?, 'other', 'enablebanking', 9, 0)", (provider,)).lastrowid
+
+
 def complete_auth(conn: sqlite3.Connection, client: BankClient, store: SessionStore, callback: str,
                   now: datetime | None = None) -> AuthResult:
     now = _utc(now or datetime.now(timezone.utc))
@@ -199,9 +209,11 @@ def complete_auth(conn: sqlite3.Connection, client: BankClient, store: SessionSt
                      (mask_secret(session.session_id), valid_until, now_iso(), now_iso(), cid))
     else:
         cur = conn.execute(
-            "INSERT INTO bank_connections(aspsp_name, aspsp_country, session_ref, status, valid_until, authorized_at)"
-            " VALUES (?,?,?,'active',?,?)",
-            (req["aspsp_name"], req["aspsp_country"], mask_secret(session.session_id), valid_until, now_iso()))
+            "INSERT INTO bank_connections(aspsp_name, aspsp_country, session_ref, status, valid_until, authorized_at, mode,"
+            " history_status) VALUES (?,?,?,'active',?,?,?,?)",
+            (req["aspsp_name"], req["aspsp_country"], mask_secret(session.session_id), valid_until, now_iso(),
+             "enrich" if provider_for(req["aspsp_name"]) else "account",
+             "skipped" if provider_for(req["aspsp_name"]) else "not_started"))
         cid = cur.lastrowid
     store.set(cid, session.session_id)
 
@@ -210,8 +222,12 @@ def complete_auth(conn: sqlite3.Connection, client: BankClient, store: SessionSt
     conn.execute("DELETE FROM bank_connection_accounts WHERE connection_id=?", (cid,))
     names, disabled = [], []
     single = len(session.accounts) == 1
+    enrich_provider = provider_for(req["aspsp_name"])
     for ref in session.accounts:
-        acc_id, existed = _map_account(conn, ref, req["aspsp_name"])
+        if enrich_provider:
+            acc_id, existed = _enrich_account(conn, enrich_provider), True
+        else:
+            acc_id, existed = _map_account(conn, ref, req["aspsp_name"])
         # al rinnovo si mantiene la scelta precedente; al primo collegamento si attivano solo i conti
         # già presenti nell'app (es. MPS importato da Excel) o l'unico conto della sessione
         enabled = previous.get(acc_id, 1 if (existed or single) else 0)
@@ -499,7 +515,7 @@ def consent_messages(conn: sqlite3.Connection, now: datetime, renew_link: str) -
                 kind="consent_revoked", title=f"{bank}: accesso ai movimenti interrotto",
                 body="La banca ha rifiutato l'accesso (consenso revocato o scaduto in anticipo). "
                      "Rinnova l'autorizzazione dal link: i movimenti mancanti verranno recuperati.",
-                minimal="Budget: serve rinnovare l'accesso alla banca.", link=renew_link,
+                minimal="Budget: serve rinnovare l'accesso alla banca.", link=f"{renew_link}?c={row['id']}",
                 dedup_key=f"consent_revoked:{row['id']}:{row['updated_at']}"))
             continue
         if row["status"] != "active":
@@ -513,7 +529,7 @@ def consent_messages(conn: sqlite3.Connection, now: datetime, renew_link: str) -
                 kind="consent_expired", title=f"{bank}: consenso scaduto",
                 body="Il consenso è scaduto: la sincronizzazione è ferma. Rinnovalo dal link; "
                      "i movimenti mancanti verranno recuperati (fino a 90 giorni).",
-                minimal="Budget: il consenso della banca è scaduto.", link=renew_link,
+                minimal="Budget: il consenso della banca è scaduto.", link=f"{renew_link}?c={row['id']}",
                 dedup_key=f"consent_expired:{row['id']}:{row['valid_until']}"))
             continue
         threshold = next((t for t in sorted(ALERT_DAYS) if left <= t), None)
@@ -525,7 +541,7 @@ def consent_messages(conn: sqlite3.Connection, now: datetime, renew_link: str) -
             kind="consent_expiring", title=f"{bank}: il consenso scade {when}",
             body=f"Il consenso ai movimenti di {bank} scade {when} ({expiry:%d/%m/%Y}). "
                  "Rinnovalo dal link per non interrompere la sincronizzazione.",
-            minimal="Budget: il consenso della banca sta per scadere.", link=renew_link,
+            minimal="Budget: il consenso della banca sta per scadere.", link=f"{renew_link}?c={row['id']}",
             dedup_key=f"consent_expiring:{row['id']}:{row['valid_until']}:{threshold}"))
     return out
 
@@ -535,3 +551,56 @@ def set_account_enabled(conn: sqlite3.Connection, cid: int, account_id: int, ena
                  (1 if enabled else 0, cid, account_id))
     if enabled:
         conn.execute("UPDATE accounts SET is_active=1, updated_at=? WHERE id=?", (now_iso(), account_id))
+
+
+
+# ------------------------------------------------------------------ arricchimento (es. PayPal)
+
+def sync_enrichment(conn: sqlite3.Connection, client: BankClient, store: SessionStore, cid: int,
+                    today: date | None = None) -> EnrichStats:
+    """Legge i pagamenti del servizio e li abbina agli addebiti bancari. La prima volta chiede tutto
+    lo storico disponibile; poi l'ultima settimana più i giorni nuovi."""
+    today = today or date.today()
+    row = connection_by_id(conn, cid)
+    provider = provider_for(row["aspsp_name"])
+    if row["mode"] != "enrich" or not provider:
+        raise BankingError("non è un collegamento di arricchimento")
+    if row["status"] != "active":
+        raise ConsentError(f"collegamento non attivo (stato: {row['status']})")
+    _session_or_fail(store, cid)
+    first = not row["last_synced_date"]
+    date_from = (today - timedelta(days=HISTORY_HINT_DAYS)) if first else \
+        date.fromisoformat(row["last_synced_date"]) - timedelta(days=OVERLAP_DAYS)
+    total = EnrichStats()
+    accounts = conn.execute("SELECT * FROM bank_connection_accounts WHERE connection_id=? AND enabled=1", (cid,)).fetchall()
+    run_id = conn.execute("INSERT INTO sync_runs(connection_id, kind, date_from, date_to, status) VALUES (?,?,?,?, 'running')",
+                          (cid, "history" if first else "daily", date_from.isoformat(), today.isoformat())).lastrowid
+    try:
+        for acc in accounts:
+            cursor = None
+            while True:
+                page = client.transactions(acc["provider_account_uid"], date_from, None if first else today, cursor,
+                                           strategy="longest" if first else None)
+                with transaction(conn):
+                    st = enrich_store(conn, cid, provider, page.transactions)
+                total.stored += st.stored
+                total.duplicate += st.duplicate
+                cursor = page.continuation_key
+                if not cursor:
+                    break
+        with transaction(conn):
+            m = enrich_match(conn, provider)
+        total.matched, total.unmatched = m.matched, m.unmatched
+    except ConsentError as exc:
+        _mark_consent_lost(conn, cid, exc)
+        conn.execute("UPDATE sync_runs SET status='error', error=?, finished_at=? WHERE id=?", (str(exc)[:300], now_iso(), run_id))
+        raise
+    except Exception as exc:
+        conn.execute("UPDATE bank_connections SET last_error=?, updated_at=? WHERE id=?", (str(exc)[:300], now_iso(), cid))
+        conn.execute("UPDATE sync_runs SET status='error', error=?, finished_at=? WHERE id=?", (str(exc)[:300], now_iso(), run_id))
+        raise
+    conn.execute("UPDATE bank_connections SET last_success_sync_at=?, last_synced_date=?, last_error=NULL, updated_at=?"
+                 " WHERE id=?", (now_iso(), today.isoformat(), now_iso(), cid))
+    conn.execute("UPDATE sync_runs SET status='ok', tx_new=?, tx_dup=?, tx_linked=?, finished_at=? WHERE id=?",
+                 (total.stored, total.duplicate, total.matched, now_iso(), run_id))
+    return total

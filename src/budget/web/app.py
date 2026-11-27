@@ -356,6 +356,9 @@ def create_app(settings: Settings) -> FastAPI:
         for r in conn.execute("SELECT * FROM bank_connections ORDER BY id"):
             d = dict(r)
             d["days_left"] = days_left(r["valid_until"], now)
+            d["enriched"] = conn.execute("SELECT COUNT(*) FROM enrichments WHERE connection_id=? AND matched_tx_id IS NOT NULL",
+                                         (r["id"],)).fetchone()[0]
+            d["enrich_total"] = conn.execute("SELECT COUNT(*) FROM enrichments WHERE connection_id=?", (r["id"],)).fetchone()[0]
             d["accounts"] = [dict(x) for x in conn.execute(
                 "SELECT a.id, a.name, a.kind, b.enabled, b.label FROM bank_connection_accounts b"
                 " JOIN accounts a ON a.id=b.account_id WHERE b.connection_id=? ORDER BY b.enabled DESC, a.id", (r["id"],))]
@@ -374,13 +377,13 @@ def create_app(settings: Settings) -> FastAPI:
                       bank_name=bank_settings(settings)["aspsp_name"],
                       history_from=bank_settings(settings).get("history_from") or "")
 
-    def _bank_redirect(request: Request, conn, purpose: str):
+    def _bank_redirect(request: Request, conn, purpose: str, aspsp_name: str | None = None):
         from budget.core.banking.models import BankError
         from budget.core.banking.service import BankingError
         from budget.services import bank_start_auth
 
         try:
-            url = bank_start_auth(conn, settings, purpose)
+            url = bank_start_auth(conn, settings, purpose, aspsp_name)
         except (BankError, BankingError, ValueError) as exc:
             flash(request, f"Impossibile avviare l'autorizzazione: {exc}", "err")
             return RedirectResponse("/banca", status_code=303)
@@ -392,13 +395,15 @@ def create_app(settings: Settings) -> FastAPI:
         return render(request, "bank_go.html", url=url)
 
     @app.post("/banca/collega", dependencies=[Depends(user), Depends(check_csrf)])
-    def bank_link(request: Request, conn=Depends(get_conn)):
-        return _bank_redirect(request, conn, "link")
+    def bank_link(request: Request, aspsp: str = Form(""), conn=Depends(get_conn)):
+        allowed = {"", "PayPal"}
+        return _bank_redirect(request, conn, "link", aspsp if aspsp in allowed and aspsp else None)
 
     @app.get("/banca/rinnova", dependencies=[Depends(user)])
-    def bank_renew(request: Request, conn=Depends(get_conn)):
+    def bank_renew(request: Request, c: int | None = None, conn=Depends(get_conn)):
         # link delle notifiche: un clic e si arriva alla banca (dopo l'eventuale login)
-        return _bank_redirect(request, conn, "renew")
+        row = conn.execute("SELECT aspsp_name FROM bank_connections WHERE id=?", (c,)).fetchone() if c else None
+        return _bank_redirect(request, conn, "renew", row["aspsp_name"] if row else None)
 
     def _complete(request: Request, conn, callback: str):
         from budget.core.banking.models import BankError
