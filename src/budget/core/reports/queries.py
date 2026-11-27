@@ -157,3 +157,51 @@ def category_tree(conn: sqlite3.Connection, include_inactive: bool = False) -> l
     for p in parents:
         p["children"] = [r for r in rows if r["parent_id"] == p["id"]]
     return parents
+
+
+def category_trend(conn: sqlite3.Connection, end_month: str, months: int = 6,
+                   account_id: int | None = None) -> tuple[list[str], list[dict]]:
+    """Spesa netta per categoria principale negli ultimi N mesi. Ritorna (mesi, righe ordinate per totale)."""
+    ms = [shift_month(end_month, -i) for i in range(months - 1, -1, -1)]
+    start, _ = month_bounds(ms[0])
+    _, end = month_bounds(ms[-1])
+    acc = " AND t.account_id = ?" if account_id else ""
+    rows = conn.execute(
+        "SELECT COALESCE(p.id, c.id) cid, COALESCE(p.name, c.name, 'Senza categoria') name,"
+        " substr(t.booking_date,1,7) ym, -SUM(t.amount_cents) spent FROM transactions t"
+        " LEFT JOIN categories c ON c.id=t.category_id LEFT JOIN categories p ON p.id=c.parent_id"
+        " WHERE t.kind != 'transfer' AND t.amount_cents < 0 AND t.booking_date >= ? AND t.booking_date < ?" + acc +
+        " GROUP BY cid, ym", (start, end, *([account_id] if account_id else []))).fetchall()
+    table: dict = {}
+    for r in rows:
+        d = table.setdefault(r["cid"], {"category_id": r["cid"], "name": r["name"], "months": {m: 0 for m in ms}})
+        d["months"][r["ym"]] = r["spent"]
+    out = []
+    for d in table.values():
+        vals = [d["months"][m] for m in ms]
+        d["total"] = sum(vals)
+        d["average"] = int(d["total"] / len(ms))
+        d["last"] = vals[-1]
+        out.append(d)
+    return ms, sorted(out, key=lambda x: -x["total"])
+
+
+def cash_vs_electronic(conn: sqlite3.Connection, end_month: str, months: int = 6) -> list[dict]:
+    """Spese per mese: pagate in contanti (conto Contanti) vs elettroniche (conti bancari/carte)."""
+    ms = [shift_month(end_month, -i) for i in range(months - 1, -1, -1)]
+    start, _ = month_bounds(ms[0])
+    _, end = month_bounds(ms[-1])
+    rows = conn.execute(
+        "SELECT substr(t.booking_date,1,7) ym, SUM(CASE WHEN a.kind='cash' THEN -t.amount_cents ELSE 0 END) cash,"
+        " SUM(CASE WHEN a.kind!='cash' THEN -t.amount_cents ELSE 0 END) elec FROM transactions t"
+        " JOIN accounts a ON a.id=t.account_id WHERE t.kind != 'transfer' AND t.amount_cents < 0"
+        " AND t.booking_date >= ? AND t.booking_date < ? GROUP BY ym", (start, end)).fetchall()
+    by = {r["ym"]: r for r in rows}
+    out = []
+    for m in ms:
+        r = by.get(m)
+        cash, elec = (r["cash"] or 0, r["elec"] or 0) if r else (0, 0)
+        tot = cash + elec
+        out.append({"month": m, "cash": cash, "electronic": elec, "total": tot,
+                    "cash_pct": round(cash * 100 / tot) if tot else 0})
+    return out
