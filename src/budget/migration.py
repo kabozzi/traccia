@@ -189,7 +189,12 @@ def import_bundle(path: Path, passphrase: str, config_dir: Path, data_dir: Path,
             dest = Path(extract_code_to).expanduser()
             dest.mkdir(parents=True, exist_ok=True)
             with tarfile.open(fileobj=io.BytesIO(members["code/source.tar"]), mode="r:") as tar:
-                tar.extractall(dest, filter="data")
+                safe = [m for m in tar.getmembers()
+                        if not m.name.startswith("/") and ".." not in Path(m.name).parts and (m.isfile() or m.isdir())]
+                if hasattr(tarfile, "data_filter"):          # Python ≥ 3.11.4
+                    tar.extractall(dest, members=safe, filter="data")
+                else:                                        # es. Debian 12 (3.11.2): solo file e cartelle sicuri
+                    tar.extractall(dest, members=safe)
             written.append(f"{dest}/ (codice)")
     else:
         written = [str(t) for t, _, _ in plan]

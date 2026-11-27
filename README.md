@@ -299,7 +299,7 @@ Obiettivo: far girare l'app anche a Mac spento su una VM gratuita (es. Google Cl
 **Docker (alternativa al passo 6)**: copia la configurazione in `config-docker/` (esclusa da Git) e
 `docker compose -f deploy/docker/docker-compose.yml up -d --build`; limiti di memoria 300 MB + 200 MB.
 
-**Non ancora verificato**: i test non sono stati eseguiti in un container Linux (sul Mac non c'è Docker).
+**Verificato il 27/11/2026**: tutti i test passano su Debian 12 / Python 3.11 (macchina e2-micro).
 Va fatto sulla VM con `.venv/bin/pip install -e ".[dev]" && .venv/bin/pytest -q` prima di spostare i job.
 
 ## Prossime sezioni

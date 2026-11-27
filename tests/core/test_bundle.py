@@ -61,3 +61,17 @@ def test_wrong_passphrase_and_tamper(source, tmp_path):
 def test_short_passphrase_rejected(source, tmp_path):
     with pytest.raises(BundleError):
         export_bundle(source, tmp_path / "b.enc", "corta")
+
+
+def test_roundtrip_with_code(source, tmp_path, monkeypatch):
+    import io, tarfile
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as t:
+        data = b"print('ciao')\n"
+        info = tarfile.TarInfo("src/app.py"); info.size = len(data)
+        t.addfile(info, io.BytesIO(data))
+    monkeypatch.setattr("budget.migration._git_source", lambda repo: buf.getvalue())
+    out = tmp_path / "c.enc"
+    export_bundle(source, out, PW, with_code=True)
+    import_bundle(out, PW, tmp_path / "cfg", tmp_path / "data", extract_code_to=tmp_path / "code")
+    assert (tmp_path / "code" / "src" / "app.py").read_text() == "print('ciao')\n"
