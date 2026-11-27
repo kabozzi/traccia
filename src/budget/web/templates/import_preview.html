@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Anteprima import</h1>
+<div class="card">
+  <p><strong>{{ filename }}</strong> → conto <strong>{{ account }}</strong></p>
+  <ul>
+    <li>Periodo: {{ rep.period_from|date_it }} – {{ rep.period_to|date_it }}</li>
+    <li>Righe nel file: {{ rep.rows_total }}</li>
+    <li><strong>Nuovi movimenti: {{ rep.rows_new }}</strong> · già presenti: {{ rep.rows_duplicate }} · errori: {{ rep.rows_error }}</li>
+    <li>Prelievi riconosciuti (trasferimento verso Contanti): {{ rep.transfers }}</li>
+    <li>Da rivedere dopo l'import: {{ rep.to_review }}</li>
+    {% if rep.balance_booked_cents is not none %}<li>Saldo contabile nel file: {{ rep.balance_booked_cents|eur }}</li>{% endif %}
+  </ul>
+  {% if rep.already_imported_file %}<p class="warn">Questo file era già stato importato: verranno aggiunti solo i movimenti nuovi.</p>{% endif %}
+  {% for w in rep.warnings %}<p class="warn">{{ w }}</p>{% endfor %}
+  {% for e in rep.errors[:20] %}<p class="err">{{ e }}</p>{% endfor %}
+  <div class="row">
+    <form method="post" action="/importa/conferma"><input type="hidden" name="csrf" value="{{ csrf }}"><button {{ 'disabled' if not rep.rows_new }}>Conferma import</button></form>
+    <form method="post" action="/importa/annulla"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Annulla</button></form>
+  </div>
+</div>
+{% endblock %}

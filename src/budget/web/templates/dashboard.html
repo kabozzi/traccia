@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="head">
+  <h1>Panoramica</h1>
+  <div class="monthnav">
+    <a href="/?month={{ prev_month }}" aria-label="mese precedente">‹</a>
+    <strong>{{ month_label(month) }}</strong>
+    <a href="/?month={{ next_month }}" aria-label="mese successivo">›</a>
+  </div>
+</div>
+
+<section class="tiles">
+  <div class="tile"><span class="lbl">Saldo totale</span><span class="big">{{ total|eur }}</span>
+    <span class="sub">{% for b in balances %}{{ b.name }} {{ b.balance_cents|eur }}{% if not loop.last %} · {% endif %}{% endfor %}</span></div>
+  <div class="tile"><span class="lbl">Entrate {{ month_label(month) }}</span><span class="big">{{ cur.income_cents|eur }}</span>
+    <span class="sub">mese prec. {{ prev.income_cents|eur }}</span></div>
+  <div class="tile"><span class="lbl">Uscite {{ month_label(month) }}</span><span class="big">{{ cur.expense_cents|eur }}</span>
+    <span class="sub">mese prec. {{ prev.expense_cents|eur }}{% if prev.expense_cents %} · {{ '%+.0f'|format((cur.expense_cents - prev.expense_cents) * 100 / prev.expense_cents) }}%{% endif %}</span></div>
+  <div class="tile"><span class="lbl">Risparmio del mese</span><span class="big">{{ cur.net_cents|eur(true) }}</span>
+    <span class="sub">entrate − uscite, senza trasferimenti</span></div>
+  <a class="tile link" href="/da-rivedere"><span class="lbl">Da rivedere</span><span class="big">{{ review }}</span>
+    <span class="sub">movimenti da confermare →</span></a>
+</section>
+
+<section class="card">
+  <div class="cardhead"><h2>Entrate e uscite, ultimi 12 mesi</h2>
+    <div class="legend"><span><i class="sw s1"></i>Entrate</span><span><i class="sw s2"></i>Uscite</span></div></div>
+  {{ chart|safe }}
+  <details><summary>Tabella</summary>
+    <table class="data"><thead><tr><th>Mese</th><th class="num">Entrate</th><th class="num">Uscite</th><th class="num">Saldo</th></tr></thead>
+    <tbody>{% for t in totals|reverse %}<tr><td>{{ month_label(t.month) }}</td><td class="num">{{ t.income_cents|eur }}</td>
+    <td class="num">{{ t.expense_cents|eur }}</td><td class="num">{{ t.net_cents|eur(true) }}</td></tr>{% endfor %}</tbody></table>
+  </details>
+</section>
+
+<section class="card">
+  <div class="cardhead"><h2>Spesa per categoria · {{ month_label(month) }}</h2>
+    <a class="ghost" href="/movimenti?month={{ month }}">vedi movimenti</a></div>
+  {% if cats %}
+  <div class="hbars">
+    {% for c in cats %}
+    {% set p = prev_cats.get(c.category_id, 0) %}
+    <a class="hbar" href="/movimenti?month={{ month }}{% if c.category_id %}&category={{ c.category_id }}{% endif %}"
+       data-tip="{{ c.name }}: {{ c.amount_cents|eur }} · mese prec. {{ p|eur }}">
+      <span class="name">{{ c.name }}</span>
+      <span class="track"><span class="fill" data-w="{{ (c.amount_cents * 100 / cat_max)|round(1) }}"></span></span>
+      <span class="val">{{ c.amount_cents|eur }}</span>
+      <span class="delta">{% if p %}{{ '%+.0f'|format((c.amount_cents - p) * 100 / p) }}%{% else %}nuovo{% endif %}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}<p class="muted">Nessuna spesa in questo mese.</p>{% endif %}
+</section>
+{% endblock %}

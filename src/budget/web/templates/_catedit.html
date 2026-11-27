@@ -1,0 +1,6 @@
+<form class="inline" method="post" action="/categorie/{{ c.id }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="rename">
+  <input name="name" value="{{ c.name }}" aria-label="nuovo nome"><button class="ghost">Rinomina</button></form>
+<form class="inline" method="post" action="/categorie/{{ c.id }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="toggle">
+  <button class="ghost">{{ 'Disattiva' if c.is_active else 'Riattiva' }}</button></form>

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="head"><h1>{{ title }}</h1>
+{% if not review_page %}
+  <div class="exports">
+    <a class="ghost" href="?{{ raw|urlencode }}&format=csv">CSV</a>
+    <a class="ghost" href="?{{ raw|urlencode }}&format=xlsx">Excel</a>
+  </div>
+{% endif %}
+</div>
+{% if review_page %}<p class="muted">Scegli la categoria: ti proporrò una regola per i movimenti simili.</p>{% endif %}
+{% if not review_page %}
+<form class="filters" method="get">
+  <input type="month" name="month" value="{{ f.month or '' }}">
+  <select name="account"><option value="">Tutti i conti</option>
+    {% for a in accounts %}<option value="{{ a.id }}" {{ 'selected' if f.account_id == a.id }}>{{ a.name }}</option>{% endfor %}</select>
+  <select name="category"><option value="">Tutte le categorie</option>
+    {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if f.category_id == c.id }}>{{ c.label }}</option>{% endfor %}</select>
+  <input type="search" name="text" placeholder="Cerca…" value="{{ f.q or '' }}">
+  <label class="chk"><input type="checkbox" name="review" value="1" {{ 'checked' if f.review_only }}> da rivedere</label>
+  <button>Filtra</button>
+</form>
+{% endif %}
+<p class="muted">{{ rows|length }} movimenti{% if rows|length >= 1000 %} (mostrati i primi 1000: usa i filtri o l'export){% endif %}</p>
+<table class="data tx">
+<thead><tr><th>Data</th><th>Conto</th><th>Descrizione</th><th>Categoria</th><th class="num">Importo</th></tr></thead>
+<tbody>
+{% for t in rows %}
+<tr id="tx-{{ t.id }}" class="{{ 'review' if t.needs_review }} {{ 'xfer' if t.kind == 'transfer' }}">
+  <td>{{ t.booking_date|date_it }}</td>
+  <td>{{ t.account }}</td>
+  <td><div class="desc">{{ t.description_clean or t.bank_category }}</div>
+      <div class="raw" title="{{ t.description_raw }}">{{ t.bank_category or '' }}{% if t.location %} · {{ t.location }}{% endif %}</div></td>
+  <td>
+  {% if t.source == 'system' %}<span class="muted">{{ t.category_path }} (automatico)</span>
+  {% else %}
+    <select class="catsel" data-tx="{{ t.id }}">
+      {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if c.id == t.category_id }}>{{ c.label }}</option>{% endfor %}
+    </select>
+  {% endif %}
+  </td>
+  <td class="num {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</td>
+</tr>
+{% endfor %}
+</tbody></table>
+<div id="proposal" class="proposal" hidden>
+  <p id="proposal-text"></p>
+  <button id="proposal-yes">Crea regola</button> <button id="proposal-no" class="ghost">No, solo questo</button>
+</div>
+{% endblock %}

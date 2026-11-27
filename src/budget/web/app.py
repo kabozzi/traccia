@@ -1,0 +1,408 @@
+"""Dashboard web (FastAPI + Jinja2, JS minimo). Solo sul Mac in v1: ascolta su 127.0.0.1."""
+from __future__ import annotations
+
+import hmac
+import logging
+import secrets
+import time
+from collections import defaultdict, deque
+from datetime import date
+from pathlib import Path
+from typing import Iterator
+
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
+
+from budget.config import Settings
+from budget.core import accounts as acc
+from budget.core.categorize.learner import create_rule, propose_rule
+from budget.core.categorize.rules import FIELDS, MATCH_TYPES, RuleError
+from budget.core.db import migrate as mig
+from budget.core.db.connection import connect, now_iso, transaction
+from budget.core.importing.mps_file import ParseError, parse_file
+from budget.core.importing.service import ImportError_, import_statement, sha256_bytes
+from budget.core.money import AmountError, format_eur, parse_amount
+from budget.core.reports import queries as q
+from budget.core.reports.export import prepare_tx_rows, to_csv, to_xlsx
+from budget.core.transactions import TxError, reapply_rules, set_category
+from budget.web.charts import income_expense_svg
+
+log = logging.getLogger("budget.web")
+HERE = Path(__file__).parent
+FIELD_LABELS = {"description": "Descrizione", "merchant": "Esercente", "counterparty": "Controparte",
+                "bank_category": "Causale"}
+MATCH_LABELS = {"contains": "contiene", "equals": "è uguale a", "starts_with": "inizia con", "regex": "regex"}
+DIR_LABELS = {"any": "entrate e uscite", "out": "solo uscite", "in": "solo entrate"}
+
+
+class LoginRequired(Exception):
+    pass
+
+
+class LoginLimiter:
+    def __init__(self, max_failures: int = 5, window_s: int = 600) -> None:
+        self.max, self.window = max_failures, window_s
+        self.fails: dict[str, deque] = defaultdict(deque)
+
+    def blocked(self, key: str) -> bool:
+        dq = self.fails[key]
+        while dq and dq[0] < time.monotonic() - self.window:
+            dq.popleft()
+        return len(dq) >= self.max
+
+    def fail(self, key: str) -> None:
+        self.fails[key].append(time.monotonic())
+
+    def reset(self, key: str) -> None:
+        self.fails.pop(key, None)
+
+
+def create_app(settings: Settings) -> FastAPI:
+    if not settings.web_password_hash or not settings.session_secret:
+        raise RuntimeError("password o segreto di sessione mancanti: esegui `budget set-password`")
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(
+        SessionMiddleware, secret_key=settings.session_secret, session_cookie="budget_session",
+        max_age=int(settings.section("web").get("session_hours", 12)) * 3600,
+        same_site="strict", https_only=bool(settings.tls_cert),
+    )
+    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+    templates = Jinja2Templates(directory=HERE / "templates")
+    templates.env.filters["eur"] = lambda c, signed=False: format_eur(c, signed=signed)
+    templates.env.filters["date_it"] = lambda d: f"{d[8:10]}/{d[5:7]}/{d[:4]}" if d else ""
+    templates.env.globals["month_label"] = q.month_label
+    hasher = PasswordHasher()
+    limiter = LoginLimiter()
+    max_upload = int(settings.section("import").get("max_upload_mb", 10)) * 1024 * 1024
+    settings.ensure_dirs()
+    with connect(settings.db_path) as c0:
+        mig.migrate(c0, backup_dir=settings.backups_dir)
+
+    # ------------------------------------------------------------- infrastruttura
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        resp = await call_next(request)
+        resp.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+            "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.exception_handler(LoginRequired)
+    async def _login_redirect(request: Request, exc: LoginRequired):
+        if request.headers.get("x-requested-with") == "fetch":
+            return JSONResponse({"error": "sessione scaduta"}, status_code=401)
+        return RedirectResponse("/login", status_code=303)
+
+    def get_conn() -> Iterator:
+        conn = connect(settings.db_path)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    def user(request: Request) -> bool:
+        if not request.session.get("auth"):
+            raise LoginRequired()
+        return True
+
+    def csrf_token(request: Request) -> str:
+        tok = request.session.get("csrf")
+        if not tok:
+            tok = secrets.token_urlsafe(32)
+            request.session["csrf"] = tok
+        return tok
+
+    async def check_csrf(request: Request) -> None:
+        sent = request.headers.get("x-csrf-token")
+        if sent is None:
+            form = await request.form()
+            sent = form.get("csrf")
+        if not sent or not hmac.compare_digest(str(sent), request.session.get("csrf", "")):
+            raise HTTPException(status_code=403, detail="token CSRF non valido")
+
+    def render(request: Request, name: str, **ctx) -> HTMLResponse:
+        ctx.setdefault("flash", request.session.pop("flash", None))
+        return templates.TemplateResponse(request, name, {"csrf": csrf_token(request), "path": request.url.path, **ctx})
+
+    def flash(request: Request, msg: str, kind: str = "ok") -> None:
+        request.session["flash"] = {"msg": msg, "kind": kind}
+
+    def categories_flat(conn) -> list[dict]:
+        out = []
+        for p in q.category_tree(conn):
+            out.append({"id": p["id"], "label": p["name"], "group": p["name"], "is_parent": True})
+            out += [{"id": c["id"], "label": f"{p['name']} › {c['name']}", "group": p["name"], "is_parent": False}
+                    for c in p["children"]]
+        return out
+
+    # ------------------------------------------------------------- login
+    @app.get("/login", response_class=HTMLResponse)
+    def login_form(request: Request):
+        return render(request, "login.html")
+
+    @app.post("/login")
+    def login(request: Request, password: str = Form(...), csrf: str = Form(...)):
+        if not hmac.compare_digest(csrf, request.session.get("csrf", "")):
+            raise HTTPException(403, "token CSRF non valido")
+        key = request.client.host if request.client else "?"
+        if limiter.blocked(key):
+            return render(request, "login.html", error="Troppi tentativi. Riprova tra qualche minuto.")
+        try:
+            hasher.verify(settings.web_password_hash, password)
+        except (VerificationError, InvalidHashError):
+            limiter.fail(key)
+            log.warning("login fallito")
+            return render(request, "login.html", error="Password errata.")
+        limiter.reset(key)
+        request.session.clear()
+        request.session["auth"] = True
+        return RedirectResponse("/", status_code=303)
+
+    @app.post("/logout", dependencies=[Depends(user), Depends(check_csrf)])
+    def logout(request: Request):
+        request.session.clear()
+        return RedirectResponse("/login", status_code=303)
+
+    # ------------------------------------------------------------- dashboard
+    @app.get("/", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def dashboard(request: Request, month: str | None = None, conn=Depends(get_conn)):
+        month = month or q.latest_month(conn)
+        bals = acc.balances(conn)
+        totals = q.monthly_totals(conn, month, 12)
+        cur, prev = totals[-1], totals[-2]
+        cats = q.spend_by_category(conn, month)
+        prev_cats = {c.category_id: c.amount_cents for c in q.spend_by_category(conn, q.shift_month(month, -1))}
+        cat_max = max([c.amount_cents for c in cats] + [1])
+        return render(
+            request, "dashboard.html", month=month, prev_month=q.shift_month(month, -1),
+            next_month=q.shift_month(month, 1), balances=bals, total=acc.total(bals),
+            cur=cur, prev=prev, totals=totals, chart=income_expense_svg(totals),
+            cats=cats, prev_cats=prev_cats, cat_max=cat_max, review=q.review_count(conn),
+        )
+
+    # ------------------------------------------------------------- movimenti
+    def _tx_filters(month, account, category, text, review):
+        return dict(month=month or None, account_id=int(account) if account else None,
+                    category_id=int(category) if category else None, q=(text or "").strip() or None,
+                    review_only=bool(review))
+
+    @app.get("/movimenti", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def transactions(request: Request, month: str | None = None, account: str | None = None,
+                     category: str | None = None, text: str | None = None, review: str | None = None,
+                     format: str | None = None, conn=Depends(get_conn)):
+        f = _tx_filters(month, account, category, text, review)
+        if format in ("csv", "xlsx"):
+            rows = prepare_tx_rows(q.list_transactions(conn, limit=None, **f))
+            name = f"movimenti-{month or 'tutti'}.{format}"
+            if format == "csv":
+                return Response(to_csv(q.TX_COLUMNS, rows), media_type="text/csv; charset=utf-8",
+                                headers={"Content-Disposition": f'attachment; filename="{name}"'})
+            return Response(to_xlsx(q.TX_COLUMNS, rows, "Movimenti"),
+                            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            headers={"Content-Disposition": f'attachment; filename="{name}"'})
+        rows = q.list_transactions(conn, limit=1000, **f)
+        return render(request, "transactions.html", rows=rows, f=f, raw=request.query_params,
+                      accounts=conn.execute("SELECT id, name FROM accounts ORDER BY sort_order").fetchall(),
+                      categories=categories_flat(conn), title="Movimenti")
+
+    @app.get("/da-rivedere", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def review(request: Request, conn=Depends(get_conn)):
+        rows = q.list_transactions(conn, review_only=True, limit=1000)
+        return render(request, "transactions.html", rows=rows, f={"review_only": True}, raw={},
+                      accounts=[], categories=categories_flat(conn), title="Da rivedere", review_page=True)
+
+    @app.post("/movimenti/{tx_id}/categoria", dependencies=[Depends(user), Depends(check_csrf)])
+    async def change_category(tx_id: int, request: Request, conn=Depends(get_conn)):
+        body = await request.json()
+        try:
+            with transaction(conn):
+                tx = set_category(conn, tx_id, int(body["category_id"]))
+                prop = propose_rule(conn, tx_id)
+        except (TxError, KeyError, ValueError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return {"ok": True, "kind": tx["kind"], "proposal": prop.as_dict() if prop else None}
+
+    @app.post("/regole/da-proposta", dependencies=[Depends(user), Depends(check_csrf)])
+    async def rule_from_proposal(request: Request, conn=Depends(get_conn)):
+        b = await request.json()
+        try:
+            with transaction(conn):
+                rid, applied = create_rule(
+                    conn, field=b["field"], match_type=b["match_type"], pattern=b["pattern"],
+                    category_id=int(b["category_id"]), direction=b.get("direction", "any"),
+                    origin="learned", created_from_tx_id=int(b["tx_id"]))
+        except (RuleError, KeyError, ValueError) as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        return {"ok": True, "rule_id": rid, "applied": applied}
+
+    # ------------------------------------------------------------- import
+    @app.get("/importa", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def import_form(request: Request, conn=Depends(get_conn)):
+        batches = conn.execute("SELECT b.*, a.name account FROM import_batches b LEFT JOIN accounts a"
+                               " ON a.id=b.account_id ORDER BY b.id DESC LIMIT 20").fetchall()
+        return render(request, "import.html", batches=batches,
+                      bank_accounts=conn.execute("SELECT name FROM accounts WHERE kind='bank'").fetchall(),
+                      default_account=settings.bank_account_name)
+
+    def _pending_path(token: str) -> Path:
+        if not token.isalnum() or len(token) != 64:
+            raise HTTPException(400, "riferimento non valido")
+        return settings.imports_dir / f"{token}.upload"
+
+    @app.post("/importa", response_class=HTMLResponse, dependencies=[Depends(user), Depends(check_csrf)])
+    async def import_preview(request: Request, file: UploadFile = File(...), account: str = Form(...),
+                             conn=Depends(get_conn)):
+        data = await file.read(max_upload + 1)
+        if len(data) > max_upload:
+            flash(request, "File troppo grande.", "err")
+            return RedirectResponse("/importa", status_code=303)
+        try:
+            st = parse_file(data=data, filename=file.filename or "")
+            with transaction(conn, dry_run=True):
+                rep = import_statement(conn, st, account, file.filename or "", sha256_bytes(data))
+        except (ParseError, ImportError_) as exc:
+            flash(request, f"Import non possibile: {exc}", "err")
+            return RedirectResponse("/importa", status_code=303)
+        token = sha256_bytes(data)
+        p = _pending_path(token)
+        p.write_bytes(data)
+        p.chmod(0o600)
+        request.session["pending_import"] = {"token": token, "filename": file.filename, "account": account}
+        return render(request, "import_preview.html", rep=rep, filename=file.filename, account=account)
+
+    @app.post("/importa/conferma", dependencies=[Depends(user), Depends(check_csrf)])
+    def import_confirm(request: Request, conn=Depends(get_conn)):
+        pend = request.session.pop("pending_import", None)
+        if not pend:
+            flash(request, "Nessun import in attesa.", "err")
+            return RedirectResponse("/importa", status_code=303)
+        p = _pending_path(pend["token"])
+        try:
+            data = p.read_bytes()
+            st = parse_file(data=data, filename=pend["filename"] or "")
+            with transaction(conn):
+                rep = import_statement(conn, st, pend["account"], pend["filename"] or "", pend["token"])
+        except (OSError, ParseError, ImportError_) as exc:
+            flash(request, f"Import fallito: {exc}", "err")
+            return RedirectResponse("/importa", status_code=303)
+        finally:
+            p.unlink(missing_ok=True)
+        flash(request, f"Importati {rep.rows_new} movimenti ({rep.rows_duplicate} già presenti, "
+                       f"{rep.to_review} da rivedere).")
+        return RedirectResponse("/da-rivedere" if rep.to_review else "/movimenti", status_code=303)
+
+    @app.post("/importa/annulla", dependencies=[Depends(user), Depends(check_csrf)])
+    def import_cancel(request: Request):
+        pend = request.session.pop("pending_import", None)
+        if pend:
+            _pending_path(pend["token"]).unlink(missing_ok=True)
+        return RedirectResponse("/importa", status_code=303)
+
+    # ------------------------------------------------------------- categorie
+    @app.get("/categorie", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def categories(request: Request, conn=Depends(get_conn)):
+        counts = {r["category_id"]: r["n"] for r in conn.execute(
+            "SELECT category_id, COUNT(*) n FROM transactions GROUP BY category_id")}
+        return render(request, "categories.html", tree=q.category_tree(conn, include_inactive=True), counts=counts)
+
+    @app.post("/categorie", dependencies=[Depends(user), Depends(check_csrf)])
+    def category_add(request: Request, name: str = Form(...), parent_id: str = Form(""),
+                     kind: str = Form("expense"), conn=Depends(get_conn)):
+        name = name.strip()
+        try:
+            with transaction(conn):
+                if parent_id:
+                    parent = conn.execute("SELECT * FROM categories WHERE id=?", (int(parent_id),)).fetchone()
+                    if not parent or parent["is_system"]:
+                        raise ValueError("categoria principale non valida")
+                    kind = parent["kind"]
+                if kind not in ("expense", "income") or not name:
+                    raise ValueError("dati non validi")
+                conn.execute("INSERT INTO categories(parent_id, name, kind, sort_order) VALUES (?,?,?,500)",
+                             (int(parent_id) if parent_id else None, name, kind))
+            flash(request, f"Categoria «{name}» creata.")
+        except Exception as exc:  # include IntegrityError (nome duplicato)
+            flash(request, f"Impossibile creare la categoria: {exc}", "err")
+        return RedirectResponse("/categorie", status_code=303)
+
+    @app.post("/categorie/{cid}", dependencies=[Depends(user), Depends(check_csrf)])
+    def category_update(request: Request, cid: int, action: str = Form(...), name: str = Form(""),
+                        conn=Depends(get_conn)):
+        row = conn.execute("SELECT * FROM categories WHERE id=?", (cid,)).fetchone()
+        if not row or row["is_system"]:
+            flash(request, "Le categorie di sistema non si modificano.", "err")
+            return RedirectResponse("/categorie", status_code=303)
+        try:
+            with transaction(conn):
+                if action == "rename" and name.strip():
+                    conn.execute("UPDATE categories SET name=?, updated_at=? WHERE id=?", (name.strip(), now_iso(), cid))
+                elif action == "toggle":
+                    conn.execute("UPDATE categories SET is_active=1-is_active, updated_at=? WHERE id=?", (now_iso(), cid))
+            flash(request, "Categoria aggiornata.")
+        except Exception as exc:
+            flash(request, f"Errore: {exc}", "err")
+        return RedirectResponse("/categorie", status_code=303)
+
+    # ------------------------------------------------------------- regole
+    @app.get("/regole", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def rules(request: Request, conn=Depends(get_conn)):
+        rows = conn.execute(
+            "SELECT r.*, CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END cat,"
+            " a.name to_account FROM rules r LEFT JOIN categories c ON c.id=r.set_category_id"
+            " LEFT JOIN categories p ON p.id=c.parent_id LEFT JOIN accounts a ON a.id=r.transfer_to_account_id"
+            " ORDER BY r.priority, r.id").fetchall()
+        return render(request, "rules.html", rules=rows, categories=categories_flat(conn),
+                      FIELD_LABELS=FIELD_LABELS, MATCH_LABELS=MATCH_LABELS, DIR_LABELS=DIR_LABELS,
+                      preview=request.session.pop("rules_preview", None))
+
+    @app.post("/regole", dependencies=[Depends(user), Depends(check_csrf)])
+    def rule_add(request: Request, field: str = Form(...), match_type: str = Form(...), pattern: str = Form(...),
+                 category_id: int = Form(...), direction: str = Form("any"), priority: int = Form(100),
+                 amount_min: str = Form(""), amount_max: str = Form(""), conn=Depends(get_conn)):
+        try:
+            amin = abs(parse_amount(amount_min)) if amount_min.strip() else None
+            amax = abs(parse_amount(amount_max)) if amount_max.strip() else None
+            with transaction(conn):
+                _, applied = create_rule(conn, field=field, match_type=match_type, pattern=pattern,
+                                         category_id=category_id, direction=direction, priority=priority,
+                                         amount_min_cents=amin, amount_max_cents=amax)
+            flash(request, f"Regola creata e applicata a {applied} movimenti.")
+        except (RuleError, AmountError, ValueError) as exc:
+            flash(request, f"Regola non valida: {exc}", "err")
+        return RedirectResponse("/regole", status_code=303)
+
+    @app.post("/regole/{rid}", dependencies=[Depends(user), Depends(check_csrf)])
+    def rule_update(request: Request, rid: int, action: str = Form(...), conn=Depends(get_conn)):
+        with transaction(conn):
+            if action == "toggle":
+                conn.execute("UPDATE rules SET enabled=1-enabled, updated_at=? WHERE id=?", (now_iso(), rid))
+            elif action == "delete":
+                conn.execute("DELETE FROM rules WHERE id=?", (rid,))
+        flash(request, "Regola aggiornata. Usa «Riapplica regole» per ricalcolare i movimenti.")
+        return RedirectResponse("/regole", status_code=303)
+
+    @app.post("/regole-applica", dependencies=[Depends(user), Depends(check_csrf)])
+    def rules_apply(request: Request, dry_run: str = Form(""), conn=Depends(get_conn)):
+        with transaction(conn, dry_run=bool(dry_run)):
+            changes = reapply_rules(conn)
+        if dry_run:
+            request.session["rules_preview"] = len(changes)
+        else:
+            flash(request, f"Regole riapplicate: {len(changes)} movimenti aggiornati.")
+        return RedirectResponse("/regole", status_code=303)
+
+    @app.get("/healthz")
+    def health():
+        return {"ok": True, "date": date.today().isoformat()}
+
+    return app

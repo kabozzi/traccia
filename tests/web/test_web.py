@@ -1,0 +1,102 @@
+import re
+
+import pytest
+from argon2 import PasswordHasher
+from fastapi.testclient import TestClient
+
+from budget.config import load_settings
+from budget.web.app import create_app
+from tests.conftest import build_mps_xlsx
+
+PW = "password-finta-di-test"
+
+
+@pytest.fixture
+def client(tmp_path):
+    s = load_settings(config_dir=tmp_path, overrides={
+        "BUDGET_DATA_DIR": str(tmp_path / "data"),
+        "BUDGET_WEB_PASSWORD_HASH": PasswordHasher().hash(PW),
+        "BUDGET_SESSION_SECRET": "segreto-finto-per-test-0123456789",
+    })
+    return TestClient(create_app(s))
+
+
+def csrf_of(html: str) -> str:
+    return re.search(r'name="csrf-token" content="([^"]+)"', html).group(1)
+
+
+def login(c) -> str:
+    tok = csrf_of(c.get("/login").text)
+    r = c.post("/login", data={"password": PW, "csrf": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    return csrf_of(c.get("/").text)
+
+
+def test_requires_login(client):
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/login"
+    assert client.get("/movimenti?format=csv", follow_redirects=False).status_code == 303
+
+
+def test_wrong_password_and_rate_limit(client):
+    tok = csrf_of(client.get("/login").text)
+    for _ in range(5):
+        assert "Password errata" in client.post("/login", data={"password": "no", "csrf": tok}).text
+    r = client.post("/login", data={"password": PW, "csrf": tok})
+    assert "Troppi tentativi" in r.text
+
+
+def test_security_headers(client):
+    r = client.get("/login")
+    assert "script-src 'self'" in r.headers["content-security-policy"]
+    assert r.headers["x-frame-options"] == "DENY"
+
+
+def test_csrf_required(client):
+    login(client)
+    r = client.post("/regole-applica", data={"dry_run": "1"})
+    assert r.status_code == 403
+
+
+def _import(c, tok):
+    data = build_mps_xlsx()
+    r = c.post("/importa", data={"csrf": tok, "account": "MPS"},
+               files={"file": ("movimenti.xlsx", data, "application/octet-stream")})
+    assert r.status_code == 200 and "Nuovi movimenti: 8" in r.text
+    # anteprima: nulla salvato
+    assert "Nessuna spesa" in c.get("/?month=2026-03").text
+    r = c.post("/importa/conferma", data={"csrf": tok}, follow_redirects=False)
+    assert r.status_code == 303
+
+
+def test_import_dashboard_and_export(client):
+    tok = login(client)
+    _import(client, tok)
+    home = client.get("/?month=2026-03").text
+    assert "Spesa alimentare" in home and "<svg" in home and "style=" not in home
+    assert "IT60X0542811101000000123456" not in client.get("/movimenti").text
+    csv = client.get("/movimenti?month=2026-03&format=csv")
+    assert csv.status_code == 200 and csv.content.startswith(b"\xef\xbb\xbfData;")
+    xlsx = client.get("/movimenti?format=xlsx")
+    assert xlsx.content[:2] == b"PK"
+    for page in ("/da-rivedere", "/categorie", "/regole", "/importa"):
+        assert client.get(page).status_code == 200
+
+
+def test_recategorize_and_rule_proposal(client):
+    tok = login(client)
+    _import(client, tok)
+    page = client.get("/da-rivedere").text
+    tx_id = int(re.search(r'id="tx-(\d+)"', page).group(1))
+    cats = client.get("/regole").text
+    hobby = re.search(r'<option value="(\d+)">Tempo libero › Hobby</option>', cats).group(1)
+    h = {"X-CSRF-Token": tok}
+    r = client.post(f"/movimenti/{tx_id}/categoria", json={"category_id": hobby}, headers=h)
+    assert r.status_code == 200
+    prop = r.json()["proposal"]
+    assert prop and prop["category_name"] == "Hobby"
+    r = client.post("/regole/da-proposta", json=prop, headers=h)
+    assert r.status_code == 200 and r.json()["ok"]
+    assert "imparata" in client.get("/regole").text
+    # senza token: rifiutato
+    assert client.post(f"/movimenti/{tx_id}/categoria", json={"category_id": hobby}).status_code == 403

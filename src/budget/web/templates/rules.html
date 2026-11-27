@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Regole</h1>
+<p class="muted">Valutate in ordine di priorità (numero più basso prima). La prima che corrisponde vince. Le scelte fatte a mano non vengono mai sovrascritte.</p>
+<form class="card grid" method="post" action="/regole">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Se <select name="field">{% for k, v in FIELD_LABELS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+  <label><select name="match_type">{% for k, v in MATCH_LABELS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+  <label><input name="pattern" placeholder="testo" required></label>
+  <label>Allora <select name="category_id">{% for c in categories %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}</select></label>
+  <label>Direzione <select name="direction">{% for k, v in DIR_LABELS.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+  <label>Importo da <input name="amount_min" size="6" placeholder="€"></label>
+  <label>a <input name="amount_max" size="6" placeholder="€"></label>
+  <label>Priorità <input name="priority" type="number" value="100" min="1" max="999"></label>
+  <button>Crea e applica</button>
+</form>
+<form class="row" method="post" action="/regole-applica">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button name="dry_run" value="1" class="ghost">Simula riapplicazione</button>
+  <button>Riapplica regole</button>
+  {% if preview is not none %}<span class="warn">Simulazione: {{ preview }} movimenti cambierebbero categoria.</span>{% endif %}
+</form>
+<table class="data">
+<thead><tr><th>Prio</th><th>Condizione</th><th>Categoria</th><th>Origine</th><th class="num">Usi</th><th></th></tr></thead>
+<tbody>
+{% for r in rules %}
+<tr class="{{ 'off' if not r.enabled }}">
+  <td>{{ r.priority }}</td>
+  <td>{{ FIELD_LABELS[r.field] }} {{ MATCH_LABELS[r.match_type] }} <code>{{ r.pattern }}</code>
+    <span class="muted">· {{ DIR_LABELS[r.direction] }}{% if r.amount_min_cents %} · ≥ {{ r.amount_min_cents|eur }}{% endif %}{% if r.amount_max_cents %} · ≤ {{ r.amount_max_cents|eur }}{% endif %}</span></td>
+  <td>{{ r.cat }}{% if r.to_account %} → {{ r.to_account }}{% endif %}</td>
+  <td>{{ {'seed':'iniziale','learned':'imparata','user':'tua'}[r.origin] }}</td>
+  <td class="num">{{ r.hit_count }}</td>
+  <td class="actions">
+    <form class="inline" method="post" action="/regole/{{ r.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button name="action" value="toggle" class="ghost">{{ 'Disattiva' if r.enabled else 'Attiva' }}</button>
+      <button name="action" value="delete" class="ghost danger" data-confirm="Eliminare la regola?">Elimina</button></form>
+  </td>
+</tr>
+{% endfor %}
+</tbody></table>
+{% endblock %}

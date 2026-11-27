@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Categorie</h1>
+<form class="card row" method="post" action="/categorie">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input name="name" placeholder="Nuova categoria" required>
+  <select name="parent_id"><option value="">— principale —</option>
+    {% for p in tree if not p.is_system %}<option value="{{ p.id }}">dentro «{{ p.name }}»</option>{% endfor %}</select>
+  <select name="kind"><option value="expense">uscita</option><option value="income">entrata</option></select>
+  <button>Aggiungi</button>
+</form>
+{% for p in tree %}
+<div class="card cat {{ 'off' if not p.is_active }}">
+  <div class="cathead"><strong>{{ p.name }}</strong>
+    <span class="muted">{{ {'expense':'uscite','income':'entrate','system':'di sistema'}[p.kind] }} · {{ counts.get(p.id, 0) }} mov.</span>
+    {% if not p.is_system %}{% set c = p %}{% include "_catedit.html" %}{% endif %}</div>
+  {% for c in p.children %}
+  <div class="catrow {{ 'off' if not c.is_active }}"><span>{{ c.name }}</span><span class="muted">{{ counts.get(c.id, 0) }} mov.</span>
+    {% include "_catedit.html" %}</div>
+  {% endfor %}
+</div>
+{% endfor %}
+{% endblock %}
