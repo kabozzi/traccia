@@ -98,6 +98,13 @@ def latest_month(conn: sqlite3.Connection, account_id: int | None = None) -> str
     return (row["d"] or date.today().isoformat())[:7]
 
 
+def months_with_data(conn: sqlite3.Connection, account_id: int | None = None) -> list[str]:
+    sql = "SELECT DISTINCT substr(booking_date,1,7) ym FROM transactions"
+    rows = conn.execute(sql + (" WHERE account_id=?" if account_id else "") + " ORDER BY ym",
+                        (account_id,) if account_id else ()).fetchall()
+    return [r["ym"] for r in rows]
+
+
 TX_COLUMNS = [
     ("booking_date", "Data"), ("account", "Conto"), ("description_clean", "Descrizione"),
     ("merchant", "Esercente"), ("counterparty", "Controparte"), ("category_path", "Categoria"),

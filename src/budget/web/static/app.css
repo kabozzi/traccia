@@ -105,3 +105,19 @@ a.button { display: inline-block; background: var(--accent); color: #fff; paddin
 .accsel label { color: #fff; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .accsel select { font-size: 15px; font-weight: 700; padding: 5px 8px; border: 0; min-width: 170px; }
 .top nav { flex: 1; }
+/* selettore mese */
+.monthpick { position: relative; }
+.monthbtn { background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--axis); font-weight: 700;
+  padding: 6px 12px; border-radius: 8px; }
+.monthbtn:hover { border-color: var(--accent); }
+.monthpop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 280px; background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.18); padding: 12px; }
+.yearnav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.yearnav .year { font-size: 16px; }
+.mgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.mgrid a, .mgrid span { text-align: center; padding: 8px 0; border-radius: 6px; border: 1px solid var(--border); color: var(--text-secondary); }
+.mgrid a.has { color: var(--text-primary); font-weight: 600; border-color: var(--axis); }
+.mgrid a:hover { border-color: var(--accent); }
+.mgrid a.cur { background: var(--accent); color: #fff; border-color: var(--accent); }
+.mgrid span.off { opacity: .35; }
+.mfoot { margin-top: 10px; text-align: right; }

@@ -195,3 +195,12 @@ def test_export_buttons_keep_filters(client):
     assert "month=2026-03" in url and "tipo=uscite" in url and "account=" in url
     csv = client.get(url)
     assert csv.status_code == 200 and b"Esselunga" in csv.content and b"1530" not in csv.content
+
+
+def test_month_picker_data(client):
+    tok = login(client)
+    _import(client, tok)
+    home = client.get("/?month=2026-03").text
+    assert 'id="monthbtn"' in home and 'data-current="2026-03"' in home
+    assert re.search(r'data-months="[^"]*2026-03', home)
+    assert "style=" not in home

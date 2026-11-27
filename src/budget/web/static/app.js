@@ -17,6 +17,50 @@
   // Selettore del conto: cambia subito al cambio di selezione
   document.querySelectorAll("select.autosubmit").forEach(sel => sel.addEventListener("change", () => sel.form.submit()));
 
+  // Selettore del mese: pannello con anno e 12 mesi
+  const mbtn = document.getElementById("monthbtn"), mpop = document.getElementById("monthpop");
+  if (mbtn && mpop) {
+    const NAMES = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"];
+    const cur = mpop.dataset.current, today = mpop.dataset.today;
+    const has = new Set((mpop.dataset.months || "").split(",").filter(Boolean));
+    let year = parseInt(cur.slice(0, 4), 10);
+    const minYear = Math.min(year, ...[...has].map(m => parseInt(m.slice(0, 4), 10)));
+    const maxYear = parseInt(today.slice(0, 4), 10);
+    const grid = mpop.querySelector(".mgrid"), ylab = mpop.querySelector(".year");
+    const draw = () => {
+      ylab.textContent = year;
+      grid.replaceChildren();
+      NAMES.forEach((n, i) => {
+        const ym = `${year}-${String(i + 1).padStart(2, "0")}`;
+        let el;
+        if (ym > today) { el = document.createElement("span"); el.className = "off"; }
+        else {
+          el = document.createElement("a");
+          el.href = mpop.dataset.base + ym;
+          if (has.has(ym)) el.classList.add("has");
+          if (ym === cur) el.classList.add("cur");
+          el.title = has.has(ym) ? "ci sono movimenti" : "nessun movimento";
+        }
+        el.textContent = n;
+        grid.appendChild(el);
+      });
+      mpop.querySelector('[data-step="-1"]').disabled = year <= minYear - 1;
+      mpop.querySelector('[data-step="1"]').disabled = year >= maxYear;
+    };
+    mpop.querySelectorAll("[data-step]").forEach(b => b.addEventListener("click", e => {
+      e.stopPropagation(); year += parseInt(b.dataset.step, 10); draw();
+    }));
+    const close = () => { mpop.hidden = true; mbtn.setAttribute("aria-expanded", "false"); };
+    mbtn.addEventListener("click", e => {
+      e.stopPropagation();
+      if (mpop.hidden) { year = parseInt(cur.slice(0, 4), 10); draw(); mpop.hidden = false; mbtn.setAttribute("aria-expanded", "true"); }
+      else close();
+    });
+    mpop.addEventListener("click", e => e.stopPropagation());
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+  }
+
   // Larghezze delle barre orizzontali (niente stili inline: CSP)
   document.querySelectorAll(".hbar .fill[data-w]").forEach(el => { el.style.width = el.dataset.w + "%"; });
 

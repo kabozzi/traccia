@@ -4,7 +4,17 @@
   <h1>Panoramica · {{ account.name if account else 'tutti i conti' }}</h1>
   <div class="monthnav">
     <a href="/?month={{ prev_month }}" aria-label="mese precedente">‹</a>
-    <strong>{{ month_label(month) }}</strong>
+    <div class="monthpick">
+      <button type="button" class="monthbtn" id="monthbtn" aria-haspopup="dialog" aria-expanded="false">{{ month_label(month) }} ▾</button>
+      <div class="monthpop" id="monthpop" hidden role="dialog" aria-label="Scegli mese"
+           data-current="{{ month }}" data-today="{{ this_month }}" data-months="{{ data_months }}" data-base="/?month=">
+        <div class="yearnav"><button type="button" class="ghost" data-step="-1" aria-label="anno precedente">‹</button>
+          <strong class="year"></strong>
+          <button type="button" class="ghost" data-step="1" aria-label="anno successivo">›</button></div>
+        <div class="mgrid"></div>
+        <div class="mfoot"><a class="ghost" href="/?month={{ this_month }}">Questo mese</a></div>
+      </div>
+    </div>
     <a href="/?month={{ next_month }}" aria-label="mese successivo">›</a>
   </div>
 </div>
