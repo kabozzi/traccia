@@ -243,8 +243,11 @@ def create_app(settings: Settings) -> FastAPI:
         this_month = date.today().strftime("%Y-%m")
         forecast = month_end_forecast(conn, acc_id) if month == this_month else None
         budgets = budget_status(conn, month, acc_id)
+        from budget.services import bank_status_line
+
         return render(
-            request, "dashboard.html", forecast=forecast, budgets=budgets[:6], month=month, prev_month=q.shift_month(month, -1),
+            request, "dashboard.html", forecast=forecast, budgets=budgets[:6],
+            sync=bank_status_line(conn, settings, acc_id), month=month, prev_month=q.shift_month(month, -1),
             next_month=q.shift_month(month, 1), balances=shown, total=acc.total_shown(shown),
             account=shown[0] if acc_id and shown else None,
             cur=cur, prev=prev, totals=totals, chart=income_expense_svg(totals, link_base="/?month=", current=month),

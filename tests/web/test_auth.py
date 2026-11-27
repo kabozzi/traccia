@@ -242,3 +242,17 @@ def test_geo_block(tmp_path):
     # non ci si può escludere da soli
     r = c.post("/sicurezza/geo", data={"csrf": tok, "enabled": "1", "countries": "FR"}, headers=it, follow_redirects=True)
     assert "ti escluderesti" in r.text
+
+
+def test_dashboard_shows_last_bank_sync(client):
+    from budget.core.db.connection import connect
+    login(client)
+    db = connect(client.app.state.settings.db_path)
+    db.execute("INSERT INTO bank_connections(aspsp_name, aspsp_country, status, last_success_sync_at, mode, history_status)"
+               " VALUES ('Banca Finta','IT','active','2026-11-28T05:01:00Z','account','done')")
+    db.execute("INSERT INTO bank_connection_accounts(connection_id, account_id, provider_account_uid, enabled) VALUES (1,1,'u',1)")
+    db.execute("INSERT INTO sync_runs(connection_id, kind, status, error, started_at) VALUES (1,'daily','error','HTTP 429 limite','2026-11-28T17:00:00Z')")
+    db.close()
+    page = client.get("/").text
+    assert "Banca aggiornata il <strong>28/11 alle" in page and "prossimo aggiornamento" in page
+    assert "limite giornaliero di letture della banca" in page

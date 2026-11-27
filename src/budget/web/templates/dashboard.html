@@ -19,6 +19,13 @@
   </div>
 </div>
 
+{% if sync %}
+<p class="syncline">
+  {% if sync.last_ok %}Banca aggiornata il <strong>{{ sync.last_ok.strftime('%d/%m') }} alle {{ sync.last_ok.strftime('%H:%M') }}</strong>{% else %}Banca non ancora sincronizzata{% endif %}
+  · prossimo aggiornamento {{ 'oggi' if sync.next.date() == sync.next.now().date() else 'domani' }} alle {{ sync.next.strftime('%H:%M') }}
+  {% if sync.error %}<span class="warn">· ⚠ tentativo delle {{ sync.error.at.strftime('%H:%M') }} non riuscito: {{ sync.error.reason }}</span>{% endif %}
+</p>
+{% endif %}
 <section class="tiles">
   {% if account %}
   <div class="tile"><span class="lbl">{{ 'Disponibile' if account.available_cents is not none else 'Saldo' }} {{ account.name }}</span>

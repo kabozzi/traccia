@@ -255,3 +255,4 @@ html, body { overflow-x: hidden; }
 img.qr { display: block; background: #fff; padding: 8px; border-radius: 8px; margin: 8px 0; }
 code.secret { word-break: break-all; }
 ol.codes { columns: 2; font-size: 15px; } ol.codes li { margin: 3px 0; }
+.syncline { margin: -6px 0 12px; font-size: 13px; color: var(--text-secondary); }

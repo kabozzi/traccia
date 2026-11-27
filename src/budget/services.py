@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone
 
 from budget.config import Settings
 from budget.core import backup as bk
@@ -117,10 +117,45 @@ def security_jobs_list(conn: sqlite3.Connection, settings: Settings) -> list[Job
 # ------------------------------------------------------------------ banca (fase 3)
 
 def bank_settings(settings: Settings) -> dict:
-    cfg = {"aspsp_name": "Banca Monte dei Paschi di Siena", "country": "IT", "sync_at": "07:00",
+    cfg = {"aspsp_name": "Banca Monte dei Paschi di Siena", "country": "IT", "sync_at": "06:00,18:00",
            "consent_check_at": "09:00", "history_from": ""}
     cfg.update(settings.section("bank"))
     return cfg
+
+
+def sync_times(settings: Settings) -> tuple[time, ...]:
+    """Orari della sincronizzazione bancaria da config: [bank] sync_at = "06:00,18:00"."""
+    raw = bank_settings(settings)["sync_at"]
+    items = raw if isinstance(raw, list) else str(raw).split(",")
+    out = []
+    for it in items:
+        h, m = map(int, str(it).strip().split(":"))
+        out.append(time(h, m))
+    return tuple(sorted(out)) or (time(6, 0), time(18, 0))
+
+
+def bank_status_line(conn: sqlite3.Connection, settings: Settings, account_id: int | None) -> dict | None:
+    """Ultima sincronizzazione del conto scelto (ora locale), prossimo orario, eventuale errore recente."""
+    from budget.core.jobs import next_slot
+
+    q = ("SELECT k.* FROM bank_connections k JOIN bank_connection_accounts b ON b.connection_id=k.id"
+         " WHERE k.mode='account' AND b.enabled=1" + (" AND b.account_id=?" if account_id else "") + " ORDER BY k.id LIMIT 1")
+    row = conn.execute(q, (account_id,) if account_id else ()).fetchone()
+    if not row:
+        return None
+    def local(ts):
+        return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone() if ts else None
+    last_ok = local(row["last_success_sync_at"])
+    run = conn.execute("SELECT * FROM sync_runs WHERE connection_id=? ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
+    err = None
+    if run and run["status"] == "error":
+        when = local(run["started_at"])
+        if not last_ok or (when and when > last_ok):
+            text = run["error"] or ""
+            err = {"at": when, "reason": "limite giornaliero di letture della banca raggiunto" if "429" in text
+                   else ("consenso da rinnovare" if row["status"] != "active" else "errore della banca")}
+    nxt = next_slot(sync_times(settings), datetime.now())
+    return {"last_ok": last_ok, "next": nxt, "error": err, "status": row["status"]}
 
 
 def bank_start_auth(conn: sqlite3.Connection, settings: Settings, purpose: str, aspsp_name: str | None = None) -> str:
@@ -212,10 +247,10 @@ def bank_jobs(conn: sqlite3.Connection, settings: Settings) -> list[Job]:
     if not bank_configured(settings):
         return []
     cfg = bank_settings(settings)
-    hs, ms = map(int, cfg["sync_at"].split(":"))
     hc, mc = map(int, cfg["consent_check_at"].split(":"))
     return [
-        Job("bank_sync", lambda dry: run_bank_sync(conn, settings, build_notifiers(settings), dry), daily_at=time(hs, ms)),
+        Job("bank_sync", lambda dry: run_bank_sync(conn, settings, build_notifiers(settings), dry),
+            times=sync_times(settings)),
         Job("consent_check", lambda dry: run_consent_check(conn, settings, build_notifiers(settings), dry),
             daily_at=time(hc, mc)),
     ]

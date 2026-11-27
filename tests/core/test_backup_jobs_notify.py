@@ -101,3 +101,20 @@ def test_notify_dedup_minimal_and_failures(conn):
     res2 = dict(notify(conn, [full, public, broken], msg))
     assert res2["a"] == "già inviata" and len(full.sent) == 1
     assert "errore" in res2["c"]   # i fallimenti vengono ritentati
+
+
+def test_job_with_two_daily_times(conn):
+    from budget.core.jobs import last_slot, next_slot
+    calls = []
+    job = Job("bank", lambda dry: calls.append(1) or "ok", times=(time(6, 0), time(18, 0)))
+    run_due(conn, [job], datetime(2026, 11, 28, 6, 5))        # primo giro: parte
+    assert not is_due(conn, job, datetime(2026, 11, 28, 12, 0))
+    assert is_due(conn, job, datetime(2026, 11, 28, 18, 1))
+    run_due(conn, [job], datetime(2026, 11, 28, 18, 1))
+    assert not is_due(conn, job, datetime(2026, 11, 29, 5, 59))
+    assert is_due(conn, job, datetime(2026, 11, 29, 6, 0))
+    # Mac/VM spenti dalle 17 alle 21: al risveglio recupera il giro delle 18
+    assert is_due(conn, job, datetime(2026, 11, 29, 21, 0))
+    assert calls == [1, 1]
+    assert last_slot(job.times, datetime(2026, 11, 29, 5, 0)) == datetime(2026, 11, 28, 18, 0)
+    assert next_slot(job.times, datetime(2026, 11, 29, 19, 0)) == datetime(2026, 11, 30, 6, 0)

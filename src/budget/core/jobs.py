@@ -21,6 +21,7 @@ class Job:
     run: Callable[[bool], str]          # run(dry_run) -> riepilogo
     every: timedelta | None = None      # job a intervallo (es. inbox ogni 5 minuti)
     daily_at: time | None = None        # job giornaliero (recuperato se saltato)
+    times: tuple[time, ...] = ()        # più orari al giorno (es. 06:00 e 18:00), recuperati se saltati
 
 
 def _state(conn: sqlite3.Connection, name: str) -> sqlite3.Row | None:
@@ -37,6 +38,12 @@ def is_due(conn: sqlite3.Connection, job: Job, now: datetime) -> bool:
     last_try = _dt(st["last_attempt_at"]) if st else None
     if job.every is not None:
         return last_try is None or now - last_try >= job.every
+    if job.times:
+        slot = last_slot(job.times, now)
+        if last_ok and last_ok >= slot:
+            return False
+        # dopo un errore riprova al massimo ogni 30 minuti
+        return not (last_try and last_try >= slot and now - last_try < timedelta(minutes=30))
     if job.daily_at is not None:
         if last_ok and last_ok.date() >= now.date():
             return False
@@ -45,6 +52,22 @@ def is_due(conn: sqlite3.Connection, job: Job, now: datetime) -> bool:
         # riprova al massimo ogni 30 minuti dopo un errore
         return not (last_try and (not last_ok or last_try > last_ok) and now - last_try < timedelta(minutes=30))
     return False
+
+
+def last_slot(times: tuple[time, ...], now: datetime) -> datetime:
+    """L'orario programmato più recente già trascorso (oggi o ieri)."""
+    today = [datetime.combine(now.date(), t) for t in sorted(times) if datetime.combine(now.date(), t) <= now]
+    if today:
+        return today[-1]
+    return datetime.combine(now.date() - timedelta(days=1), sorted(times)[-1])
+
+
+def next_slot(times: tuple[time, ...], now: datetime) -> datetime:
+    for t in sorted(times):
+        dt = datetime.combine(now.date(), t)
+        if dt > now:
+            return dt
+    return datetime.combine(now.date() + timedelta(days=1), sorted(times)[0])
 
 
 def _save(conn: sqlite3.Connection, name: str, now: datetime, ok: bool, err: str | None) -> None:
