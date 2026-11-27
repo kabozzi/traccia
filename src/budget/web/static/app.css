@@ -170,7 +170,7 @@ details.card[open] > summary { margin-bottom: var(--s3); }
   border-left: 3px solid var(--warn-fill); margin: 0 0 var(--s3); }
 
 /* riquadri KPI: etichetta · valore · dettaglio */
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--s3); margin-bottom: var(--s4); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: var(--s3); margin-bottom: var(--s4); }
 .tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 14px var(--s4);
   display: flex; flex-direction: column; gap: 3px; color: var(--text-1); min-width: 0; }
 .tile .lbl { color: var(--text-3); font-size: var(--fs-sm); font-weight: 500; }
@@ -178,6 +178,16 @@ details.card[open] > summary { margin-bottom: var(--s3); }
 .tile .sub { color: var(--text-3); font-size: var(--fs-sm); line-height: 1.35; }
 a.tile:hover { border-color: var(--border-strong); text-decoration: none; background: color-mix(in srgb, var(--surface-2) 50%, var(--surface-1)); }
 .tile[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tile.hero { grid-column: span 2; }
+.tile.hero .big { font-size: 30px; }
+.delta.good { color: var(--ok); } .delta.bad { color: var(--crit); }
+.tile .delta { font-weight: 600; }
+/* previsione: come è calcolata (leggibile anche senza tocco) */
+details.calc { margin-top: 6px; font-size: var(--fs-sm); }
+details.calc summary { color: var(--text-3); }
+details.calc dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; margin: 6px 0 4px; }
+details.calc dt { color: var(--text-2); } details.calc dd { margin: 0; }
+details.calc p { margin: 0; }
 
 /* dettaglio al passaggio / al tocco */
 .tip { position: fixed; pointer-events: none; background: var(--text-1); color: var(--surface-1);
@@ -302,7 +312,7 @@ svg .curmonth { fill: var(--surface-2); }
 .sw.c1, .sw.c2, .sw.c3, .sw.c4, .sw.c5, .sw.c6, .sw.c7, .sw.cother { background: var(--fillc); }
 
 /* barre per categoria */
-.spendgrid { display: grid; grid-template-columns: 1fr 260px; gap: var(--s5); align-items: start; }
+.spendgrid { display: grid; grid-template-columns: 1fr 280px; gap: var(--s5); align-items: start; }
 .hbars { display: flex; flex-direction: column; gap: 1px; }
 .hbar { display: grid; grid-template-columns: 170px 1fr 110px 56px; gap: 10px; align-items: center;
   padding: 5px 6px; border-radius: 6px; color: var(--text-1); }
@@ -313,6 +323,7 @@ svg .curmonth { fill: var(--surface-2); }
 .hbar .fill.c1, .hbar .fill.c2, .hbar .fill.c3, .hbar .fill.c4, .hbar .fill.c5, .hbar .fill.c6, .hbar .fill.c7, .hbar .fill.cother { background: var(--fillc); }
 .hbar .val { text-align: right; }
 .hbar .delta { text-align: right; color: var(--text-3); font-size: var(--fs-sm); }
+.hbar .delta.bad { color: var(--crit); } .hbar .delta.good { color: var(--ok); }
 
 /* anello */
 svg.donut path.slice { fill: var(--fillc); stroke: var(--surface-1); stroke-width: 2px; }
@@ -325,10 +336,11 @@ svg.donut .donut-sub { fill: var(--text-3); font-size: 11px; }
 .dlegend li { margin: 0; }
 .dlegend li a { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; color: var(--text-1); }
 .dlegend li a:hover { background: var(--surface-2); text-decoration: none; }
-.dlegend .dl-name { flex: 1; } .dlegend .dl-val { color: var(--text-2); }
+.dlegend .dl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dlegend .dl-amt { color: var(--text-1); } .dlegend .dl-val { color: var(--text-3); width: 36px; text-align: right; }
 
 /* barre di budget */
-.meter { flex: 1; height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.meter { flex: 1; height: 8px; background: color-mix(in srgb, var(--series-1) 14%, var(--surface-1)); border-radius: 4px; overflow: hidden; }
 .mfill { display: block; height: 8px; width: 0; border-radius: 0 4px 4px 0; background: var(--series-1); }
 .mfill.warn { background: var(--warn-fill); } .mfill.over { background: var(--crit); }
 .mstate { font-size: var(--fs-sm); min-width: 78px; color: var(--text-3); }

@@ -33,21 +33,22 @@ def _bar_path(x: float, y: float, w: float, h: float, r: float = 4) -> str:
 
 
 def _short_eur(cents: int) -> str:
+    """Etichette dell'asse: per intero sotto i 10.000 € (1.500 €), compatte oltre (12,5k €)."""
     e = cents / 100
-    if abs(e) >= 1000:
+    if abs(e) >= 10000:
         return f"{e / 1000:.1f}k €".replace(".", ",").replace(",0k", "k")
-    return f"{e:.0f} €"
+    return f"{e:,.0f} €".replace(",", ".")
 
 
 def income_expense_svg(data: list[MonthTotals], width: int = 760, height: int = 260,
                        link_base: str | None = None, current: str | None = None) -> str:
     """link_base: se dato, ogni mese è un link a link_base + "AAAA-MM" (es. "/?month=")."""
-    left, right, top, bottom = 56, 8, 12, 28
+    left, right, top, bottom = 64, 8, 12, 28
     pw, ph = width - left - right, height - top - bottom
     vmax = _nice_max(max([max(d.income_cents, d.expense_cents) for d in data] + [0]))
     n = max(len(data), 1)
     group = pw / n
-    bar_w = max(4.0, min(18.0, (group - 10) / 2 - 1))
+    bar_w = max(4.0, min(16.0, (group - 16) / 2 - 1))   # barre sottili: il resto dello spazio è aria
     parts = [f'<svg class="chart" viewBox="0 0 {width} {height}" role="img" '
              f'aria-label="Entrate e uscite per mese">']
     for i in range(5):
@@ -60,7 +61,7 @@ def income_expense_svg(data: list[MonthTotals], width: int = 760, height: int = 
         gx = left + group * i
         cx = gx + group / 2
         if d.month == current:   # sfondo del mese selezionato, sotto le barre
-            parts.append(f'<rect class="curmonth" x="{gx + 2:.1f}" y="{top}" width="{group - 4:.1f}" height="{ph}"/>')
+            parts.append(f'<rect class="curmonth" x="{gx + 4:.1f}" y="{top}" width="{group - 8:.1f}" height="{ph}" rx="6"/>')
         for j, (val, cls) in enumerate(((d.income_cents, "s1"), (d.expense_cents, "s2"))):
             h = ph * val / vmax
             x = cx - bar_w - 1 if j == 0 else cx + 1   # 2px di spazio tra le barre
@@ -83,7 +84,7 @@ def income_expense_svg(data: list[MonthTotals], width: int = 760, height: int = 
     return "".join(parts)
 
 
-def donut_svg(slices: list[dict], size: int = 220, hole: float = 0.58) -> str:
+def donut_svg(slices: list[dict], size: int = 220, hole: float = 0.64) -> str:
     """slices: [{label, cents, slot (1-7 o None=«Altro»), href, tip}]. Spazio di 2px tra le fette (bordo colore
     superficie), dettaglio al passaggio, ogni fetta è un link."""
     total = sum(x["cents"] for x in slices) or 1
