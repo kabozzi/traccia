@@ -62,7 +62,8 @@
   }
 
   // Larghezze delle barre orizzontali (niente stili inline: CSP)
-  document.querySelectorAll(".hbar .fill[data-w]").forEach(el => { el.style.width = el.dataset.w + "%"; });
+  document.querySelectorAll(".hbar .fill[data-w], .mfill[data-w], .split .seg[data-w]")
+    .forEach(el => { el.style.width = el.dataset.w + "%"; });
 
   // Tooltip per grafici e barre
   const tip = document.getElementById("tip");

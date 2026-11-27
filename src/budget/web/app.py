@@ -7,6 +7,7 @@ import secrets
 import time
 from collections import defaultdict, deque
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Iterator
 
@@ -221,8 +222,14 @@ def create_app(settings: Settings) -> FastAPI:
         prev_cats = {c.category_id: c.amount_cents
                      for c in q.spend_by_category(conn, q.shift_month(month, -1), account_id=acc_id)}
         cat_max = max([c.amount_cents for c in cats] + [1])
+        from budget.core.planning.budgets import budget_status
+        from budget.core.planning.forecast import month_end_forecast
+
+        this_month = date.today().strftime("%Y-%m")
+        forecast = month_end_forecast(conn, acc_id) if month == this_month else None
+        budgets = budget_status(conn, month, acc_id)
         return render(
-            request, "dashboard.html", month=month, prev_month=q.shift_month(month, -1),
+            request, "dashboard.html", forecast=forecast, budgets=budgets[:6], month=month, prev_month=q.shift_month(month, -1),
             next_month=q.shift_month(month, 1), balances=shown, total=acc.total(shown),
             account=shown[0] if acc_id and shown else None,
             cur=cur, prev=prev, totals=totals, chart=income_expense_svg(totals, link_base="/?month=", current=month),
@@ -471,6 +478,106 @@ def create_app(settings: Settings) -> FastAPI:
         except Exception as exc:  # errore già registrato in sync_runs
             flash(request, f"Sincronizzazione non riuscita: {exc}", "err")
         return RedirectResponse("/banca", status_code=303)
+
+
+    # ------------------------------------------------------------- budget
+    @app.get("/budget", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def budget_page(request: Request, month: str | None = None, conn=Depends(get_conn)):
+        from budget.core.planning.budgets import budget_status
+
+        month = month or date.today().strftime("%Y-%m")
+        acc_id = selected_account(request)
+        statuses = budget_status(conn, month, acc_id)
+        by_cat = {(b.category_id, b.account_id): b for b in statuses}
+        tree = [p for p in q.category_tree(conn) if p["kind"] == "expense"]
+        totals = q.monthly_totals(conn, month, 1, account_id=acc_id)[0]
+        return render(request, "budget.html", month=month, prev_month=q.shift_month(month, -1),
+                      next_month=q.shift_month(month, 1), statuses=statuses, by_cat=by_cat, tree=tree,
+                      budget_total=sum(b.limit_cents for b in statuses),
+                      spent_total=sum(b.spent_cents for b in statuses), month_expense=totals.expense_cents,
+                      acc_id=acc_id or 0)
+
+    @app.post("/budget", dependencies=[Depends(user), Depends(check_csrf)])
+    def budget_set(request: Request, category_id: int = Form(...), amount: str = Form(""),
+                   valid_from: str = Form(...), account_id: int = Form(0), conn=Depends(get_conn)):
+        from budget.core.planning.budgets import BudgetError, set_budget
+
+        try:
+            cents = abs(parse_amount(amount)) if amount.strip() else 0
+            with transaction(conn):
+                set_budget(conn, category_id, cents, valid_from, account_id)
+            flash(request, "Budget rimosso da questo mese." if cents == 0 else f"Budget impostato: {format_eur(cents)} al mese.")
+        except (BudgetError, AmountError, ValueError) as exc:
+            flash(request, f"Budget non salvato: {exc}", "err")
+        return RedirectResponse(f"/budget?month={valid_from}", status_code=303)
+
+    # ------------------------------------------------------------- ricorrenze
+    @app.get("/ricorrenze", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def recurring_page(request: Request, conn=Depends(get_conn)):
+        import calendar as _cal
+
+        from budget.core.planning import recurring as rec
+
+        acc_id = selected_account(request)
+        q_ = ("SELECT r.*, a.name account, CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END cat"
+              " FROM recurring r JOIN accounts a ON a.id=r.account_id LEFT JOIN categories c ON c.id=r.category_id"
+              " LEFT JOIN categories p ON p.id=c.parent_id")
+        rows = [dict(r) for r in conn.execute(q_ + (" WHERE r.account_id=?" if acc_id else "") + " ORDER BY r.next_due",
+                                              (acc_id,) if acc_id else ())]
+        today = date.today()
+        end = today.replace(day=_cal.monthrange(today.year, today.month)[1])
+        return render(request, "recurring.html", rows=rows, cadence_it=rec.CADENCE_IT,
+                      upcoming=rec.upcoming(conn, today, end, acc_id))
+
+    @app.post("/ricorrenze/aggiorna", dependencies=[Depends(user), Depends(check_csrf)])
+    def recurring_refresh(request: Request, conn=Depends(get_conn)):
+        from budget.core.planning import recurring as rec
+
+        with transaction(conn):
+            st = rec.refresh(conn)
+        flash(request, f"Ricerca completata: {st['new']} nuove ricorrenze proposte, {st['updated']} aggiornate.")
+        return RedirectResponse("/ricorrenze", status_code=303)
+
+    @app.post("/ricorrenze/{rid}", dependencies=[Depends(user), Depends(check_csrf)])
+    def recurring_set(request: Request, rid: int, status: str = Form(...), conn=Depends(get_conn)):
+        from budget.core.planning import recurring as rec
+
+        try:
+            with transaction(conn):
+                rec.set_status(conn, rid, status)
+        except ValueError as exc:
+            flash(request, str(exc), "err")
+        return RedirectResponse("/ricorrenze", status_code=303)
+
+    # ------------------------------------------------------------- report
+    @app.get("/report", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def report_page(request: Request, month: str | None = None, months: int = 6, format: str | None = None,
+                    table: str = "categorie", conn=Depends(get_conn)):
+        acc_id = selected_account(request)
+        month = month or q.latest_month(conn, acc_id)
+        months = max(2, min(24, months))
+        ms, trend = q.category_trend(conn, month, months, acc_id)
+        split = q.cash_vs_electronic(conn, month, months)
+        if format in ("csv", "xlsx"):
+            if table == "contanti":
+                cols = [("month", "Mese"), ("cash", "Contanti"), ("electronic", "Elettronico"), ("total", "Totale"),
+                        ("cash_pct", "% contanti")]
+                data = [{**r, "cash": Decimal(r["cash"]) / 100, "electronic": Decimal(r["electronic"]) / 100,
+                         "total": Decimal(r["total"]) / 100} for r in split]
+            else:
+                cols = [("name", "Categoria")] + [(m, q.month_label(m)) for m in ms] + [("average", "Media"), ("total", "Totale")]
+                data = [{"name": r["name"], **{m: Decimal(r["months"][m]) / 100 for m in ms},
+                         "average": Decimal(r["average"]) / 100, "total": Decimal(r["total"]) / 100} for r in trend]
+            name = f"report-{table}-{month}.{format}"
+            if format == "csv":
+                return Response(to_csv(cols, data), media_type="text/csv; charset=utf-8",
+                                headers={"Content-Disposition": f'attachment; filename="{name}"'})
+            return Response(to_xlsx(cols, data, "Report"),
+                            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            headers={"Content-Disposition": f'attachment; filename="{name}"'})
+        col_max = max([max(r["months"].values()) for r in trend] + [1])
+        return render(request, "report.html", month=month, months=months, ms=ms, trend=trend, split=split,
+                      col_max=col_max, acc_id=acc_id)
 
     # ------------------------------------------------------------- import
     @app.get("/importa", response_class=HTMLResponse, dependencies=[Depends(user)])

@@ -3,7 +3,7 @@
 App locale per controllare entrate e uscite del conto **MPS**, dei **contanti** e delle **bollette**.
 Gira sul Mac senza diritti di amministratore; il nucleo è portabile su Linux.
 
-> Stato: **Fase 3** (fasi 1-2 + collegamento MPS via Enable Banking con gestione del consenso e storico).
+> Stato: **Fase 5** (la fase 4, bollette, è rimandata) (fasi 1-2 + collegamento MPS via Enable Banking con gestione del consenso e storico).
 > Le sezioni segnate *(fase N)* verranno completate nelle fasi successive.
 
 ## Dove stanno le cose
@@ -206,6 +206,25 @@ Nota: molte banche italiane ammettono un solo consenso attivo per servizio, quin
 consenso può annullare il precedente: usa sempre *Rinnova consenso* dall'app.
 
 Comandi: `budget bank status | link | renew | callback | history | skip-history | sync`.
+
+## Budget, ricorrenze, previsione e report
+
+- **Budget** (pagina *Budget*): importo mensile per categoria o sottocategoria, valido dal mese scelto
+  in poi. Un budget su una categoria principale comprende le sottocategorie. Avvisi all'80% e al 100%
+  (una volta per soglia e mese). I rimborsi nella stessa categoria riducono la spesa.
+- **Ricorrenze** (pagina *Ricorrenze*): abbonamenti, rate, affitto e stipendio riconosciuti da soli
+  (almeno 3 movimenti regolari con importo simile; i diversi abbonamenti PayPal vengono separati
+  per importo). Confermale o ignorale; quelle ignorate non vengono riproposte.
+- **Previsione di fine mese** (riquadro in *Panoramica*, mese corrente): saldo + ricorrenze ancora attese
+  + bollette da pagare (dalla fase 4) − spese variabili stimate dalla media degli ultimi 90 giorni.
+- **Report** (pagina *Report*): spesa per categoria mese per mese con confronto con la media,
+  contanti vs pagamenti elettronici; esportabili in CSV/Excel.
+- **Riepiloghi** settimanale e mensile: partono da soli alla prima esecuzione della nuova
+  settimana/mese (anche se il Mac era spento). Canale: `[notify] summaries` in `config.toml`
+  (email, quando configurata; altrimenti solo nel log).
+
+Comandi: `budget plan forecast [--account "MPS Matteo"]`, `budget plan recurring [--dry-run]`,
+`budget plan check [--dry-run]`, `budget plan summary weekly|monthly [--dry-run]`.
 
 ## Prossime sezioni
 - Etichetta Gmail «Bollette» *(fase 4)*

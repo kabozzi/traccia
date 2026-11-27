@@ -97,6 +97,7 @@ def build_jobs(conn: sqlite3.Connection, settings: Settings) -> list[Job]:
     hh, mm = map(int, str(settings.section("jobs").get("backup_at", "03:00")).split(":"))
     jobs.append(Job("backup", lambda dry: run_backup(conn, settings, dry), daily_at=time(hh, mm)))
     jobs.extend(bank_jobs(conn, settings))
+    jobs.extend(planning_jobs(conn, settings))
     return jobs
 
 
@@ -197,4 +198,61 @@ def bank_jobs(conn: sqlite3.Connection, settings: Settings) -> list[Job]:
         Job("bank_sync", lambda dry: run_bank_sync(conn, settings, build_notifiers(settings), dry), daily_at=time(hs, ms)),
         Job("consent_check", lambda dry: run_consent_check(conn, settings, build_notifiers(settings), dry),
             daily_at=time(hc, mc)),
+    ]
+
+
+# ------------------------------------------------------------------ fase 5: budget, ricorrenze, riepiloghi
+
+def run_planning_daily(conn: sqlite3.Connection, settings: Settings, notifiers: list[Notifier],
+                       dry_run: bool = False) -> str:
+    from budget.core.planning import recurring as rec
+    from budget.core.planning.budgets import budget_messages
+
+    with transaction(conn, dry_run=dry_run):
+        stats = rec.refresh(conn)
+    month = datetime.now().strftime("%Y-%m")
+    msgs = budget_messages(conn, month, dashboard_url(settings, "/budget"))
+    for m in msgs:
+        notify(conn, notifiers, m, dry_run=dry_run)
+    return f"ricorrenze: {stats['new']} nuove, {stats['updated']} aggiornate; avvisi budget: {len(msgs)}"
+
+
+def run_summary(conn: sqlite3.Connection, settings: Settings, kind: str, dry_run: bool = False) -> str:
+    from budget.adapters.factory import build_notifiers
+    from budget.core.reports.summary import build_summary
+
+    # nessun vincolo sul giorno: la chiave di deduplica (settimana/mese precedente) fa partire il
+    # riepilogo alla prima esecuzione utile, anche se il Mac era spento il lunedì o il giorno 1
+    today = datetime.now().date()
+    msg, html = build_summary(conn, kind, today, dashboard_url(settings, "/"))
+    sent = []
+    for n in build_notifiers(settings, "summaries"):
+        if dry_run:
+            sent.append(f"{n.name}: dry-run")
+            continue
+        try:
+            if getattr(n, "name", "") == "email":
+                if conn.execute("SELECT 1 FROM notifications WHERE channel='email' AND dedup_key=? AND status='sent'",
+                                (msg.dedup_key,)).fetchone():
+                    sent.append("email: già inviato")
+                    continue
+                n.send(msg, html=html)
+                conn.execute("INSERT OR REPLACE INTO notifications(channel, kind, dedup_key, title, sent_at, status)"
+                             " VALUES ('email', ?, ?, ?, datetime('now'), 'sent')", (msg.kind, msg.dedup_key, msg.title))
+                sent.append("email: inviato")
+            else:
+                sent.extend(f"{c}: {s}" for c, s in notify(conn, [n], msg))
+        except Exception as exc:  # pragma: no cover - dipende dalla rete
+            sent.append(f"{n.name}: errore {exc}")
+    return f"{msg.title} → " + ", ".join(sent)
+
+
+def planning_jobs(conn: sqlite3.Connection, settings: Settings) -> list[Job]:
+    from budget.adapters.factory import build_notifiers
+
+    return [
+        Job("planning_daily", lambda dry: run_planning_daily(conn, settings, build_notifiers(settings), dry),
+            daily_at=time(8, 0)),
+        Job("summary_weekly", lambda dry: run_summary(conn, settings, "weekly", dry), daily_at=time(8, 30)),
+        Job("summary_monthly", lambda dry: run_summary(conn, settings, "monthly", dry), daily_at=time(8, 45)),
     ]

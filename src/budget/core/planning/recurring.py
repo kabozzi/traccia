@@ -122,8 +122,8 @@ def detect(conn: sqlite3.Connection, today: date | None = None) -> list[Candidat
     since = (today - timedelta(days=LOOKBACK_DAYS)).isoformat()
     rows = conn.execute(
         "SELECT t.*, COALESCE(NULLIF(t.merchant,''), NULLIF(t.counterparty,'')) who FROM transactions t"
-        " WHERE t.booking_date >= ? AND t.kind IN ('expense','income') AND t.source != 'system'"
-        " AND t.source != 'reconcile'", (since,)).fetchall()
+        " WHERE t.booking_date >= ? AND t.kind IN ('expense','income') AND t.source NOT IN ('system','reconcile')"
+        " AND t.category_source != 'system'", (since,)).fetchall()   # escluse le righe create dall'app (es. commissioni ATM)
     groups: dict[tuple, list] = defaultdict(list)
     for r in rows:
         if r["who"]:
@@ -150,8 +150,14 @@ def detect(conn: sqlite3.Connection, today: date | None = None) -> list[Candidat
 
 def refresh(conn: sqlite3.Connection, today: date | None = None) -> dict:
     """Aggiorna le proposte. Non tocca stato e nome scelti dall'utente."""
-    stats = {"new": 0, "updated": 0}
-    for c in detect(conn, today):
+    stats = {"new": 0, "updated": 0, "removed": 0}
+    found = detect(conn, today)
+    keys = {(c.account_id, c.match_field, c.match_value, c.amount_key_cents) for c in found}
+    for r in conn.execute("SELECT * FROM recurring WHERE status='proposed'").fetchall():
+        if (r["account_id"], r["match_field"], r["match_value"], r["amount_key_cents"]) not in keys:
+            conn.execute("DELETE FROM recurring WHERE id=?", (r["id"],))   # proposta non più valida
+            stats["removed"] += 1
+    for c in found:
         row = conn.execute(
             "SELECT * FROM recurring WHERE account_id=? AND match_field=? AND match_value=? AND amount_key_cents=?",
             (c.account_id, c.match_field, c.match_value, c.amount_key_cents)).fetchone()
@@ -189,9 +195,13 @@ class Occurrence:
     confirmed: bool
 
 
+GRACE_DAYS = {"weekly": 3, "monthly": 7, "bimonthly": 10, "quarterly": 14, "yearly": 21}
+
+
 def upcoming(conn: sqlite3.Connection, start: date, end: date, account_id: int | None = None,
-             include_proposed: bool = True) -> list[Occurrence]:
-    """Occorrenze attese tra start (incluso) ed end (incluso), già pagate escluse."""
+             include_proposed: bool = True, today: date | None = None) -> list[Occurrence]:
+    """Occorrenze attese tra start (incluso) ed end (incluso), già pagate escluse.
+    Con today: una scadenza passata da più di GRACE_DAYS senza movimento si considera saltata."""
     statuses = ("confirmed", "proposed") if include_proposed else ("confirmed",)
     q = f"SELECT * FROM recurring WHERE status IN ({','.join('?' * len(statuses))})"
     params: list = list(statuses)
@@ -204,7 +214,8 @@ def upcoming(conn: sqlite3.Connection, start: date, end: date, account_id: int |
         last = date.fromisoformat(r["last_date"])
         anchor = due.day
         while due <= end:
-            if due >= start and due > last:
+            late = today is not None and (today - due).days > GRACE_DAYS.get(r["cadence"], 7)
+            if due >= start and due > last and not late:
                 out.append(Occurrence(r["id"], r["name"], due, r["expected_amount_cents"], r["status"] == "confirmed"))
             due = next_date(due, r["cadence"], r["interval_days"], anchor)
     return sorted(out, key=lambda o: o.due)

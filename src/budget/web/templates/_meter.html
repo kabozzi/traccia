@@ -1,0 +1,3 @@
+{# barra di avanzamento di un budget: b = BudgetStatus #}
+<span class="meter"><span class="mfill {{ b.level }}" data-w="{{ [b.pct, 100]|min }}"></span></span>
+<span class="mstate {{ b.level }}">{% if b.level == 'over' %}✕ superato{% elif b.level == 'warn' %}⚠ {{ b.pct }}%{% else %}✓ {{ b.pct }}%{% endif %}</span>

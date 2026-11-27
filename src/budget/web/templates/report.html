@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="head"><h1>Report{% for a in nav_accounts if a.id == current_account %} · {{ a.name }}{% endfor %}</h1>
+  <form class="row" method="get">
+    <input type="month" name="month" value="{{ month }}" aria-label="ultimo mese">
+    <select name="months" aria-label="periodo">{% for n in (3, 6, 12, 24) %}<option value="{{ n }}" {{ 'selected' if months == n }}>ultimi {{ n }} mesi</option>{% endfor %}</select>
+    <button class="ghost">Aggiorna</button>
+  </form>
+</div>
+
+<section class="card">
+  <div class="cardhead"><h2>Spesa per categoria, mese per mese</h2>
+    <div class="exports"><a class="ghost" href="?month={{ month }}&months={{ months }}&table=categorie&format=csv">CSV</a>
+      <a class="ghost" href="?month={{ month }}&months={{ months }}&table=categorie&format=xlsx">Excel</a></div></div>
+  <p class="muted">Intensità del colore = spesa più alta. Ultima colonna: confronto dell'ultimo mese con la media del periodo.</p>
+  <div class="scrollx">
+  <table class="data heat">
+    <thead><tr><th>Categoria</th>{% for m in ms %}<th class="num">{{ month_label(m) }}</th>{% endfor %}<th class="num">Media</th><th class="num">Ultimo vs media</th></tr></thead>
+    <tbody>{% for r in trend %}<tr>
+      <td><a href="/movimenti?month={{ ms[-1] }}&category={{ r.category_id or '' }}{% if acc_id %}&account={{ acc_id }}{% endif %}">{{ r.name }}</a></td>
+      {% for m in ms %}{% set v = r.months[m] %}<td class="num hc" data-i="{{ ((v * 5 / col_max)|round(0, 'ceil'))|int if v > 0 else 0 }}"
+        data-tip="{{ r.name }} · {{ month_label(m) }}: {{ v|eur }}"><a href="/movimenti?month={{ m }}&category={{ r.category_id or '' }}{% if acc_id %}&account={{ acc_id }}{% endif %}">{{ v|eur(false) if v else '–' }}</a></td>{% endfor %}
+      <td class="num">{{ r.average|eur(false) }}</td>
+      <td class="num">{% if r.average %}{% set d = ((r.last - r.average) * 100 / r.average)|round|int %}<span class="{{ 'warn' if d > 20 else ('pos' if d < -20 else 'muted') }}">{{ '▲' if d > 0 else ('▼' if d < 0 else '') }} {{ '%+d'|format(d) }}%</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% if not trend %}<p class="muted">Nessuna spesa nel periodo.</p>{% endif %}
+</section>
+
+<section class="card">
+  <div class="cardhead"><h2>Contanti vs pagamenti elettronici (tutti i conti)</h2>
+    <div class="exports"><a class="ghost" href="?month={{ month }}&months={{ months }}&table=contanti&format=csv">CSV</a>
+      <a class="ghost" href="?month={{ month }}&months={{ months }}&table=contanti&format=xlsx">Excel</a></div></div>
+  <div class="legend"><span><i class="sw s1"></i>Elettronico</span><span><i class="sw s2"></i>Contanti</span></div>
+  <div class="splits">{% for r in split %}
+    <div class="split" data-tip="{{ month_label(r.month) }} · elettronico {{ r.electronic|eur }} · contanti {{ r.cash|eur }} ({{ r.cash_pct }}%)">
+      <span class="name">{{ month_label(r.month) }}</span>
+      <span class="stack">{% if r.total %}<span class="seg s1" data-w="{{ 100 - r.cash_pct }}"></span><span class="seg s2" data-w="{{ r.cash_pct }}"></span>{% endif %}</span>
+      <span class="val">{{ r.total|eur }}</span><span class="delta">{{ r.cash_pct }}% contanti</span>
+    </div>{% endfor %}</div>
+  <p class="muted">I prelievi bancomat non contano come spesa: contano le spese registrate sul conto Contanti e la voce «Contanti non tracciati» delle riconciliazioni.</p>
+</section>
+{% endblock %}

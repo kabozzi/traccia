@@ -33,6 +33,11 @@
     <span class="sub">mese prec. {{ prev.expense_cents|eur }}{% if prev.expense_cents %} · {{ '%+.0f'|format((cur.expense_cents - prev.expense_cents) * 100 / prev.expense_cents) }}%{% endif %} · vedi elenco →</span></a>
   <div class="tile"><span class="lbl">Risparmio del mese</span><span class="big">{{ cur.net_cents|eur(true) }}</span>
     <span class="sub">entrate − uscite, senza trasferimenti</span></div>
+  {% if forecast %}
+  <div class="tile" data-tip="Saldo {{ forecast.balance_cents|eur }} · ricorrenze in arrivo {{ (forecast.recurring_in_cents + forecast.recurring_out_cents)|eur(true) }} · bollette {{ forecast.bills_cents|eur }} · spese variabili stimate {{ forecast.variable_cents|eur }} ({{ forecast.daily_variable_cents|eur }}/giorno, escluse le spese singole oltre 300 €)">
+    <span class="lbl">Previsione fine mese</span><span class="big">{{ forecast.projected_cents|eur }}</span>
+    <span class="sub">tra {{ forecast.days_left }} giorni · <a href="/ricorrenze">ricorrenze</a></span></div>
+  {% endif %}
   <a class="tile link" href="/da-rivedere"><span class="lbl">Da rivedere</span><span class="big">{{ review }}</span>
     <span class="sub">movimenti da confermare →</span></a>
 </section>
@@ -47,6 +52,15 @@
     <td class="num">{{ t.expense_cents|eur }}</td><td class="num">{{ t.net_cents|eur(true) }}</td></tr>{% endfor %}</tbody></table>
   </details>
 </section>
+
+{% if budgets %}
+<section class="card">
+  <div class="cardhead"><h2>Budget · {{ month_label(month) }}</h2><a class="ghost" href="/budget?month={{ month }}">gestisci</a></div>
+  <div class="blist">{% for b in budgets %}
+    <div class="brow"><span class="bname">{{ b.category }}</span><span class="bbar">{% include "_meter.html" %}</span>
+      <span class="bspent num">{{ b.spent_cents|eur }} / {{ b.limit_cents|eur }}</span></div>{% endfor %}</div>
+</section>
+{% endif %}
 
 <section class="card">
   <div class="cardhead"><h2>Spesa per categoria · {{ month_label(month) }}</h2>

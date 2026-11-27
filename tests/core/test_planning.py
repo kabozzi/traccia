@@ -188,3 +188,42 @@ def test_weekly_and_monthly_summary(conn):
     assert msg.dedup_key == "summary:weekly:2026-11-09" and "<a href=" in html
     msg, _ = build_summary(conn, "monthly", date(2026, 11, 1), "http://x")
     assert "ott 26" in msg.title and "Uscite: 70,00 €" in msg.body and "Bar e ristoranti" in msg.body
+
+
+def test_late_occurrence_is_skipped_and_system_rows_ignored(conn):
+    with transaction(conn):
+        for d in (date(2026, 10, 27), date(2026, 11, 3), date(2026, 11, 10)):     # settimanale, ultima il 10/11
+            tx(conn, d, -2200, "Trattoria Finta")
+        for d in (date(2026, 10, 1), date(2026, 10, 8), date(2026, 10, 15), date(2026, 10, 22)):
+            i = tx(conn, d, -210, "Prelievo ATM")
+            conn.execute("UPDATE transactions SET category_source='system' WHERE id=?", (i,))
+        rec.refresh(conn, TODAY)
+    names = [r["match_value"] for r in conn.execute("SELECT * FROM recurring")]
+    assert names == ["trattoria finta"]
+    occ = rec.upcoming(conn, date(2026, 11, 1), date(2026, 11, 30), today=TODAY)
+    # il 17/11 è in ritardo di 3 giorni (tolleranza settimanale 3): ancora atteso; il 24/11 è futuro
+    assert [o.due for o in occ] == [date(2026, 11, 17), date(2026, 11, 24)]
+    occ = rec.upcoming(conn, date(2026, 11, 1), date(2026, 11, 30), today=date(2026, 11, 22))
+    assert [o.due for o in occ] == [date(2026, 11, 24)]
+
+
+def test_lumpy_expenses_excluded_from_variable(conn):
+    from budget.core.planning.forecast import variable_daily_spend
+    with transaction(conn):
+        for d in range(0, 30):
+            tx(conn, TODAY - timedelta(days=d), -1000, f"Spesa {d}")
+        tx(conn, TODAY - timedelta(days=5), -90000, "Saldo carta finto")
+    assert variable_daily_spend(conn, 1, TODAY) == 1000
+
+
+def test_stale_proposals_removed_but_choices_kept(conn):
+    with transaction(conn):
+        _monthly(conn, "Streaming Finto", -1299, [8, 9, 10, 11])
+        _monthly(conn, "Rata Finta", -15000, [8, 9, 10, 11], day=3)
+        rec.refresh(conn, TODAY)
+        ids = {r["match_value"]: r["id"] for r in conn.execute("SELECT * FROM recurring")}
+        rec.set_status(conn, ids["rata finta"], "confirmed")
+        conn.execute("DELETE FROM transactions")
+        st = rec.refresh(conn, TODAY)
+    assert st["removed"] == 1
+    assert [r["match_value"] for r in conn.execute("SELECT * FROM recurring")] == ["rata finta"]

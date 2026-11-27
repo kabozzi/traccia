@@ -213,3 +213,33 @@ def test_chart_months_are_links(client):
     assert '<a href="/?month=2026-02"' in home and '<a href="/?month=2026-03"' in home
     assert 'class="curmonth"' in home
     assert client.get("/?month=2026-02").status_code == 200
+
+
+def test_budget_page_set_and_show(client):
+    tok = login(client)
+    _import(client, tok)
+    page = client.get("/budget?month=2026-03").text
+    cid = re.search(r'name="category_id" value="(\d+)">\s*<input type="hidden" name="valid_from" value="2026-03">'
+                    r'\s*<input type="hidden" name="account_id" value="0">\s*<input class="bamount" name="amount"[^>]*'
+                    r'aria-label="budget mensile Spesa alimentare"', page).group(1)
+    r = client.post("/budget", data={"csrf": tok, "category_id": cid, "amount": "50", "valid_from": "2026-03",
+                                     "account_id": "0"}, follow_redirects=True)
+    assert "Budget impostato: 50,00 €" in r.text and "⚠ 90%" in r.text          # 45,20 su 50
+    home = client.get("/?month=2026-03").text
+    assert "Budget · mar 26" in home and "45,20 € / 50,00 €" in home and "style=" not in home
+    r = client.post("/budget", data={"csrf": tok, "category_id": cid, "amount": "", "valid_from": "2026-04",
+                                     "account_id": "0"}, follow_redirects=True)
+    assert "rimosso" in r.text
+
+
+def test_recurring_and_report_pages(client):
+    tok = login(client)
+    _import(client, tok)
+    r = client.post("/ricorrenze/aggiorna", data={"csrf": tok}, follow_redirects=True)
+    assert "Ricerca completata" in r.text
+    rep = client.get("/report?month=2026-03&months=3").text
+    assert "Spesa per categoria, mese per mese" in rep and "Spesa alimentare" in rep and "style=" not in rep
+    csv = client.get("/report?month=2026-03&months=3&table=categorie&format=csv")
+    assert csv.status_code == 200 and b"Spesa alimentare" in csv.content and b"45,20" in csv.content
+    x = client.get("/report?month=2026-03&months=3&table=contanti&format=xlsx")
+    assert x.content[:2] == b"PK"

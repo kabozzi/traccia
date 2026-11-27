@@ -455,6 +455,47 @@ def cmd_bank(s: Settings, a) -> int:
     return 0
 
 
+
+# ------------------------------------------------------------------ fase 5: pianificazione
+
+def cmd_plan(s: Settings, a) -> int:
+    from budget.adapters.factory import build_notifiers
+    from budget.core.planning import recurring as rec
+    from budget.core.planning.forecast import month_end_forecast
+    from budget.services import run_planning_daily, run_summary
+
+    conn = open_db(s)
+    if a.plan_cmd == "forecast":
+        acc = None
+        if a.account:
+            row = conn.execute("SELECT id FROM accounts WHERE name=?", (a.account,)).fetchone()
+            if not row:
+                print(f"Conto «{a.account}» inesistente", file=sys.stderr)
+                return 2
+            acc = row["id"]
+        f = month_end_forecast(conn, acc)
+        print(f"Saldo oggi:                 {format_eur(f.balance_cents):>14}")
+        print(f"Ricorrenze in arrivo:       {format_eur(f.recurring_in_cents + f.recurring_out_cents, signed=True):>14}")
+        for o in f.items:
+            print(f"   {o.due:%d/%m} {o.name[:40]:<40} {format_eur(o.amount_cents):>12}{'' if o.confirmed else ' (proposta)'}")
+        print(f"Bollette da pagare:         {format_eur(f.bills_cents):>14}")
+        print(f"Spese variabili stimate:    {format_eur(f.variable_cents):>14}  ({format_eur(f.daily_variable_cents)}/giorno × {f.days_left} giorni)")
+        print(f"Previsione al {f.month_end:%d/%m/%Y}:     {format_eur(f.projected_cents):>14}")
+    elif a.plan_cmd == "recurring":
+        with transaction(conn, dry_run=a.dry_run):
+            st = rec.refresh(conn)
+            rows = conn.execute("SELECT * FROM recurring ORDER BY status, next_due").fetchall()
+        print(("[DRY-RUN] " if a.dry_run else "") + f"{st['new']} nuove, {st['updated']} aggiornate")
+        for r in rows:
+            print(f"  [{r['status']}] {r['name'][:45]:<45} {rec.CADENCE_IT[r['cadence']]:<12} "
+                  f"{format_eur(r['expected_amount_cents']):>12} prossima {r['next_due']}")
+    elif a.plan_cmd == "check":
+        print(run_planning_daily(conn, s, build_notifiers(s), dry_run=a.dry_run))
+    elif a.plan_cmd == "summary":
+        print(run_summary(conn, s, a.kind, dry_run=a.dry_run))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="budget", description="Budget personale")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -563,6 +604,23 @@ def build_parser() -> argparse.ArgumentParser:
     x = bks.add_parser("sync", help="sincronizza ora")
     x.add_argument("--dry-run", action="store_true")
     x.set_defaults(func=cmd_bank)
+
+
+    sp = sub.add_parser("plan", help="budget, ricorrenze, previsione, riepiloghi")
+    pls = sp.add_subparsers(dest="plan_cmd", required=True)
+    x = pls.add_parser("forecast", help="previsione del saldo a fine mese")
+    x.add_argument("--account", help="nome del conto (predefinito: tutti)")
+    x.set_defaults(func=cmd_plan, dry_run=False)
+    x = pls.add_parser("recurring", help="riconosce le ricorrenze")
+    x.add_argument("--dry-run", action="store_true")
+    x.set_defaults(func=cmd_plan)
+    x = pls.add_parser("check", help="ricorrenze + avvisi budget (come il job giornaliero)")
+    x.add_argument("--dry-run", action="store_true")
+    x.set_defaults(func=cmd_plan)
+    x = pls.add_parser("summary", help="invia un riepilogo")
+    x.add_argument("kind", choices=["weekly", "monthly"])
+    x.add_argument("--dry-run", action="store_true")
+    x.set_defaults(func=cmd_plan)
 
     sp = sub.add_parser("launchd", help="job pianificati su macOS")
     ls_ = sp.add_subparsers(dest="launchd_cmd", required=True)

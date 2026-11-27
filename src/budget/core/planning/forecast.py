@@ -5,7 +5,8 @@ saldo previsto = saldo attuale
                + bollette da pagare con scadenza entro fine mese (dalla fase 4, se presenti)
                - spese variabili stimate per i giorni rimanenti
 La stima delle spese variabili usa la media giornaliera degli ultimi 90 giorni, escludendo
-trasferimenti, rettifiche e i movimenti riconosciuti come ricorrenti (per non contarli due volte).
+trasferimenti, rettifiche, i movimenti riconosciuti come ricorrenti (per non contarli due volte)
+e le singole spese oltre 300 € (occasionali: distorcerebbero la media).
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ from budget.core.accounts import balances
 from budget.core.planning.recurring import Occurrence, upcoming
 
 VARIABLE_WINDOW_DAYS = 90
+LUMPY_CENTS = 30_000   # spese singole oltre 300 €: occasionali o ricorrenti, escluse dalla media giornaliera
 
 
 @dataclass
@@ -72,7 +74,8 @@ def variable_daily_spend(conn: sqlite3.Connection, account_id: int | None, today
     first = min(date.fromisoformat(r["booking_date"]) for r in rows)
     days = max(30, (today - first).days + 1)   # non estrapolare da pochi giorni di dati
     recs = _recurring_keys(conn, account_id)
-    total = sum(-r["amount_cents"] for r in rows if not _is_recurring(r, recs))
+    total = sum(-r["amount_cents"] for r in rows
+                if -r["amount_cents"] <= LUMPY_CENTS and not _is_recurring(r, recs))
     return int(total / days)
 
 
@@ -90,7 +93,7 @@ def month_end_forecast(conn: sqlite3.Connection, account_id: int | None, today: 
     month_end = today.replace(day=calendar.monthrange(today.year, today.month)[1])
     bals = balances(conn, as_of=today)
     bal = sum(b.balance_cents for b in bals if (b.id == account_id if account_id else True))
-    occ = upcoming(conn, month_start, month_end, account_id)
+    occ = upcoming(conn, month_start, month_end, account_id, today=today)
     rec_in = sum(o.amount_cents for o in occ if o.amount_cents > 0)
     rec_out = sum(o.amount_cents for o in occ if o.amount_cents < 0)
     # le bollette non hanno ancora un conto di pagamento: si attribuiscono al conto bancario principale
