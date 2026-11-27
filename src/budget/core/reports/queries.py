@@ -1,0 +1,136 @@
+"""Interrogazioni per dashboard ed esportazioni. I trasferimenti sono esclusi da entrate/uscite."""
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+
+MONTHS_IT = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"]
+
+
+def month_bounds(ym: str) -> tuple[str, str]:
+    y, m = map(int, ym.split("-"))
+    start = date(y, m, 1)
+    end = date(y + (m == 12), m % 12 + 1, 1)
+    return start.isoformat(), end.isoformat()
+
+
+def shift_month(ym: str, delta: int) -> str:
+    y, m = map(int, ym.split("-"))
+    idx = y * 12 + (m - 1) + delta
+    return f"{idx // 12:04d}-{idx % 12 + 1:02d}"
+
+
+def month_label(ym: str) -> str:
+    y, m = ym.split("-")
+    return f"{MONTHS_IT[int(m) - 1]} {y[2:]}"
+
+
+@dataclass
+class MonthTotals:
+    month: str
+    income_cents: int
+    expense_cents: int   # positivo
+
+    @property
+    def net_cents(self) -> int:
+        return self.income_cents - self.expense_cents
+
+
+def monthly_totals(conn: sqlite3.Connection, end_month: str, months: int = 12) -> list[MonthTotals]:
+    start_month = shift_month(end_month, -(months - 1))
+    start, _ = month_bounds(start_month)
+    _, end = month_bounds(end_month)
+    rows = conn.execute(
+        "SELECT substr(booking_date,1,7) ym,"
+        " SUM(CASE WHEN amount_cents > 0 THEN amount_cents ELSE 0 END) inc,"
+        " SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END) exp"
+        " FROM transactions WHERE kind != 'transfer' AND booking_date >= ? AND booking_date < ?"
+        " GROUP BY ym", (start, end),
+    ).fetchall()
+    by = {r["ym"]: r for r in rows}
+    out = []
+    for i in range(months):
+        ym = shift_month(start_month, i)
+        r = by.get(ym)
+        out.append(MonthTotals(ym, r["inc"] if r else 0, r["exp"] if r else 0))
+    return out
+
+
+@dataclass
+class CategorySpend:
+    category_id: int | None
+    name: str
+    amount_cents: int  # spesa netta positiva
+
+
+def spend_by_category(conn: sqlite3.Connection, month: str, top_level: bool = True) -> list[CategorySpend]:
+    start, end = month_bounds(month)
+    group = "COALESCE(p.id, c.id)" if top_level else "c.id"
+    name = "COALESCE(p.name, c.name)" if top_level else "c.name"
+    rows = conn.execute(
+        f"SELECT {group} cid, {name} cname, -SUM(t.amount_cents) spent"
+        " FROM transactions t LEFT JOIN categories c ON c.id = t.category_id"
+        " LEFT JOIN categories p ON p.id = c.parent_id"
+        " WHERE t.kind != 'transfer' AND t.amount_cents < 0 AND t.booking_date >= ? AND t.booking_date < ?"
+        f" GROUP BY {group} ORDER BY spent DESC", (start, end),
+    ).fetchall()
+    return [CategorySpend(r["cid"], r["cname"] or "Senza categoria", r["spent"]) for r in rows]
+
+
+def review_count(conn: sqlite3.Connection) -> int:
+    return conn.execute("SELECT COUNT(*) FROM review_queue WHERE resolved_at IS NULL").fetchone()[0]
+
+
+def latest_month(conn: sqlite3.Connection) -> str:
+    row = conn.execute("SELECT MAX(booking_date) d FROM transactions").fetchone()
+    return (row["d"] or date.today().isoformat())[:7]
+
+
+TX_COLUMNS = [
+    ("booking_date", "Data"), ("account", "Conto"), ("description_clean", "Descrizione"),
+    ("merchant", "Esercente"), ("counterparty", "Controparte"), ("category_path", "Categoria"),
+    ("kind", "Tipo"), ("amount", "Importo"), ("bank_category", "Causale"), ("note", "Nota"),
+]
+
+
+def list_transactions(conn: sqlite3.Connection, *, month: str | None = None, account_id: int | None = None,
+                      category_id: int | None = None, q: str | None = None, review_only: bool = False,
+                      limit: int | None = 500) -> list[dict]:
+    where, params = ["1=1"], []
+    if month:
+        start, end = month_bounds(month)
+        where.append("t.booking_date >= ? AND t.booking_date < ?")
+        params += [start, end]
+    if account_id:
+        where.append("t.account_id = ?")
+        params.append(account_id)
+    if category_id:
+        where.append("(t.category_id = ? OR c.parent_id = ?)")
+        params += [category_id, category_id]
+    if q:
+        where.append("(t.description_clean LIKE ? OR t.description_raw LIKE ? OR t.merchant LIKE ?"
+                     " OR t.counterparty LIKE ?)")
+        params += [f"%{q}%"] * 4
+    if review_only:
+        where.append("t.needs_review = 1")
+    sql = (
+        "SELECT t.*, a.name account, c.name category_name, c.slug category_slug,"
+        " CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END category_path"
+        " FROM transactions t JOIN accounts a ON a.id = t.account_id"
+        " LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN categories p ON p.id = c.parent_id"
+        f" WHERE {' AND '.join(where)} ORDER BY t.booking_date DESC, t.id DESC"
+    )
+    if limit:
+        sql += f" LIMIT {int(limit)}"
+    return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+
+def category_tree(conn: sqlite3.Connection, include_inactive: bool = False) -> list[dict]:
+    rows = [dict(r) for r in conn.execute(
+        "SELECT * FROM categories " + ("" if include_inactive else "WHERE is_active=1 ")
+        + "ORDER BY sort_order, name").fetchall()]
+    parents = [r for r in rows if r["parent_id"] is None]
+    for p in parents:
+        p["children"] = [r for r in rows if r["parent_id"] == p["id"]]
+    return parents
