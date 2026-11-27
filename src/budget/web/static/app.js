@@ -14,6 +14,14 @@
     return data;
   }
 
+  // Menu su telefono
+  const menubtn = document.getElementById("menubtn"), navwrap = document.getElementById("navwrap");
+  menubtn?.addEventListener("click", () => {
+    const open = navwrap.classList.toggle("open");
+    menubtn.setAttribute("aria-expanded", open ? "true" : "false");
+    menubtn.textContent = open ? "✕" : "☰";
+  });
+
   // Selettore del conto: cambia subito al cambio di selezione
   document.querySelectorAll("select.autosubmit").forEach(sel => sel.addEventListener("change", () => sel.form.submit()));
 

@@ -43,9 +43,10 @@
 </section>
 
 <section class="card">
-  <div class="cardhead"><h2>Entrate e uscite, ultimi 12 mesi</h2>
+  <div class="cardhead"><h2>Entrate e uscite, <span class="chart-desktop-i">ultimi 12 mesi</span><span class="chart-mobile-i">ultimi 6 mesi</span></h2>
     <div class="legend"><span><i class="sw s1"></i>Entrate</span><span><i class="sw s2"></i>Uscite</span></div></div>
-  {{ chart|safe }}
+  <div class="chart-desktop">{{ chart|safe }}</div>
+  <div class="chart-mobile">{{ chart_mobile|safe }}</div>
   <details><summary>Tabella</summary>
     <table class="data"><thead><tr><th>Mese</th><th class="num">Entrate</th><th class="num">Uscite</th><th class="num">Saldo</th></tr></thead>
     <tbody>{% for t in totals|reverse %}<tr><td>{{ month_label(t.month) }}</td><td class="num">{{ t.income_cents|eur }}</td>

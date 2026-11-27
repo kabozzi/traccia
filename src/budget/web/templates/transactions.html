@@ -30,11 +30,11 @@
 <tbody>
 {% for t in rows %}
 <tr id="tx-{{ t.id }}" class="{{ 'review' if t.needs_review }} {{ 'xfer' if t.kind == 'transfer' }}">
-  <td>{{ t.booking_date|date_it }}</td>
-  <td>{{ t.account }}</td>
-  <td><div class="desc">{{ t.description_clean or t.bank_category }}</div>
+  <td class="c-date">{{ t.booking_date|date_it }}</td>
+  <td class="c-acc">{{ t.account }}</td>
+  <td class="c-desc"><div class="desc">{{ t.description_clean or t.bank_category }}</div>
       <div class="raw" title="{{ t.description_raw }}">{{ t.bank_category or '' }}{% if t.location %} · {{ t.location }}{% endif %}</div></td>
-  <td>
+  <td class="c-cat">
   {% if t.source == 'system' %}<span class="muted">{{ t.category_path }} (automatico)</span>
   {% else %}
     <select class="catsel" data-tx="{{ t.id }}">
@@ -42,7 +42,7 @@
     </select>
   {% endif %}
   </td>
-  <td class="num {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</td>
+  <td class="num c-amt {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</td>
 </tr>
 {% endfor %}
 </tbody></table>

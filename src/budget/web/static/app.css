@@ -172,3 +172,82 @@ table.mini td.raw { max-width: none; white-space: nowrap; overflow: hidden; text
 table.mini { width: 100%; table-layout: fixed; }
 table.mini th:nth-child(1) { width: 92px; } table.mini th:nth-child(2) { width: 52px; }
 table.mini th:nth-child(3) { width: 62px; } table.mini th:nth-child(4) { width: 90px; }
+
+/* ------------------------------------------------------------------ desktop: menu sempre visibile */
+.navwrap { display: flex; align-items: center; flex: 1; gap: 8px; min-width: 0; }
+.navwrap nav { flex: 1; }
+.menubtn { display: none; }
+html, body { overflow-x: hidden; }
+
+/* ------------------------------------------------------------------ telefono e tablet stretto */
+@media (max-width: 760px) {
+  main { padding: 12px; }
+  h1 { font-size: 19px; margin: 2px 0 10px; }
+  input, select, textarea, button { font-size: 16px; }            /* niente zoom automatico su iPhone */
+
+  /* barra in alto: conto + menu */
+  .top { position: sticky; top: 0; flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
+  .accsel { flex: 1; min-width: 0; margin: 0; }
+  .accsel select { min-width: 0; width: 100%; }
+  .menubtn { display: block; flex: 0 0 auto; background: var(--surface-1); color: var(--text-primary);
+    border: 1px solid var(--axis); font-size: 20px; width: 44px; height: 40px; padding: 0; }
+  .navwrap { display: none; flex-basis: 100%; flex-direction: column; align-items: stretch; gap: 6px;
+    max-height: calc(100vh - 70px); overflow-y: auto; padding: 4px 0 6px; }
+  .navwrap.open { display: flex; }
+  .navwrap nav { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .navwrap nav a { padding: 10px; border: 1px solid var(--border); border-radius: 8px; text-align: center; }
+  .navwrap .logout button { width: 100%; padding: 10px; }
+
+  /* intestazioni di pagina e selettore mese */
+  .head { gap: 8px; }
+  .monthpop { right: -8px; width: min(280px, calc(100vw - 24px)); }
+
+  /* riquadri: due per riga */
+  .tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tile { padding: 10px; }
+  .tile .big { font-size: 19px; }
+  .tile .sub { font-size: 11px; }
+  .card { padding: 12px; }
+  .cardhead { flex-wrap: wrap; }
+
+  /* barre per categoria e budget */
+  .hbar { grid-template-columns: 1fr auto; row-gap: 3px; }
+  .hbar .track { grid-column: 1 / -1; grid-row: 2; }
+  .hbar .delta { display: none; }
+  .brow, .blist .brow { grid-template-columns: 1fr auto; row-gap: 4px; }
+  .brow .bbar { grid-column: 1 / -1; grid-row: 2; }
+  .brow form.inline { grid-column: 1 / -1; justify-content: flex-end; margin: 0; }
+  .split { grid-template-columns: 56px 1fr auto; }
+  .split .delta { display: none; }
+
+  /* tabelle generiche: scorrono di lato dentro il riquadro, mai la pagina */
+  table.data { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table.data th, table.data td { white-space: nowrap; }
+
+  /* movimenti: una scheda per riga */
+  table.data.tx, table.data.tx tbody { display: block; overflow: visible; }
+  table.data.tx thead { display: none; }
+  table.data.tx tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 10px 4px;
+    border-bottom: 1px solid var(--grid); }
+  table.data.tx td { border: 0; padding: 0; white-space: normal; }
+  table.data.tx .c-desc { grid-column: 1; grid-row: 1; }
+  table.data.tx .c-amt { grid-column: 2; grid-row: 1; font-weight: 600; }
+  table.data.tx .c-date { grid-column: 1; grid-row: 2; font-size: 12px; color: var(--muted); }
+  table.data.tx .c-acc { grid-column: 2; grid-row: 2; font-size: 12px; color: var(--muted); text-align: right; }
+  table.data.tx .c-cat { grid-column: 1 / -1; grid-row: 3; padding-top: 4px; }
+  table.data.tx .c-cat select { width: 100%; max-width: none; }
+  table.data.tx .raw { white-space: normal; }
+
+  /* moduli: un campo per riga */
+  .filters > *, .grid > label, .grid > button { flex: 1 1 100%; }
+  .filters .chk { flex: 1 1 auto; }
+  .two { grid-template-columns: 1fr; }
+  .wide { min-width: 0; }
+  .proposal { width: calc(100vw - 24px); left: 12px; transform: none; bottom: 12px; }
+  .exports { display: flex; gap: 6px; }
+}
+.chart-mobile, .chart-mobile-i { display: none; }
+@media (max-width: 760px) {
+  .chart-desktop, .chart-desktop-i { display: none; }
+  .chart-mobile { display: block; } .chart-mobile-i { display: inline; }
+}

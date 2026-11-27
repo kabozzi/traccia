@@ -23,6 +23,8 @@
     <noscript><button class="ghost">Vai</button></noscript>
   </form>
   {% endif %}
+  <button type="button" class="menubtn" id="menubtn" aria-controls="navwrap" aria-expanded="false" aria-label="Menu">☰</button>
+  <div class="navwrap" id="navwrap">
   <nav>
     <a href="/" class="{{ 'on' if path == '/' }}">Panoramica</a>
     <a href="/movimenti" class="{{ 'on' if path == '/movimenti' }}">Movimenti</a>
@@ -36,7 +38,8 @@
     <a href="/categorie" class="{{ 'on' if path == '/categorie' }}">Categorie</a>
     <a href="/regole" class="{{ 'on' if path == '/regole' }}">Regole</a>
   </nav>
-  <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Esci</button></form>
+  <form class="logout" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Esci</button></form>
+  </div>
 </header>
 {% endif %}
 <main>
