@@ -472,3 +472,14 @@ def test_one_primary_action_per_page(client):
     _import(client, tok)
     for url in ("/contanti", "/importa", "/categorie", "/regole", "/sicurezza"):
         assert client.get(url).text.count('class="primary"') == 1, url
+
+
+def test_movements_filter_summary_and_single_account_column(client):
+    tok = login(client)
+    _import(client, tok)
+    page = client.get("/movimenti?month=2026-03").text
+    assert 'class="filterbox"' in page and "data-mobile-closed" in page and '<span class="fb-active">nessuno</span>' in page
+    assert 'class="data tx oneacc"' in page                     # conto scelto: colonna Conto nascosta
+    page = client.get("/movimenti?month=2026-03&tipo=uscite&text=bar&sort=importo&dir=asc").text
+    assert "solo uscite · «bar» · ordinati per importo ↑" in page
+    assert 'class="data tx"' in client.get("/movimenti?account=").text   # tutti i conti: colonna visibile

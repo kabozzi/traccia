@@ -111,6 +111,12 @@
   });
   window.addEventListener("resize", closeList);
 
+  // Filtri di Movimenti: chiusi su telefono (il riepilogo mostra quelli attivi), sempre aperti su schermo grande
+  const narrow = window.matchMedia("(max-width: 760px)");
+  const syncFilters = () => document.querySelectorAll("details[data-mobile-closed]").forEach(d => { d.open = !narrow.matches; });
+  syncFilters();
+  narrow.addEventListener?.("change", syncFilters);
+
   // Menu su telefono
   const menubtn = document.getElementById("menubtn"), navwrap = document.getElementById("navwrap");
   menubtn?.addEventListener("click", () => {

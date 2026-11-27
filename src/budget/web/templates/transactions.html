@@ -15,6 +15,14 @@
 {% if mismatch and not review_page %}<p class="notice">Stai guardando un conto diverso da quello scelto in alto ({{ mismatch.name }}).
   <a href="/movimenti?account={{ mismatch.id }}{% if f.month %}&month={{ f.month }}{% endif %}">Torna a {{ mismatch.name }}</a></p>{% endif %}
 {% if not review_page %}
+{% set active = [] %}
+{% for c in categories if c.id == f.category_id %}{% set _ = active.append(c.label) %}{% endfor %}
+{% if tipo %}{% set _ = active.append('solo ' ~ tipo) %}{% endif %}
+{% if f.q %}{% set _ = active.append('«' ~ f.q ~ '»') %}{% endif %}
+{% if f.review_only %}{% set _ = active.append('da rivedere') %}{% endif %}
+{% if sort != 'data' or not desc %}{% set _ = active.append('ordinati per ' ~ sort ~ (' ↓' if desc else ' ↑')) %}{% endif %}
+<details class="filterbox" open data-mobile-closed>
+<summary><span class="fb-title">Filtri</span><span class="fb-active">{{ active|join(' · ') if active else 'nessuno' }}</span></summary>
 <form class="filters" method="get">
   <input type="hidden" name="month" value="{{ f.month or '' }}">
   <select name="account"><option value="">Tutti i conti</option>
@@ -33,16 +41,18 @@
   <label class="chk"><input type="checkbox" name="review" value="1" {{ 'checked' if f.review_only }}> da rivedere</label>
   <button>Filtra</button>
 </form>
+</details>
 {% endif %}
 <p class="muted"><span id="rowcount">{{ rows|length }}</span> movimenti{% if total is defined and f.direction %} · totale <strong class="{{ 'pos' if total > 0 }}">{{ total|eur }}</strong>{% endif %}{% if rows|length >= 1000 %} (mostrati i primi 1000: usa i filtri o l'export){% endif %}</p>
-<table class="data tx" {% if review_page %}data-review="1"{% endif %}>
+{% set one_acc = f.account_id is not none %}
+<table class="data tx{{ ' oneacc' if one_acc }}" {% if review_page %}data-review="1"{% endif %}>
 {% macro sortth(key, label, cls='') %}
   {% set active = sort == key %}
   {% set nextdir = ('asc' if desc else 'desc') if active else ('asc' if key in ('conto','descrizione','categoria') else 'desc') %}
   <th class="{{ cls }} sortable{{ ' on' if active }}" aria-sort="{{ ('descending' if desc else 'ascending') if active else 'none' }}">
     <a href="?{{ (base_q + [('sort', key), ('dir', nextdir)])|urlencode }}">{{ label }}<span class="arrow">{{ ('▼' if desc else '▲') if active else '↕' }}</span></a></th>
 {% endmacro %}
-<thead><tr>{{ sortth('data', 'Data') }}{{ sortth('conto', 'Conto') }}{{ sortth('descrizione', 'Descrizione') }}{{ sortth('categoria', 'Categoria') }}{{ sortth('importo', 'Importo', 'num') }}</tr></thead>
+<thead><tr>{{ sortth('data', 'Data') }}{{ sortth('conto', 'Conto', 'c-acc') }}{{ sortth('descrizione', 'Descrizione') }}{{ sortth('categoria', 'Categoria') }}{{ sortth('importo', 'Importo', 'num') }}</tr></thead>
 <tbody>
 {% for t in rows %}
 <tr id="tx-{{ t.id }}" class="{{ 'review' if t.needs_review }} {{ 'xfer' if t.kind == 'transfer' }}">
