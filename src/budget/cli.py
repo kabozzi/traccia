@@ -514,6 +514,70 @@ def cmd_api_token(s: Settings, a) -> int:
     return 0
 
 
+
+def cmd_systemd(s: Settings, a) -> int:
+    from budget.adapters.scheduler.systemd import SystemdScheduler
+
+    python = Path(a.python) if a.python else Path(sys.executable)
+    config_dir = Path(a.config_dir).expanduser() if a.config_dir else s.config_dir
+    sch = SystemdScheduler(python, config_dir, int(s.section("jobs").get("interval_minutes", 5)))
+    files = sch.write(Path(a.out).expanduser(), dry_run=a.dry_run)
+    for f in files:
+        print(("[DRY-RUN] " if a.dry_run else "Scritto ") + str(f))
+    print("Non installati. Sulla VM: copia in ~/.config/systemd/user/ e vedi README (Migrazione su VM Linux).")
+    return 0
+
+
+
+def _bundle_passphrase(confirm: bool) -> str:
+    import os
+    env = os.environ.get("BUDGET_BUNDLE_PASSPHRASE")
+    if env:
+        return env
+    pw = getpass.getpass("Passphrase del pacchetto di trasloco (min 12 caratteri): ")
+    if confirm and pw != getpass.getpass("Ripeti: "):
+        raise SystemExit("Le passphrase non coincidono.")
+    return pw
+
+
+def cmd_bundle(s: Settings, a) -> int:
+    from budget.migration import BundleError, export_bundle, import_bundle
+
+    try:
+        if a.bundle_cmd == "export":
+            res = export_bundle(s, Path(a.out), _bundle_passphrase(confirm=not a.dry_run), with_code=a.with_code,
+                                dry_run=a.dry_run)
+            print(("[DRY-RUN] creerei " if a.dry_run else "Creato ") + f"{res.path} (cifrato, permessi 600)")
+            print(f"Schema v{res.schema}, {res.transactions} movimenti. Contenuto:")
+            for f in res.files:
+                print(f"  · {f}")
+            if not a.dry_run:
+                print("Conserva la passphrase: senza di essa il pacchetto non si apre. Il file contiene i tuoi segreti:")
+                print("copialo sulla VM con scp e cancellalo dove non serve più.")
+        else:
+            from budget.config import default_data_dir
+            cfg = Path(a.config_dir).expanduser() if a.config_dir else s.config_dir
+            data = Path(a.data_dir).expanduser() if a.data_dir else default_data_dir()
+            res = import_bundle(Path(a.file), _bundle_passphrase(confirm=False), cfg, data, dry_run=a.dry_run,
+                                extract_code_to=Path(a.code_dir) if a.code_dir else None)
+            m = res.manifest
+            print(f"Pacchetto del {m['created_at']} da {m['platform']}, schema v{m['schema']}: integrità verificata.")
+            for w in res.written:
+                print(("[DRY-RUN] scriverei " if a.dry_run else "Scritto ") + w)
+            for c in res.saved_copies:
+                print(f"Copia di sicurezza: {c}")
+            if res.hints:
+                print("\nDa sistemare dopo il trasloco da macOS:")
+                for h in res.hints:
+                    print(f"  · {h}")
+            if not a.dry_run:
+                print("\nPoi: budget init (aggiorna lo schema se serve) e budget bank status.")
+    except BundleError as exc:
+        print(f"Errore: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="budget", description="Budget personale")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -646,6 +710,30 @@ def build_parser() -> argparse.ArgumentParser:
     x = aps.add_parser("new-token", help="genera il codice di accesso per il Comando Rapido")
     x.add_argument("--force", action="store_true")
     x.set_defaults(func=cmd_api_token, dry_run=False)
+
+
+    sp = sub.add_parser("systemd", help="genera i file systemd per Linux (non li installa)")
+    sp.add_argument("--out", default="deploy/systemd")
+    sp.add_argument("--python", help="percorso di python sulla VM (es. /home/utente/budget/.venv/bin/python)")
+    sp.add_argument("--config-dir", help="cartella del progetto sulla VM (es. /home/utente/budget)")
+    sp.add_argument("--dry-run", action="store_true")
+    sp.set_defaults(func=cmd_systemd)
+
+
+    sp = sub.add_parser("bundle", help="trasloco: esporta/importa DB, configurazione e segreti (cifrato)")
+    bus = sp.add_subparsers(dest="bundle_cmd", required=True)
+    x = bus.add_parser("export", help="crea il pacchetto cifrato")
+    x.add_argument("--out", required=True)
+    x.add_argument("--with-code", action="store_true", help="includi anche il codice (git archive)")
+    x.add_argument("--dry-run", action="store_true")
+    x.set_defaults(func=cmd_bundle)
+    x = bus.add_parser("import", help="ripristina un pacchetto (anche su Linux)")
+    x.add_argument("file")
+    x.add_argument("--config-dir", help="cartella del progetto di destinazione (predefinito: questa)")
+    x.add_argument("--data-dir", help="cartella dati di destinazione (predefinito: quella standard del sistema)")
+    x.add_argument("--code-dir", help="se il pacchetto contiene il codice, estrailo qui")
+    x.add_argument("--dry-run", action="store_true")
+    x.set_defaults(func=cmd_bundle)
 
     sp = sub.add_parser("launchd", help="job pianificati su macOS")
     ls_ = sp.add_subparsers(dest="launchd_cmd", required=True)

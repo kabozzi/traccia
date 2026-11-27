@@ -1,0 +1,14 @@
+[Unit]
+Description=Budget personale - job pianificati (run-due)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/UTENTE/budget
+Environment=BUDGET_CONFIG_DIR=/home/UTENTE/budget
+Environment=PYTHONUNBUFFERED=1
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+MemoryMax=300M
+ExecStart=/home/UTENTE/budget/.venv/bin/python -m budget.cli run-due

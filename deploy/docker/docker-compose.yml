@@ -1,0 +1,30 @@
+# Opzionale. Avvio dalla cartella del progetto:
+#   docker compose -f deploy/docker/docker-compose.yml up -d --build
+# /config contiene .env, config.toml e secrets/ (copiati con `budget migrate import`); /data il database.
+# In config/.env impostare BUDGET_WEB_HOST=0.0.0.0 (dentro il container) e lasciare la porta
+# pubblicata solo su 127.0.0.1: davanti va un proxy HTTPS (es. Caddy) o Tailscale.
+services:
+  web:
+    build: { context: ../.., dockerfile: deploy/docker/Dockerfile }
+    image: budget:latest
+    restart: unless-stopped
+    ports: ["127.0.0.1:8766:8766"]
+    volumes: ["../../config-docker:/config", "budget-data:/data"]
+    mem_limit: 300m
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+
+  runner:
+    image: budget:latest
+    restart: unless-stopped
+    command: ["sh", "-c", "while true; do budget run-due; sleep 300; done"]
+    volumes: ["../../config-docker:/config", "budget-data:/data"]
+    mem_limit: 200m
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: [web]
+
+volumes:
+  budget-data:

@@ -1,0 +1,11 @@
+[Unit]
+Description=Budget personale - ogni pochi minuti
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+Unit=budget-runner.service
+
+[Install]
+WantedBy=timers.target

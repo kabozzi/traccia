@@ -128,3 +128,14 @@ def test_ntfy_rejects_weak_topic_and_http():
         NtfyNotifier("budget")
     with pytest.raises(ValueError):
         NtfyNotifier("topic_finto_molto_lungo_123456", server="http://ntfy.sh")
+
+
+def test_systemd_units(tmp_path):
+    from budget.adapters.scheduler.systemd import SystemdScheduler
+    sch = SystemdScheduler(Path("/home/utente/budget/.venv/bin/python"), Path("/home/utente/budget"), 5)
+    files = {p.name: p.read_text() for p in sch.write(tmp_path)}
+    assert set(files) == {"budget-web.service", "budget-runner.service", "budget-runner.timer"}
+    assert "ExecStart=/home/utente/budget/.venv/bin/python -m budget.cli run-due" in files["budget-runner.service"]
+    assert "Persistent=true" in files["budget-runner.timer"] and "OnUnitActiveSec=5min" in files["budget-runner.timer"]
+    assert "MemoryMax=300M" in files["budget-web.service"]
+    assert not any(k in "".join(files.values()) for k in ("PASSWORD", "SECRET", "TOKEN"))

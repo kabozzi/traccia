@@ -1,0 +1,13 @@
+# Esempio per la VM: HTTPS automatico (Let's Encrypt) davanti alla dashboard.
+# Serve un nome di dominio che punti all'IP pubblico della VM (porte 80 e 443 aperte).
+# Alternativa senza dominio e senza porte aperte: Tailscale (vedi README).
+budget.esempio.it {
+	encode gzip
+	reverse_proxy 127.0.0.1:8766 {
+		header_up X-Forwarded-Proto https
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

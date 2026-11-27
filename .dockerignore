@@ -1,0 +1,13 @@
+.env
+config.toml
+secrets/
+sample/
+config-docker/
+.venv/
+.git/
+**/__pycache__/
+.pytest_cache/
+*.sqlite3*
+*.xlsx
+*.csv
+*.enc

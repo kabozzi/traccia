@@ -17,8 +17,10 @@ alerts = ["imessage"]
 summaries = ["email"]
 
 [cash]
-inbox = "icloud_folder"   # icloud_folder | folder | http (fase 6, disattivato)
-notify_on_import = false  # true = conferma via iMessage per ogni spesa importata
+inbox = "icloud_folder"   # icloud_folder | folder | http
+notify_on_import = false  # true = conferma per ogni spesa importata
+http_endpoint = false     # endpoint HTTPS /api/v1/cash (fase 6): spento
+trust_proxy_https = false # true solo dietro un proxy HTTPS fidato (es. Caddy sulla stessa macchina)
 
 [jobs]
 interval_minutes = 5      # ogni quanto launchd lancia `budget run-due`
@@ -36,3 +38,7 @@ country = "IT"
 sync_at = "07:00"          # sincronizzazione giornaliera (recuperata al risveglio)
 consent_check_at = "09:00" # controllo scadenza consenso
 history_from = ""          # vuoto = tutto lo storico disponibile; oppure "2024-01-01"
+
+# --- Fase 6: impostazioni per la VM Linux (sul Mac lasciare così) ---
+# [notify] alerts = ["ntfy", "email"]
+# [cash]   inbox = "http"   http_endpoint = true   trust_proxy_https = true

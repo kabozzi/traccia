@@ -25,3 +25,7 @@ __pycache__/
 build/
 dist/
 .DS_Store
+
+# configurazione per Docker (contiene segreti)
+config-docker/
+*.bundle.enc

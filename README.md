@@ -3,7 +3,7 @@
 App locale per controllare entrate e uscite del conto **MPS**, dei **contanti** e delle **bollette**.
 Gira sul Mac senza diritti di amministratore; il nucleo è portabile su Linux.
 
-> Stato: **Fase 5** (la fase 4, bollette, è rimandata) (fasi 1-2 + collegamento MPS via Enable Banking con gestione del consenso e storico).
+> Stato: **Fase 6** preparata (la fase 4, bollette, è rimandata) (fasi 1-2 + collegamento MPS via Enable Banking con gestione del consenso e storico).
 > Le sezioni segnate *(fase N)* verranno completate nelle fasi successive.
 
 ## Dove stanno le cose
@@ -236,6 +236,71 @@ al nome vero. Abbinamento: stesso importo, addebito bancario fino a 6 giorni dop
 Comandi: `budget plan forecast [--account "MPS Matteo"]`, `budget plan recurring [--dry-run]`,
 `budget plan check [--dry-run]`, `budget plan summary weekly|monthly [--dry-run]`.
 
+## Migrazione su VM Linux (preparata, non attiva)
+
+Obiettivo: far girare l'app anche a Mac spento su una VM gratuita (es. Google Cloud **e2-micro**,
+1 GB di RAM, Debian 12). L'app occupa circa 60–80 MB per la dashboard e pochi MB per i job.
+
+**Cosa è già pronto**
+- nucleo indipendente da macOS (un test lo verifica); cartella dati Linux: `~/.local/share/budget`
+- notifiche **ntfy** (solo testi minimi, senza importi) ed **email**
+- endpoint HTTPS **/api/v1/cash** per le spese in contanti (sostituisce la cartella iCloud), spento
+- file **systemd** (`budget systemd --out deploy/systemd ...`), **Docker** opzionale (`deploy/docker/`),
+  esempio **Caddy** per l'HTTPS (`deploy/caddy/Caddyfile`)
+- **pacchetto di trasloco** cifrato: `budget bundle export` / `budget bundle import`
+
+**Passi previsti**
+1. *Sul Mac* — crea il pacchetto (DB + `.env` + `config.toml` + `secrets/`, cifrato con una passphrase che scegli):
+   ```bash
+   budget bundle export --out ~/Desktop/trasloco.bundle.enc
+   ```
+2. *Crea la VM*: Debian 12, e2-micro, disco 30 GB. Accesso solo SSH con chiave. Firewall: niente porte
+   aperte se usi Tailscale; 80/443 se usi Caddy con un dominio.
+3. *Sulla VM* — installa Python e il codice (senza diritti speciali oltre all'installazione dei pacchetti):
+   ```bash
+   sudo apt install -y python3 python3-venv git
+   # dal Mac: copia il codice (nessun segreto dentro)
+   git -C ~/Developer/budget archive --format=tar HEAD | ssh utente@vm 'mkdir -p ~/budget && tar -x -C ~/budget'
+   scp ~/Desktop/trasloco.bundle.enc utente@vm:~/
+   ```
+   ```bash
+   cd ~/budget && python3 -m venv .venv && .venv/bin/pip install -e .
+   .venv/bin/budget bundle import ~/trasloco.bundle.enc --dry-run   # controlla cosa scriverà
+   .venv/bin/budget bundle import ~/trasloco.bundle.enc
+   .venv/bin/budget init && .venv/bin/budget bank status
+   rm ~/trasloco.bundle.enc
+   ```
+4. *Adatta la configurazione* (l'import elenca questi punti):
+   - `.env`: `BUDGET_DATA_DIR` vuoto (Linux) e, se la dashboard deve essere raggiungibile, HTTPS
+     tramite proxy (`BUDGET_WEB_HOST` resta `127.0.0.1`: è Caddy a esporla);
+   - `config.toml`: `[notify] alerts = ["ntfy"]` (o `email`), `[cash] inbox = "http"`,
+     `http_endpoint = true`, `trust_proxy_https = true`;
+   - `budget api new-token` e, nei Comandi Rapidi, sostituisci l'azione «Salva file» con
+     «Ottieni contenuti dell'URL» (POST su `https://<dominio>/api/v1/cash`, corpo JSON = Dizionario,
+     intestazione `Authorization: Bearer <codice>`);
+   - Enable Banking: nel Control Panel aggiungi il redirect `https://<dominio>/enablebanking/callback`
+     e aggiorna `BUDGET_EB_REDIRECT_URL`. Le sessioni bancarie già attive restano valide.
+5. *HTTPS*, una delle due:
+   - **Caddy** con un dominio: `sudo apt install caddy`, adatta `deploy/caddy/Caddyfile` in `/etc/caddy/`;
+   - **Tailscale** (niente porte aperte né dominio): installa Tailscale su VM e iPhone e usa
+     `tailscale serve --https=443 http://127.0.0.1:8766`.
+6. *Servizi automatici* (utente, senza root):
+   ```bash
+   .venv/bin/budget systemd --out ~/.config/systemd/user --python ~/budget/.venv/bin/python --config-dir ~/budget
+   systemctl --user daemon-reload
+   systemctl --user enable --now budget-web.service budget-runner.timer
+   sudo loginctl enable-linger $USER     # i servizi girano anche senza sessione aperta
+   ```
+7. *Sul Mac*, solo dopo aver verificato che la VM funziona: `budget launchd uninstall`, così i job non
+   girano in due posti (evita doppie sincronizzazioni bancarie e doppi avvisi).
+8. *Backup*: restano giornalieri e cifrati nella cartella dati della VM; copiane periodicamente uno fuori
+   (es. `scp` sul Mac). Il disco della VM non è un backup.
+
+**Docker (alternativa al passo 6)**: copia la configurazione in `config-docker/` (esclusa da Git) e
+`docker compose -f deploy/docker/docker-compose.yml up -d --build`; limiti di memoria 300 MB + 200 MB.
+
+**Non ancora verificato**: i test non sono stati eseguiti in un container Linux (sul Mac non c'è Docker).
+Va fatto sulla VM con `.venv/bin/pip install -e ".[dev]" && .venv/bin/pytest -q` prima di spostare i job.
+
 ## Prossime sezioni
 - Etichetta Gmail «Bollette» *(fase 4)*
-- Migrazione su VM Linux *(fase 6)*
