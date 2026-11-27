@@ -37,6 +37,20 @@ FIELD_LABELS = {"description": "Descrizione", "merchant": "Esercente", "counterp
                 "bank_category": "Causale"}
 MATCH_LABELS = {"contains": "contiene", "equals": "è uguale a", "starts_with": "inizia con", "regex": "regex"}
 DIR_LABELS = {"any": "entrate e uscite", "out": "solo uscite", "in": "solo entrate"}
+def local_dt(value: str | None, seconds: bool = False) -> str:
+    """'2026-11-27T17:05:00Z' (UTC) -> '27/11/2026 18:05' nell'ora locale del server (Europe/Rome)."""
+    if not value:
+        return ""
+    from datetime import datetime as _dt, timezone as _tz
+    try:
+        d = _dt.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return value
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=_tz.utc)
+    return d.astimezone().strftime("%d/%m/%Y %H:%M" + (":%S" if seconds else ""))
+
+
 ACCOUNT_PAGES = ("/", "/movimenti", "/da-rivedere", "/budget", "/ricorrenze", "/report")   # pagine che seguono il conto scelto
 
 
@@ -75,7 +89,9 @@ def create_app(settings: Settings) -> FastAPI:
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.filters["eur"] = lambda c, signed=False: format_eur(c, signed=signed)
     templates.env.filters["date_it"] = lambda d: f"{d[8:10]}/{d[5:7]}/{d[:4]}" if d else ""
+    templates.env.filters["dt_local"] = local_dt
     templates.env.globals["month_label"] = q.month_label
+    templates.env.globals["shift_month"] = q.shift_month
     max_upload = int(settings.section("import").get("max_upload_mb", 10)) * 1024 * 1024
     settings.ensure_dirs()
     with connect(settings.db_path) as c0:
@@ -309,8 +325,15 @@ def create_app(settings: Settings) -> FastAPI:
         raw = [(k, v) for k, v in request.query_params.multi_items() if k not in ("format", "account")]
         raw.append(("account", str(f["account_id"] or "")))
         base_q = [(k, v) for k, v in raw if k not in ("sort", "dir")]   # per i link di ordinamento
+        from urllib.parse import urlencode as _ue
+        month_base = "/movimenti?" + _ue([(k, v) for k, v in raw if k != "month"]) + "&month="
+        sel = selected_account(request)
+        mismatch = None
+        if sel and f["account_id"] != sel:
+            mismatch = {"id": sel, "name": next((a["name"] for a in nav_accounts() if a["id"] == sel), "")}
         return render(request, "transactions.html", rows=rows, f=f, raw=raw, tipo=tipo or "", sort=sort, desc=desc,
-                      base_q=base_q,
+                      base_q=base_q, mismatch=mismatch, month_base=month_base, data_months=",".join(q.months_with_data(conn, f["account_id"])),
+                      this_month=date.today().strftime("%Y-%m"),
                       total=sum(r["amount_cents"] for r in rows),
                       accounts=conn.execute("SELECT id, name FROM accounts ORDER BY sort_order").fetchall(),
                       categories=categories_flat(conn), title=title)
@@ -334,6 +357,31 @@ def create_app(settings: Settings) -> FastAPI:
         except (TxError, KeyError, ValueError) as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         return {"ok": True, "kind": tx["kind"], "proposal": prop.as_dict() if prop else None}
+
+    @app.post("/movimenti/{tx_id}/annulla-abbinamento", dependencies=[Depends(user), Depends(check_csrf)])
+    def undo_enrichment(tx_id: int, conn=Depends(get_conn)):
+        from budget.core.banking.enrich import undo
+
+        with transaction(conn):
+            ok = undo(conn, tx_id)
+        if not ok:
+            return JSONResponse({"error": "nessun abbinamento da annullare"}, status_code=400)
+        t = conn.execute("SELECT description_clean, bank_category, category_id FROM transactions WHERE id=?",
+                         (tx_id,)).fetchone()
+        return {"ok": True, "description": t["description_clean"] or t["bank_category"] or "",
+                "category_id": t["category_id"]}
+
+    @app.post("/movimenti/{tx_id}/da-rivedere", dependencies=[Depends(user), Depends(check_csrf)])
+    def back_to_review(tx_id: int, conn=Depends(get_conn)):
+        from budget.core.transactions import add_review
+
+        with transaction(conn):
+            n = conn.execute("UPDATE transactions SET needs_review=1 WHERE id=? AND source != 'system'", (tx_id,)).rowcount
+            if n:
+                add_review(conn, "tx_category", tx_id, "rimesso da rivedere")
+        if not n:
+            return JSONResponse({"error": "movimento non trovato"}, status_code=400)
+        return {"ok": True}
 
     @app.post("/regole/da-proposta", dependencies=[Depends(user), Depends(check_csrf)])
     async def rule_from_proposal(request: Request, conn=Depends(get_conn)):
@@ -360,7 +408,7 @@ def create_app(settings: Settings) -> FastAPI:
         recs = conn.execute("SELECT * FROM reconciliations WHERE account_id=? ORDER BY at DESC LIMIT 10",
                             (acc_id,)).fetchall()
         errors = conn.execute("SELECT * FROM inbox_files WHERE status='error' ORDER BY id DESC LIMIT 10").fetchall()
-        return render(request, "cash.html", rows=rows, recs=recs, errors=errors,
+        return render(request, "cash.html", rows=rows, recs=recs, errors=errors, cash_id=acc_id,
                       balance=computed_balance(conn, acc_id, "9999-12-31"),
                       categories=[c for c in categories_flat(conn) if not c["is_parent"]])
 
@@ -416,9 +464,14 @@ def create_app(settings: Settings) -> FastAPI:
 
         conns, runs, gaps = _bank_view(conn)
         return render(request, "bank.html", conns=conns, runs=runs, gaps=gaps, configured=bank_configured(settings),
-                      quota=bank_quota_view(conn, settings),
+                      quota=bank_quota_view(conn, settings), auto_return=_auto_return(),
                       bank_name=bank_settings(settings)["aspsp_name"],
                       history_from=bank_settings(settings).get("history_from") or "")
+
+    def _auto_return() -> bool:
+        """Il ritorno dalla banca arriva da solo a questa app (redirect pubblico) o va incollato a mano?"""
+        url = settings.get("BUDGET_EB_REDIRECT_URL") or ""
+        return url.startswith("https://") and "localhost" not in url and "127.0.0.1" not in url
 
     def _bank_redirect(request: Request, conn, purpose: str, aspsp_name: str | None = None):
         from budget.core.banking.models import BankError
@@ -435,7 +488,7 @@ def create_app(settings: Settings) -> FastAPI:
             return RedirectResponse(url, status_code=303)
         # dopo un POST, la CSP (form-action 'self') blocca il reindirizzamento verso un altro sito:
         # mostriamo una pagina con un normale link (navigazione GET) che apri con un clic
-        return render(request, "bank_go.html", url=url)
+        return render(request, "bank_go.html", url=url, auto_return=_auto_return())
 
     @app.post("/banca/collega", dependencies=[Depends(user), Depends(check_csrf)])
     def bank_link(request: Request, aspsp: str = Form(""), conn=Depends(get_conn)):
@@ -545,7 +598,8 @@ def create_app(settings: Settings) -> FastAPI:
                       next_month=q.shift_month(month, 1), statuses=statuses, by_cat=by_cat, tree=tree,
                       budget_total=sum(b.limit_cents for b in statuses),
                       spent_total=sum(b.spent_cents for b in statuses), month_expense=totals.expense_cents,
-                      acc_id=acc_id or 0)
+                      acc_id=acc_id or 0, data_months=",".join(q.months_with_data(conn, acc_id)),
+                      this_month=date.today().strftime("%Y-%m"))
 
     @app.post("/budget", dependencies=[Depends(user), Depends(check_csrf)])
     def budget_set(request: Request, category_id: int = Form(...), amount: str = Form(""),
@@ -559,7 +613,7 @@ def create_app(settings: Settings) -> FastAPI:
             flash(request, "Budget rimosso da questo mese." if cents == 0 else f"Budget impostato: {format_eur(cents)} al mese.")
         except (BudgetError, AmountError, ValueError) as exc:
             flash(request, f"Budget non salvato: {exc}", "err")
-        return RedirectResponse(f"/budget?month={valid_from}", status_code=303)
+        return RedirectResponse(f"/budget?month={valid_from}#cat-{category_id}", status_code=303)
 
     # ------------------------------------------------------------- ricorrenze
     @app.get("/ricorrenze", response_class=HTMLResponse, dependencies=[Depends(user)])
@@ -634,7 +688,9 @@ def create_app(settings: Settings) -> FastAPI:
                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
         col_max = max([max(r["months"].values()) for r in trend] + [1])
         return render(request, "report.html", month=month, months=months, ms=ms, trend=trend, split=split,
-                      col_max=col_max, acc_id=acc_id)
+                      col_max=col_max, acc_id=acc_id, data_months=",".join(q.months_with_data(conn, acc_id)),
+                      this_month=date.today().strftime("%Y-%m"), prev_month=q.shift_month(month, -1),
+                      next_month=q.shift_month(month, 1))
 
     # ------------------------------------------------------------- import
     @app.get("/importa", response_class=HTMLResponse, dependencies=[Depends(user)])
@@ -661,6 +717,13 @@ def create_app(settings: Settings) -> FastAPI:
             st = parse_file(data=data, filename=file.filename or "")
             with transaction(conn, dry_run=True):
                 rep = import_statement(conn, st, account, file.filename or "", sha256_bytes(data))
+                # righe nuove come verrebbero salvate (lette prima dell'annullamento della simulazione)
+                ids = rep.new_tx_ids[:500]
+                new_rows = [dict(r) for r in conn.execute(
+                    "SELECT t.booking_date, t.amount_cents, COALESCE(t.description_clean, t.bank_category) description,"
+                    " t.needs_review, t.kind, CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END cat"
+                    " FROM transactions t LEFT JOIN categories c ON c.id=t.category_id LEFT JOIN categories p ON p.id=c.parent_id"
+                    f" WHERE t.id IN ({','.join('?' * len(ids))}) ORDER BY t.booking_date DESC, t.id DESC", ids)] if ids else []
         except (ParseError, ImportError_) as exc:
             flash(request, f"Import non possibile: {exc}", "err")
             return RedirectResponse("/importa", status_code=303)
@@ -669,7 +732,7 @@ def create_app(settings: Settings) -> FastAPI:
         p.write_bytes(data)
         p.chmod(0o600)
         request.session["pending_import"] = {"token": token, "filename": file.filename, "account": account}
-        return render(request, "import_preview.html", rep=rep, filename=file.filename, account=account)
+        return render(request, "import_preview.html", rep=rep, filename=file.filename, account=account, new_rows=new_rows)
 
     @app.post("/importa/conferma", dependencies=[Depends(user), Depends(check_csrf)])
     def import_confirm(request: Request, conn=Depends(get_conn)):

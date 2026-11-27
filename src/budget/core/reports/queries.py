@@ -140,6 +140,7 @@ def list_transactions(conn: sqlite3.Connection, *, month: str | None = None, acc
         where.append("t.amount_cents < 0 AND t.kind != 'transfer'")
     sql = (
         "SELECT t.*, a.name account, c.name category_name, c.slug category_slug,"
+        " (SELECT e.provider FROM enrichments e WHERE e.matched_tx_id = t.id LIMIT 1) enriched_by,"
         " CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END category_path"
         " FROM transactions t JOIN accounts a ON a.id = t.account_id"
         " LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN categories p ON p.id = c.parent_id"

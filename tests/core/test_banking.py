@@ -360,9 +360,18 @@ def test_enrichment_undo(conn):
     cid = _link_paypal(conn, bank, store).connection_id
     sync_enrichment(conn, bank, store, cid, TODAY)
     tx_id = conn.execute("SELECT id FROM transactions WHERE merchant='Finto Srl'").fetchone()[0]
+    from budget.core.reports.queries import list_transactions
+    row = next(r for r in list_transactions(conn) if r["id"] == tx_id)
+    assert row["enriched_by"] and row["description_raw"]          # la pagina mostra l'originale e «Annulla»
     with transaction(conn):
         assert undo(conn, tx_id)
     assert conn.execute("SELECT merchant FROM transactions WHERE id=?", (tx_id,)).fetchone()[0] == "PayPal"
+    # l'abbinamento rifiutato non si ripresenta alla sincronizzazione successiva
+    sync_enrichment(conn, bank, store, cid, TODAY)
+    assert conn.execute("SELECT merchant FROM transactions WHERE id=?", (tx_id,)).fetchone()[0] == "PayPal"
+    assert conn.execute("SELECT COUNT(*) FROM enrichment_rejections").fetchone()[0] == 1
+    with transaction(conn):
+        assert not undo(conn, tx_id)      # niente da annullare
 
 
 def test_enrichment_matches_withdrawal_to_bank(conn):

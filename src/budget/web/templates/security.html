@@ -43,12 +43,12 @@
   <table class="data"><thead><tr><th>Dispositivo</th><th>Accesso</th><th>Ultima attività</th><th>IP (approssimativo)</th><th>Scade</th><th></th></tr></thead>
   <tbody>{% for x in sessions %}<tr>
     <td>{{ x.device }}{% if x.current %} <strong>(questa)</strong>{% endif %}{% if x.remember %} <span class="muted">· resta collegato</span>{% endif %}</td>
-    <td>{{ x.created_at[:16]|replace('T',' ') }}</td><td>{{ x.last_seen_at[:16]|replace('T',' ') }}</td>
+    <td>{{ x.created_at|dt_local }}</td><td>{{ x.last_seen_at|dt_local }}</td>
     <td>{{ x.ip_approx }}{% if x.country %} · {{ x.country }}{% endif %}</td><td>{{ x.expires_at[:10]|date_it }}</td>
     <td><form class="inline" method="post" action="/sicurezza/sessioni"><input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="session_id" value="{{ x.id }}"><button class="ghost" name="action" value="one">Chiudi</button></form></td>
   </tr>{% endfor %}</tbody></table>
-  <p class="muted small">Orari in UTC. «Resta collegato» vale 30 giorni; chiudendo la sessione si revoca subito.</p>
+  <p class="muted small">Orari in ora italiana. «Resta collegato» vale 30 giorni; chiudendo la sessione si revoca subito.</p>
 </section>
 
 <section class="card">
@@ -68,9 +68,9 @@
 
 <section class="card">
   <div class="cardhead"><h2>Registro degli accessi</h2><a class="ghost" href="/sicurezza?accessi=1000">mostra di più</a></div>
-  <table class="data"><thead><tr><th>Quando (UTC)</th><th>Esito</th><th>Passaggio</th><th>IP</th><th>Paese</th><th>Dispositivo</th><th>Nota</th></tr></thead>
+  <table class="data"><thead><tr><th>Quando (ora italiana)</th><th>Esito</th><th>Passaggio</th><th>IP</th><th>Paese</th><th>Dispositivo</th><th>Nota</th></tr></thead>
   <tbody>{% for a in attempts %}<tr>
-    <td>{{ a.at[:19]|replace('T',' ') }}</td>
+    <td>{{ a.at|dt_local(true) }}</td>
     <td class="{{ 'pos' if a.ok else 'err' }}">{{ '✓ riuscito' if a.ok else '✕ fallito' }}</td>
     <td>{{ {'password':'password','totp':'codice 2FA','recovery':'codice di recupero','geo':'filtro Paese'}.get(a.stage, a.stage) }}</td>
     <td>{{ a.ip_approx }}</td><td>{{ a.country or '—' }}</td><td>{{ a.device }}</td><td class="muted">{{ a.reason }}</td>

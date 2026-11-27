@@ -80,9 +80,10 @@ def match(conn: sqlite3.Connection, provider: str) -> EnrichStats:
             " AND (lower(COALESCE(t.merchant,'')) LIKE ? OR lower(COALESCE(t.counterparty,'')) LIKE ?"
             "      OR lower(t.description_raw) LIKE ?)"
             " AND t.id NOT IN (SELECT matched_tx_id FROM enrichments WHERE matched_tx_id IS NOT NULL)"
+            " AND NOT EXISTS (SELECT 1 FROM enrichment_rejections r WHERE r.enrichment_id=? AND r.tx_id=t.id)"
             " ORDER BY t.booking_date, t.id LIMIT 1",
             (e["amount_cents"], d.isoformat(), (d + timedelta(days=MAX_LAG_DAYS)).isoformat(),
-             f"%{needle}%", f"%{needle}%", f"%{needle}%")).fetchone()
+             f"%{needle}%", f"%{needle}%", f"%{needle}%", e["id"])).fetchone()
         if not cand:
             st.unmatched += 1
             continue
@@ -110,9 +111,10 @@ def match(conn: sqlite3.Connection, provider: str) -> EnrichStats:
             " AND (lower(COALESCE(t.merchant,'')) LIKE ? OR lower(COALESCE(t.counterparty,'')) LIKE ?"
             "      OR lower(t.description_raw) LIKE ?)"
             " AND t.id NOT IN (SELECT matched_tx_id FROM enrichments WHERE matched_tx_id IS NOT NULL)"
+            " AND NOT EXISTS (SELECT 1 FROM enrichment_rejections r WHERE r.enrichment_id=? AND r.tx_id=t.id)"
             " ORDER BY t.booking_date, t.id LIMIT 1",
             (-e["amount_cents"], d.isoformat(), (d + timedelta(days=MAX_LAG_DAYS)).isoformat(),
-             f"%{needle}%", f"%{needle}%", f"%{needle}%")).fetchone()
+             f"%{needle}%", f"%{needle}%", f"%{needle}%", e["id"])).fetchone()
         if not cand:
             continue
         before = {"merchant": cand["merchant"], "description_clean": cand["description_clean"],
@@ -126,14 +128,24 @@ def match(conn: sqlite3.Connection, provider: str) -> EnrichStats:
     return st
 
 
-def undo(conn: sqlite3.Connection, tx_id: int) -> bool:
-    """Annulla l'arricchimento di un movimento (ripristina nome e descrizione originali)."""
+def undo(conn: sqlite3.Connection, tx_id: int, reject: bool = True) -> bool:
+    """Annulla l'arricchimento di un movimento: ripristina nome e descrizione originali e, se la categoria
+    era automatica, la ricalcola con le regole. Con reject=True l'abbinamento viene ricordato come
+    rifiutato e non si ripresenta alle sincronizzazioni successive."""
     row = conn.execute("SELECT before_json FROM audit_log WHERE entity='transaction' AND entity_id=?"
                        " AND action LIKE 'enrich:%' ORDER BY id DESC LIMIT 1", (tx_id,)).fetchone()
-    if not row:
+    links = [r["id"] for r in conn.execute("SELECT id FROM enrichments WHERE matched_tx_id=?", (tx_id,))]
+    if not row or not links:
         return False
     before = json.loads(row["before_json"])
     conn.execute("UPDATE transactions SET merchant=?, description_clean=?, updated_at=? WHERE id=?",
                  (before["merchant"], before["description_clean"], now_iso(), tx_id))
     conn.execute("UPDATE enrichments SET matched_tx_id=NULL, matched_at=NULL WHERE matched_tx_id=?", (tx_id,))
+    if reject:
+        conn.executemany("INSERT OR IGNORE INTO enrichment_rejections(enrichment_id, tx_id) VALUES (?,?)",
+                         [(eid, tx_id) for eid in links])
+    tx = get_tx(conn, tx_id)
+    if tx["category_source"] in ("none", "rule"):
+        apply_rule_outcome(conn, tx_id, first_match(load_rules(conn), tx))
+    audit(conn, "transaction", tx_id, "enrich_undo", {"enrichment_ids": links}, before)
     return True

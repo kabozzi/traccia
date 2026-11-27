@@ -26,7 +26,7 @@
 <section class="card">
   <h2>File non importati dall'inbox</h2>
   <p class="muted">Sono in iCloud Drive › Budget › inbox › errors. Correggi e rimetti il file in inbox, oppure inserisci la spesa qui sopra.</p>
-  <table class="data"><tbody>{% for e in errors %}<tr><td>{{ e.received_at[:16]|replace('T',' ') }}</td><td>{{ e.filename }}</td><td class="err">{{ e.error }}</td></tr>{% endfor %}</tbody></table>
+  <table class="data"><tbody>{% for e in errors %}<tr><td>{{ e.received_at|dt_local }}</td><td>{{ e.filename }}</td><td class="err">{{ e.error }}</td></tr>{% endfor %}</tbody></table>
 </section>
 {% endif %}
 
@@ -35,14 +35,14 @@
   <table class="data"><thead><tr><th>Data</th><th>Descrizione</th><th>Categoria</th><th class="num">Importo</th></tr></thead>
   <tbody>{% for t in rows %}<tr class="{{ 'review' if t.needs_review }}"><td>{{ t.booking_date|date_it }}</td><td>{{ t.description_clean }}</td>
   <td>{{ t.category_path }}</td><td class="num {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</td></tr>{% endfor %}</tbody></table>
-  <p class="muted">Per cambiare la categoria usa <a href="/movimenti?account=2">Movimenti</a> o <a href="/da-rivedere">Da rivedere</a>.</p>
+  <p class="muted">Per cambiare la categoria usa <a href="/movimenti?account={{ cash_id }}">Movimenti</a> o <a href="/da-rivedere">Da rivedere</a>.</p>
 </section>
 
 {% if recs %}
 <section class="card">
   <h2>Riconciliazioni</h2>
   <table class="data"><thead><tr><th>Quando</th><th class="num">Dichiarati</th><th class="num">Previsti</th><th class="num">Differenza</th></tr></thead>
-  <tbody>{% for r in recs %}<tr><td>{{ r.at[:16]|replace('T',' ') }}</td><td class="num">{{ r.declared_cents|eur }}</td>
+  <tbody>{% for r in recs %}<tr><td>{{ r.at|dt_local }}</td><td class="num">{{ r.declared_cents|eur }}</td>
   <td class="num">{{ r.computed_cents|eur }}</td><td class="num">{{ r.diff_cents|eur(true) }}</td></tr>{% endfor %}</tbody></table>
 </section>
 {% endif %}

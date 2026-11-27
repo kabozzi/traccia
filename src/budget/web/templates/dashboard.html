@@ -1,22 +1,9 @@
 {% extends "base.html" %}
+{% from "_monthnav.html" import monthnav %}
 {% block content %}
 <div class="head">
   <h1>Panoramica · {{ account.name if account else 'tutti i conti' }}</h1>
-  <div class="monthnav">
-    <a href="/?month={{ prev_month }}" aria-label="mese precedente">‹</a>
-    <div class="monthpick">
-      <button type="button" class="monthbtn" id="monthbtn" aria-haspopup="dialog" aria-expanded="false">{{ month_label(month) }} ▾</button>
-      <div class="monthpop" id="monthpop" hidden role="dialog" aria-label="Scegli mese"
-           data-current="{{ month }}" data-today="{{ this_month }}" data-months="{{ data_months }}" data-base="/?month=">
-        <div class="yearnav"><button type="button" class="ghost" data-step="-1" aria-label="anno precedente">‹</button>
-          <strong class="year"></strong>
-          <button type="button" class="ghost" data-step="1" aria-label="anno successivo">›</button></div>
-        <div class="mgrid"></div>
-        <div class="mfoot"><a class="ghost" href="/?month={{ this_month }}">Questo mese</a></div>
-      </div>
-    </div>
-    <a href="/?month={{ next_month }}" aria-label="mese successivo">›</a>
-  </div>
+  {{ monthnav("/?month=", month, data_months, this_month) }}
 </div>
 
 {% if sync %}
@@ -42,9 +29,9 @@
   <div class="tile"><span class="lbl">Risparmio del mese</span><span class="big">{{ cur.net_cents|eur(true) }}</span>
     <span class="sub">entrate − uscite, senza trasferimenti</span></div>
   {% if forecast %}
-  <div class="tile" data-tip="Saldo {{ forecast.balance_cents|eur }} · ricorrenze in arrivo {{ (forecast.recurring_in_cents + forecast.recurring_out_cents)|eur(true) }} · bollette {{ forecast.bills_cents|eur }} · spese variabili stimate {{ forecast.variable_cents|eur }} ({{ forecast.daily_variable_cents|eur }}/giorno, escluse le spese singole oltre 300 €)">
+  <div class="tile" tabindex="0" data-tip="Saldo {{ forecast.balance_cents|eur }} · ricorrenze in arrivo {{ (forecast.recurring_in_cents + forecast.recurring_out_cents)|eur(true) }} · bollette {{ forecast.bills_cents|eur }} · spese variabili stimate {{ forecast.variable_cents|eur }} ({{ forecast.daily_variable_cents|eur }}/giorno, escluse le spese singole oltre 300 €)">
     <span class="lbl">Previsione fine mese</span><span class="big">{{ forecast.projected_cents|eur }}</span>
-    <span class="sub">tra {{ forecast.days_left }} giorni · <a href="/ricorrenze">ricorrenze</a></span></div>
+    <span class="sub">tra {{ forecast.days_left }} giorni · <span class="touchonly">tocca per il dettaglio · </span><a href="/ricorrenze" data-tip-tap="off">ricorrenze</a></span></div>
   {% endif %}
   <a class="tile link" href="/da-rivedere"><span class="lbl">Da rivedere</span><span class="big">{{ review }}</span>
     <span class="sub">movimenti da confermare →</span></a>
@@ -80,7 +67,7 @@
     {% for c in cats %}
     {% set p = prev_cats.get(c.category_id, 0) %}
     {% set slot = slots.get(c.category_id) %}
-    <a class="hbar" href="/movimenti?month={{ month }}{% if account %}&account={{ account.id }}{% endif %}{% if c.category_id %}&category={{ c.category_id }}{% endif %}"
+    <a class="hbar" data-tip-tap="off" href="/movimenti?month={{ month }}{% if account %}&account={{ account.id }}{% endif %}{% if c.category_id %}&category={{ c.category_id }}{% endif %}"
        data-tip="{{ c.name }}: {{ c.amount_cents|eur }} · mese prec. {{ p|eur }}">
       <span class="name"><i class="sw {{ ('c' ~ slot) if slot else 'cother' }}"></i>{{ c.name }}</span>
       <span class="track"><span class="fill {{ ('c' ~ slot) if slot else 'cother' }}" data-w="{{ (c.amount_cents * 100 / cat_max)|round(1) }}"></span></span>

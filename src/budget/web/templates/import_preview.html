@@ -14,8 +14,21 @@
   {% if rep.already_imported_file %}<p class="warn">Questo file era già stato importato: verranno aggiunti solo i movimenti nuovi.</p>{% endif %}
   {% for w in rep.warnings %}<p class="warn">{{ w }}</p>{% endfor %}
   {% for e in rep.errors[:20] %}<p class="err">{{ e }}</p>{% endfor %}
-  <div class="row">
-    <form method="post" action="/importa/conferma"><input type="hidden" name="csrf" value="{{ csrf }}"><button {{ 'disabled' if not rep.rows_new }}>Conferma import</button></form>
+  {% if new_rows %}
+  <details class="prev" open><summary><strong>Movimenti nuovi ({{ rep.rows_new }})</strong>{% if rep.rows_new > new_rows|length %} <span class="muted">· mostrati i primi {{ new_rows|length }}</span>{% endif %}</summary>
+    <div class="scrolly"><table class="data mini prevtable"><thead><tr><th>Data</th><th>Descrizione</th><th>Categoria</th><th class="num">Importo</th></tr></thead>
+    <tbody>{% for t in new_rows %}<tr class="{{ 'review' if t.needs_review }}"><td>{{ t.booking_date|date_it }}</td><td>{{ t.description }}</td>
+      <td>{% if t.kind == 'transfer' %}<span class="muted">trasferimento</span>{% else %}{{ t.cat or '—' }}{% endif %}{% if t.needs_review %} <span class="warn small">da rivedere</span>{% endif %}</td>
+      <td class="num {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</td></tr>{% endfor %}</tbody></table></div>
+  </details>{% endif %}
+  {% if rep.duplicate_lines %}
+  <details class="prev"><summary><strong>Già presenti, non verranno aggiunti ({{ rep.rows_duplicate }})</strong></summary>
+    <div class="scrolly"><table class="data mini prevtable"><thead><tr><th>Data</th><th>Descrizione</th><th>Perché</th><th class="num">Importo</th></tr></thead>
+    <tbody>{% for t in rep.duplicate_lines %}<tr><td>{{ t.booking_date|date_it }}</td><td>{{ t.description }}</td><td class="muted">{{ t.why }}</td>
+      <td class="num {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</td></tr>{% endfor %}</tbody></table></div>
+  </details>{% endif %}
+  <div class="row confirmrow">
+    <form method="post" action="/importa/conferma" data-busy="Import in corso…"><input type="hidden" name="csrf" value="{{ csrf }}"><button {{ 'disabled' if not rep.rows_new }}>Conferma import</button></form>
     <form method="post" action="/importa/annulla"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Annulla</button></form>
   </div>
 </div>

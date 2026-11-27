@@ -1,0 +1,20 @@
+{# Selettore del mese unico per tutte le pagine: frecce + calendario a comparsa.
+   base: URL che termina con "month=" · m: mese scelto (AAAA-MM) o "" = tutti i mesi · all_href: link «Tutti i mesi» #}
+{% macro monthnav(base, m, data_months, this_month, all_href=None) %}
+{% set ref = m or this_month %}
+<div class="monthnav">
+  <a href="{{ base }}{{ shift_month(ref, -1) }}" aria-label="mese precedente">‹</a>
+  <div class="monthpick">
+    <button type="button" class="monthbtn" id="monthbtn" aria-haspopup="dialog" aria-expanded="false">{{ month_label(m) if m else 'Tutti i mesi' }} ▾</button>
+    <div class="monthpop" id="monthpop" hidden role="dialog" aria-label="Scegli mese"
+         data-current="{{ ref }}" data-today="{{ this_month }}" data-months="{{ data_months }}" data-base="{{ base }}">
+      <div class="yearnav"><button type="button" class="ghost" data-step="-1" aria-label="anno precedente">‹</button>
+        <strong class="year"></strong>
+        <button type="button" class="ghost" data-step="1" aria-label="anno successivo">›</button></div>
+      <div class="mgrid"></div>
+      <div class="mfoot">{% if all_href %}<a class="ghost" href="{{ all_href }}">Tutti i mesi</a> {% endif %}<a class="ghost" href="{{ base }}{{ this_month }}">Questo mese</a></div>
+    </div>
+  </div>
+  {% if not m or m < this_month %}<a href="{{ base }}{{ shift_month(ref, 1) }}" aria-label="mese successivo">›</a>{% else %}<span class="navoff" aria-hidden="true">›</span>{% endif %}
+</div>
+{% endmacro %}

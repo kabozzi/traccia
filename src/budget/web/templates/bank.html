@@ -10,9 +10,10 @@
   <ol>
     <li>Premi <strong>Collega</strong>: si apre la pagina della banca (tramite Enable Banking). Accedi e autorizza la <em>sola lettura</em>.
       Se Enable Banking chiede <strong>due consensi di seguito</strong>, completali entrambi.</li>
-    <li>Alla fine il browser mostrerà una pagina di errore («impossibile connettersi»): <strong>è normale</strong>.
-      Copia l'indirizzo completo dalla barra in alto (inizia con <code>https://localhost:8766/…</code>).</li>
-    <li>Torna qui e incollalo nel riquadro qui sotto.</li>
+    {% if auto_return %}<li>Alla fine torni qui da solo e il collegamento si completa.</li>
+    {% else %}<li>Alla fine il browser mostrerà una pagina di errore («impossibile connettersi»): <strong>è normale</strong>.
+      Copia l'indirizzo completo dalla barra in alto.</li>
+    <li>Torna qui e incollalo nel riquadro «Incolla l'indirizzo di ritorno» qui sotto.</li>{% endif %}
   </ol>
   <form method="post" action="/banca/collega"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Collega {{ bank_name }}</button></form>
 </div>
@@ -37,12 +38,12 @@
             {% if a.kind == 'card' %}data-confirm="Le spese della carta arrivano già sul conto come «Addebito Carta». Attivandola le conteresti due volte. Continuare?"{% endif %}>Attiva</button>{% endif %}
         </form></td></tr>{% endfor %}</table></li>{% endif %}
     <li>Consenso valido fino al <strong>{{ (c.valid_until or '')[:10]|date_it }}</strong>{% if c.days_left is not none %} ({{ c.days_left }} giorni){% endif %}</li>
-    <li>Ultima sincronizzazione: {{ (c.last_success_sync_at or 'mai')[:16]|replace('T',' ') }} · movimenti coperti fino al {{ (c.last_synced_date or '')|date_it or '—' }}</li>
+    <li>Ultima sincronizzazione: {{ c.last_success_sync_at|dt_local or 'mai' }} · movimenti coperti fino al {{ (c.last_synced_date or '')|date_it or '—' }}</li>
     {% if c.last_error %}<li class="err">Ultimo errore: {{ c.last_error }}</li>{% endif %}
   </ul>
   <div class="row">
     {% if c.status == 'active' and c.history_status not in ('ready','in_progress') %}
-    <form method="post" action="/banca/sincronizza"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Sincronizza ora</button></form>
+    <form method="post" action="/banca/sincronizza" data-busy="Sincronizzazione in corso…"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Sincronizza ora</button></form>
     {% endif %}
     <a class="ghost" href="/banca/rinnova?c={{ c.id }}">Rinnova consenso</a>
   </div>
@@ -54,7 +55,7 @@
   <p>La banca permette di scaricare i movimenti <strong>più vecchi di 90 giorni una sola volta</strong>, subito dopo questo collegamento.
     Finché non lo scarichi (o non scegli di saltarlo) la sincronizzazione giornaliera resta in pausa, per non sprecare l'occasione.</p>
   {% if c.history_status == 'in_progress' %}<p class="warn">Uno scaricamento si è interrotto: riprovando riparte da dove era arrivato.</p>{% endif %}
-  <form method="post" action="/banca/storico" class="grid">
+  <form method="post" action="/banca/storico" class="grid" data-busy="Scaricamento in corso… (può durare un minuto)">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Dal (facoltativo, vuoto = tutto il disponibile) <input type="date" name="date_from" value="{{ history_from }}"></label>
     <label>Scrivi <strong>SCARICA</strong> per confermare <input name="conferma" autocomplete="off" required></label>
@@ -77,15 +78,15 @@
 {% endif %}
 
 {% if configured %}
-<div class="card">
-  <h2>Incolla l'indirizzo di ritorno dalla banca</h2>
+<details class="card" {{ 'open' if not auto_return }}>
+  <summary><strong>Incolla l'indirizzo di ritorno dalla banca</strong>{% if auto_return %} <span class="muted">· solo se il ritorno automatico non ha funzionato</span>{% endif %}</summary>
   <form method="post" action="/banca/ritorno" class="grid">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="wide">Indirizzo completo dalla barra del browser
-      <input name="callback_url" placeholder="https://localhost:8766/enablebanking/callback?code=…&state=…" required autocomplete="off"></label>
+      <input name="callback_url" placeholder="…/enablebanking/callback?code=…&state=…" required autocomplete="off"></label>
     <button>Completa il collegamento</button>
   </form>
-</div>
+</details>
 {% endif %}
 
 {% if gaps %}
@@ -96,8 +97,8 @@
 
 {% if runs %}
 <div class="card"><h2>Ultime sincronizzazioni</h2>
-<table class="data"><thead><tr><th>Quando</th><th>Tipo</th><th>Periodo</th><th>Esito</th><th class="num">Nuovi</th><th class="num">Già presenti</th><th class="num">Collegati</th></tr></thead>
-<tbody>{% for r in runs %}<tr><td>{{ r.started_at[:16]|replace('T',' ') }}</td><td>{{ r.kind }}</td><td>{{ (r.date_from or '…')|date_it }} – {{ r.date_to|date_it }}</td>
+<table class="data"><thead><tr><th>Quando (ora italiana)</th><th>Tipo</th><th>Periodo</th><th>Esito</th><th class="num">Nuovi</th><th class="num">Già presenti</th><th class="num">Collegati</th></tr></thead>
+<tbody>{% for r in runs %}<tr><td>{{ r.started_at|dt_local }}</td><td>{{ r.kind }}</td><td>{{ (r.date_from or '…')|date_it }} – {{ r.date_to|date_it }}</td>
 <td class="{{ 'err' if r.status == 'error' }}">{{ r.status }}{% if r.error %}: {{ r.error }}{% endif %}</td>
 <td class="num">{{ r.tx_new }}</td><td class="num">{{ r.tx_dup }}</td><td class="num">{{ r.tx_linked }}</td></tr>{% endfor %}</tbody></table></div>
 {% endif %}

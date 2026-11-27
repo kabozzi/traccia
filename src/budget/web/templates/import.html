@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Importa estratto conto MPS</h1>
-<form class="card" method="post" action="/importa" enctype="multipart/form-data">
+<form class="card" method="post" action="/importa" enctype="multipart/form-data" data-busy="Lettura del file…">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <p>Dal Digital Banking MPS: <em>Conto › Movimenti › Esporta in Excel</em>. Prima vedrai un'anteprima: nulla viene salvato finché non confermi.</p>
   <label>File (.xlsx o .csv) <input type="file" name="file" accept=".xlsx,.csv" required></label>
@@ -10,6 +10,6 @@
 </form>
 <h2>Import precedenti</h2>
 <table class="data"><thead><tr><th>Quando</th><th>Conto</th><th>File</th><th>Periodo</th><th class="num">Nuovi</th><th class="num">Già presenti</th><th class="num">Errori</th></tr></thead>
-<tbody>{% for b in batches %}<tr><td>{{ b.started_at[:16]|replace('T',' ') }}</td><td>{{ b.account }}</td><td>{{ b.filename }}</td>
+<tbody>{% for b in batches %}<tr><td>{{ b.started_at|dt_local }}</td><td>{{ b.account }}</td><td>{{ b.filename }}</td>
 <td>{{ b.period_from|date_it }} – {{ b.period_to|date_it }}</td><td class="num">{{ b.rows_new }}</td><td class="num">{{ b.rows_duplicate }}</td><td class="num">{{ b.rows_error }}</td></tr>{% endfor %}</tbody></table>
 {% endblock %}

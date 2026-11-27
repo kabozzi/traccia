@@ -1,11 +1,13 @@
 {% extends "base.html" %}
+{% from "_monthnav.html" import monthnav %}
 {% block content %}
 <div class="head"><h1>Report{% for a in nav_accounts if a.id == current_account %} · {{ a.name }}{% endfor %}</h1>
-  <form class="row" method="get">
-    <input type="month" name="month" value="{{ month }}" aria-label="ultimo mese">
-    <select name="months" aria-label="periodo">{% for n in (3, 6, 12, 24) %}<option value="{{ n }}" {{ 'selected' if months == n }}>ultimi {{ n }} mesi</option>{% endfor %}</select>
-    <button class="ghost">Aggiorna</button>
-  </form>
+  <div class="row headctl">
+    <form method="get" class="row"><input type="hidden" name="month" value="{{ month }}">
+      <select name="months" aria-label="periodo" class="autosubmit">{% for n in (3, 6, 12, 24) %}<option value="{{ n }}" {{ 'selected' if months == n }}>ultimi {{ n }} mesi fino a</option>{% endfor %}</select>
+      <noscript><button class="ghost">Aggiorna</button></noscript></form>
+    {{ monthnav("/report?months=" ~ months ~ "&month=", month, data_months, this_month) }}
+  </div>
 </div>
 
 <section class="card">
@@ -28,7 +30,7 @@
 </section>
 
 <section class="card">
-  <div class="cardhead"><h2>Contanti vs pagamenti elettronici (tutti i conti)</h2>
+  <div class="cardhead"><h2>Contanti vs pagamenti elettronici · sempre su tutti i conti</h2>
     <div class="exports"><a class="ghost" href="?month={{ month }}&months={{ months }}&table=contanti&format=csv">CSV</a>
       <a class="ghost" href="?month={{ month }}&months={{ months }}&table=contanti&format=xlsx">Excel</a></div></div>
   <div class="legend"><span><i class="sw s1"></i>Elettronico</span><span><i class="sw s2"></i>Contanti</span></div>
@@ -38,6 +40,6 @@
       <span class="stack">{% if r.total %}<span class="seg s1" data-w="{{ 100 - r.cash_pct }}"></span><span class="seg s2" data-w="{{ r.cash_pct }}"></span>{% endif %}</span>
       <span class="val">{{ r.total|eur }}</span><span class="delta">{{ r.cash_pct }}% contanti</span>
     </div>{% endfor %}</div>
-  <p class="muted">I prelievi bancomat non contano come spesa: contano le spese registrate sul conto Contanti e la voce «Contanti non tracciati» delle riconciliazioni.</p>
+  <p class="muted">Questo confronto non segue il conto scelto in alto: mette a confronto il conto Contanti con i conti bancari. I prelievi bancomat non contano come spesa: contano le spese registrate sul conto Contanti e la voce «Contanti non tracciati» delle riconciliazioni.</p>
 </section>
 {% endblock %}

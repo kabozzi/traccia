@@ -360,3 +360,77 @@ def test_sorting_and_donut(client):
     home = client.get("/?month=2026-03").text
     assert '<svg class="donut"' in home and 'class="c1 slice"' in home and "dlegend" in home and "style=" not in home
     assert client.get("/da-rivedere?sort=importo&dir=asc").status_code == 200
+
+
+def test_import_preview_lists_new_and_duplicate_rows(client):
+    tok = login(client)
+    data = build_mps_xlsx()
+    r = client.post("/importa", data={"csrf": tok, "account": "MPS"},
+                    files={"file": ("movimenti.xlsx", data, "application/octet-stream")})
+    assert "Movimenti nuovi (8)" in r.text and "Esselunga" in r.text and 'data-busy="Import in corso' in r.text
+    client.post("/importa/conferma", data={"csrf": tok})
+    r = client.post("/importa", data={"csrf": tok, "account": "MPS"},
+                    files={"file": ("movimenti.xlsx", data, "application/octet-stream")})
+    assert "Già presenti, non verranno aggiunti (8)" in r.text and "già importato" in r.text
+    assert "style=" not in r.text
+
+
+def test_review_flow_and_back_to_review(client):
+    tok = login(client)
+    _import(client, tok)
+    page = client.get("/da-rivedere").text
+    assert 'data-review="1"' in page and 'id="undo-toast"' in page
+    tx_id = int(re.search(r'id="tx-(\d+)" class="review', page).group(1))
+    cat = re.search(r'<option value="(\d+)"', page).group(1)
+    r = client.post(f"/movimenti/{tx_id}/categoria", json={"category_id": int(cat)}, headers={"X-CSRF-Token": tok})
+    assert r.status_code == 200
+    assert f'id="tx-{tx_id}"' not in client.get("/da-rivedere").text
+    r = client.post(f"/movimenti/{tx_id}/da-rivedere", json={}, headers={"X-CSRF-Token": tok})
+    assert r.json()["ok"] and f'id="tx-{tx_id}"' in client.get("/da-rivedere").text
+    assert client.post(f"/movimenti/{tx_id}/da-rivedere", json={}).status_code == 403   # senza CSRF
+    r = client.post(f"/movimenti/{tx_id}/annulla-abbinamento", json={}, headers={"X-CSRF-Token": tok})
+    assert r.status_code == 400 and "nessun abbinamento" in r.json()["error"]
+
+
+def test_month_picker_everywhere_and_account_notice(client):
+    tok = login(client)
+    _import(client, tok)
+    for url in ("/?month=2026-03", "/budget?month=2026-03", "/report?month=2026-03", "/movimenti?month=2026-03"):
+        page = client.get(url).text
+        assert 'id="monthpop"' in page and 'data-months="' in page, url
+    mov = client.get("/movimenti?month=2026-03").text
+    assert "Tutti i mesi" in mov and 'name="month" value="2026-03"' in mov
+    assert "Stai guardando un conto diverso" not in mov
+    other = client.get("/movimenti?account=").text      # tutti i conti mentre in alto è scelto MPS
+    assert "Stai guardando un conto diverso" in other and "Torna a MPS" in other
+    nav = client.get("/").text
+    assert "Quotidiano" in nav and "Analisi e impostazioni" in nav and 'aria-current="page"' in nav
+    cash = client.get("/contanti").text
+    m = re.search(r'href="/movimenti\?account=(\d+)">Movimenti', cash)
+    assert m and m.group(1) in re.search(r'<option value="(\d+)"[^>]*>Contanti</option>', nav).group(0)
+
+
+def test_local_time_filter():
+    from budget.web.app import local_dt
+    assert local_dt(None) == "" and local_dt("non-una-data") == "non-una-data"
+    out = local_dt("2026-07-01T10:00:00Z")
+    assert out.startswith("01/07/2026 ") and len(out) == 16
+
+
+def test_bank_sync_single_run(tmp_path, monkeypatch):
+    from budget.config import load_settings
+    from budget.core.db import migrate as mig
+    from budget.core.db.connection import connect
+    from budget.services import _bank_lock, run_bank_sync
+
+    s = load_settings(config_dir=tmp_path, overrides={"BUDGET_DATA_DIR": str(tmp_path / "d")})
+    monkeypatch.setattr("budget.adapters.factory.bank_configured", lambda s: True)
+    c = connect(":memory:")
+    mig.migrate(c)
+    c.execute("INSERT INTO bank_connections(aspsp_name, aspsp_country, status) VALUES ('Banca finta','IT','active')")
+    held = _bank_lock(s)
+    try:
+        assert "già in corso" in run_bank_sync(c, s, [], kind="manual")
+    finally:
+        held.close()
+    assert _bank_lock(s) is not None

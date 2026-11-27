@@ -35,6 +35,17 @@ class ImportReport:
     warnings: list[str] = field(default_factory=list)
     new_tx_ids: list[int] = field(default_factory=list)
     balance_booked_cents: int | None = None
+    duplicate_lines: list[dict] = field(default_factory=list)   # per l'anteprima (data, importo, descrizione)
+
+
+PREVIEW_MAX = 500
+
+
+def _note_dup(rep: ImportReport, ln, why: str) -> None:
+    if len(rep.duplicate_lines) < PREVIEW_MAX:
+        rep.duplicate_lines.append({"booking_date": ln.booking_date.isoformat(), "amount_cents": ln.amount_cents,
+                                    "description": clean(ln.bank_category, ln.description).description_clean
+                                    or mask_sensitive_text(ln.description)[:80], "why": why})
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -108,12 +119,14 @@ def import_statement(conn: sqlite3.Connection, st: ParsedStatement, account_name
         if conn.execute("SELECT 1 FROM transactions WHERE account_id=? AND (line_key=? OR alt_key=?)",
                         (account["id"], line_key, line_key)).fetchone():
             rep.rows_duplicate += 1
+            _note_dup(rep, ln, "già importato")
             continue
         twin = find_api_twin(conn, account["id"], ln.booking_date, ln.amount_cents)
         if twin:  # già arrivato dalla banca via API: collega e non duplicare
             conn.execute("UPDATE transactions SET alt_key=? WHERE account_id=? AND line_key=?",
                          (line_key, account["id"], twin))
             rep.rows_duplicate += 1
+            _note_dup(rep, ln, "già arrivato dalla banca")
             continue
         c = apply_aliases(conn, clean(ln.bank_category, ln.description))
         tx_id = insert_tx(

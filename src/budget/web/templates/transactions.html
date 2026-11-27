@@ -1,17 +1,22 @@
 {% extends "base.html" %}
+{% from "_monthnav.html" import monthnav %}
 {% block content %}
 <div class="head"><h1>{{ title }}{% for a in nav_accounts if a.id == f.account_id %} · {{ a.name }}{% endfor %}{% if f.account_id is none and nav_accounts %} · tutti i conti{% endif %}</h1>
 {% if not review_page %}
+  <div class="row headctl">
+  {{ monthnav(month_base, f.month or '', data_months, this_month, all_href=month_base) }}
   <div class="exports">
     <a class="ghost" href="?{{ raw|urlencode }}&format=csv">CSV</a>
     <a class="ghost" href="?{{ raw|urlencode }}&format=xlsx">Excel</a>
-  </div>
+  </div></div>
 {% endif %}
 </div>
-{% if review_page %}<p class="muted">Scegli la categoria: ti proporrò una regola per i movimenti simili.</p>{% endif %}
+{% if review_page %}<p class="muted">Scegli la categoria: la riga sparisce dall'elenco (puoi annullare) e passi alla successiva. Ti proporrò una regola per i movimenti simili.</p>{% endif %}
+{% if mismatch and not review_page %}<p class="notice">Stai guardando un conto diverso da quello scelto in alto ({{ mismatch.name }}).
+  <a href="/movimenti?account={{ mismatch.id }}{% if f.month %}&month={{ f.month }}{% endif %}">Torna a {{ mismatch.name }}</a></p>{% endif %}
 {% if not review_page %}
 <form class="filters" method="get">
-  <input type="month" name="month" value="{{ f.month or '' }}">
+  <input type="hidden" name="month" value="{{ f.month or '' }}">
   <select name="account"><option value="">Tutti i conti</option>
     {% for a in accounts %}<option value="{{ a.id }}" {{ 'selected' if f.account_id == a.id }}>{{ a.name }}</option>{% endfor %}</select>
   <select name="category" data-search><option value="">Tutte le categorie</option>
@@ -29,8 +34,8 @@
   <button>Filtra</button>
 </form>
 {% endif %}
-<p class="muted">{{ rows|length }} movimenti{% if total is defined and f.direction %} · totale <strong class="{{ 'pos' if total > 0 }}">{{ total|eur }}</strong>{% endif %}{% if rows|length >= 1000 %} (mostrati i primi 1000: usa i filtri o l'export){% endif %}</p>
-<table class="data tx">
+<p class="muted"><span id="rowcount">{{ rows|length }}</span> movimenti{% if total is defined and f.direction %} · totale <strong class="{{ 'pos' if total > 0 }}">{{ total|eur }}</strong>{% endif %}{% if rows|length >= 1000 %} (mostrati i primi 1000: usa i filtri o l'export){% endif %}</p>
+<table class="data tx" {% if review_page %}data-review="1"{% endif %}>
 {% macro sortth(key, label, cls='') %}
   {% set active = sort == key %}
   {% set nextdir = ('asc' if desc else 'desc') if active else ('asc' if key in ('conto','descrizione','categoria') else 'desc') %}
@@ -44,7 +49,10 @@
   <td class="c-date">{{ t.booking_date|date_it }}</td>
   <td class="c-acc">{{ t.account }}</td>
   <td class="c-desc"><div class="desc">{{ t.description_clean or t.bank_category }}</div>
-      <div class="raw" title="{{ t.description_raw }}">{{ t.bank_category or '' }}{% if t.location %} · {{ t.location }}{% endif %}</div></td>
+      <div class="raw" title="{{ t.description_raw }}">{{ t.bank_category or '' }}{% if t.location %} · {{ t.location }}{% endif %}</div>
+      {% if t.enriched_by %}<div class="via">nome da {{ t.enriched_by|capitalize }} · originale: <span class="orig">{{ (t.description_raw or '')[:80] }}</span>
+        <button type="button" class="linkbtn" data-undo-enrich="{{ t.id }}"
+          data-ask="Annullare l'abbinamento con {{ t.enriched_by|capitalize }}? L'addebito torna con il nome originale e questo abbinamento non verrà più proposto.">Annulla abbinamento</button></div>{% endif %}</td>
   <td class="c-cat">
   {% if t.source == 'system' %}<span class="muted">{{ t.category_path }} (automatico)</span>
   {% else %}
@@ -57,6 +65,7 @@
 </tr>
 {% endfor %}
 </tbody></table>
+<div id="undo-toast" class="toast" hidden role="status"><span id="undo-text"></span> <button type="button" class="linkbtn" id="undo-btn">Annulla</button></div>
 <div id="proposal" class="proposal" hidden>
   <p id="proposal-text"></p>
   <button id="proposal-yes">Crea regola</button> <button id="proposal-no" class="ghost">No, solo questo</button>

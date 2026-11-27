@@ -26,19 +26,16 @@
   {% endif %}
   <button type="button" class="menubtn" id="menubtn" aria-controls="navwrap" aria-expanded="false" aria-label="Menu">☰</button>
   <div class="navwrap" id="navwrap">
-  <nav>
-    <a href="/" class="{{ 'on' if path == '/' }}">Panoramica</a>
-    <a href="/movimenti" class="{{ 'on' if path == '/movimenti' }}">Movimenti</a>
-    <a href="/da-rivedere" class="{{ 'on' if path == '/da-rivedere' }}">Da rivedere</a>
-    <a href="/budget" class="{{ 'on' if path == '/budget' }}">Budget</a>
-    <a href="/ricorrenze" class="{{ 'on' if path == '/ricorrenze' }}">Ricorrenze</a>
-    <a href="/report" class="{{ 'on' if path == '/report' }}">Report</a>
-    <a href="/contanti" class="{{ 'on' if path == '/contanti' }}">Contanti</a>
-    <a href="/banca" class="{{ 'on' if path == '/banca' }}">Banca</a>
-    <a href="/importa" class="{{ 'on' if path == '/importa' }}">Importa</a>
-    <a href="/categorie" class="{{ 'on' if path == '/categorie' }}">Categorie</a>
-    <a href="/regole" class="{{ 'on' if path == '/regole' }}">Regole</a>
-    <a href="/sicurezza" class="{{ 'on' if path.startswith('/sicurezza') }}">Sicurezza</a>
+  <nav aria-label="Menu principale">
+    {% set groups = [
+      ('Quotidiano', [('/', 'Panoramica'), ('/movimenti', 'Movimenti'), ('/da-rivedere', 'Da rivedere'), ('/contanti', 'Contanti')]),
+      ('Analisi e impostazioni', [('/budget', 'Budget'), ('/ricorrenze', 'Ricorrenze'), ('/report', 'Report'), ('/banca', 'Banca'),
+        ('/importa', 'Importa'), ('/categorie', 'Categorie'), ('/regole', 'Regole'), ('/sicurezza', 'Sicurezza')]),
+    ] %}
+    {% for gname, items in groups %}
+    <div class="navgroup"><span class="navlabel">{{ gname }}</span>
+      {% for href, label in items %}<a href="{{ href }}" class="{{ 'on' if (path == href or (href == '/sicurezza' and path.startswith('/sicurezza'))) }}"{% if path == href %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+    </div>{% endfor %}
   </nav>
   <form class="logout" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Esci</button></form>
   </div>

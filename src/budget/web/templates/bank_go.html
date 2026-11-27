@@ -4,7 +4,8 @@
   <h1>Accesso alla banca</h1>
   <p>Ora vai sulla pagina della banca (tramite Enable Banking), accedi e autorizza la <strong>sola lettura</strong>.
      Se ti chiede due consensi di seguito, completali entrambi.</p>
-  <p>Alla fine il browser mostrerà una pagina di errore: <strong>è normale</strong>, non chiuderla.</p>
+  {% if auto_return %}<p>Alla fine torni automaticamente a questa app.</p>
+  {% else %}<p>Alla fine il browser mostrerà una pagina di errore: <strong>è normale</strong>, non chiuderla: copia l'indirizzo e incollalo nella pagina Banca.</p>{% endif %}
   <p><a id="bank-go" class="button" href="{{ url }}" rel="noreferrer">Vai alla banca →</a></p>
 </div>
 {% endblock %}

@@ -1,9 +1,9 @@
 {% extends "base.html" %}
+{% from "_monthnav.html" import monthnav %}
 {% block content %}
 <div class="head">
   <h1>Budget · {{ month_label(month) }}{% for a in nav_accounts if a.id == current_account %} · {{ a.name }}{% endfor %}</h1>
-  <div class="monthnav"><a href="/budget?month={{ prev_month }}" aria-label="mese precedente">‹</a>
-    <strong>{{ month_label(month) }}</strong><a href="/budget?month={{ next_month }}" aria-label="mese successivo">›</a></div>
+  {{ monthnav("/budget?month=", month, data_months, this_month) }}
 </div>
 <section class="tiles">
   <div class="tile"><span class="lbl">Budget del mese</span><span class="big">{{ budget_total|eur }}</span>
@@ -18,7 +18,7 @@
   Avviso all'80% e al 100%.</p>
 {% macro brow(c, is_parent) %}
   {% set b = by_cat.get((c.id, acc_id)) or by_cat.get((c.id, 0)) %}
-  <div class="brow {{ 'parent' if is_parent }}">
+  <div class="brow {{ 'parent' if is_parent }}" id="cat-{{ c.id }}">
     <span class="bname">{{ c.name }}</span>
     <span class="bbar">{% if b %}{% include "_meter.html" %}{% endif %}</span>
     <span class="bspent num">{% if b %}{{ b.spent_cents|eur }} / {{ b.limit_cents|eur }}{% endif %}</span>

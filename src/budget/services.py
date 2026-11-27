@@ -223,6 +223,32 @@ def run_bank_sync(conn: sqlite3.Connection, settings: Settings, notifiers: list[
         return "nessun conto collegato"
     if dry_run:
         return f"[dry-run] sincronizzerei {len(rows)} collegamenti (nessuna chiamata alla banca)"
+    lock = _bank_lock(settings)
+    if lock is None:   # doppio clic, o giro automatico in corso: una sola sincronizzazione alla volta
+        return "sincronizzazione già in corso: attendi qualche secondo e ricarica la pagina"
+    try:
+        return _bank_sync_locked(conn, settings, notifiers, rows, kind)
+    finally:
+        lock.close()
+
+
+def _bank_lock(settings: Settings):
+    import fcntl
+
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    fh = open(settings.data_dir / "bank_sync.lock", "w")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fh.close()
+        return None
+    return fh
+
+
+def _bank_sync_locked(conn, settings, notifiers, rows, kind) -> str:
+    from budget.adapters.factory import build_bank_client, build_session_store
+    from budget.core.banking.models import ConsentError, RateLimitError
+    from budget.core.banking.service import HistoryPendingError, sync_connection
     from budget.core.banking import quota as q
 
     limit = bank_quota(settings)

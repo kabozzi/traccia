@@ -170,17 +170,70 @@
   document.querySelectorAll(".hbar .fill[data-w], .mfill[data-w], .split .seg[data-w]")
     .forEach(el => { el.style.width = el.dataset.w + "%"; });
 
-  // Tooltip per grafici e barre
+  // Dettagli (data-tip): al passaggio del mouse; con il dito il primo tocco mostra il dettaglio e il secondo
+  // apre il link; con la tastiera al focus. Elementi con data-tip-tap="off" aprono subito il link al tocco.
   const tip = document.getElementById("tip");
+  let pointer = "mouse", tipped = null;
+  const tipOf = el => el?.closest?.("[data-tip]") || (el?.matches?.("a, [tabindex]") ? el.querySelector("[data-tip]") : null);
+  const hideTip = () => { if (tip) tip.hidden = true; tipped = null; };
+  const tipNear = (el, text) => {
+    if (!tip) return;
+    tip.textContent = text; tip.hidden = false;
+    const r = el.getBoundingClientRect();
+    const x = Math.max(8, Math.min(r.left, window.innerWidth - tip.offsetWidth - 8));
+    let y = r.bottom + 8;
+    if (y + tip.offsetHeight > window.innerHeight - 8) y = Math.max(8, r.top - tip.offsetHeight - 8);
+    tip.style.left = x + "px"; tip.style.top = y + "px";
+  };
+  document.addEventListener("pointerdown", e => { pointer = e.pointerType || "mouse"; }, true);
   document.addEventListener("mousemove", e => {
+    if (pointer !== "mouse" || !tip) return;
     const t = e.target.closest?.("[data-tip]");
-    if (!t || !tip) { if (tip) tip.hidden = true; return; }
+    if (!t) { tip.hidden = true; return; }
     tip.textContent = t.dataset.tip;
     tip.hidden = false;
     const x = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
     tip.style.left = x + "px";
     tip.style.top = (e.clientY + 14) + "px";
   });
+  document.addEventListener("click", e => {
+    if (pointer === "mouse") return;
+    const t = e.target.closest?.("[data-tip]");
+    if (!t || e.target.closest("[data-tip-tap=off]")) { hideTip(); return; }
+    if (tipped !== t) {             // primo tocco: solo il dettaglio
+      e.preventDefault(); e.stopImmediatePropagation();
+      tipNear(t, t.dataset.tip); tipped = t;
+    } else hideTip();               // secondo tocco: prosegue (link)
+  }, true);
+  window.addEventListener("scroll", () => { if (pointer !== "mouse") hideTip(); }, { passive: true });
+  document.addEventListener("focusin", e => {
+    if (pointer === "mouse" && e.target.matches?.(":focus-visible")) { const t = tipOf(e.target); if (t) tipNear(e.target, t.dataset.tip); }
+  });
+  document.addEventListener("focusout", () => { if (pointer === "mouse" && tip) tip.hidden = true; });
+
+  // Moduli lunghi (banca, import): pulsante disattivato e testo «in corso» al primo invio, niente doppi invii
+  document.querySelectorAll("form[data-busy]").forEach(f => f.addEventListener("submit", e => {
+    if (f.dataset.sent) { e.preventDefault(); return; }
+    f.dataset.sent = "1"; f.setAttribute("aria-busy", "true"); f.classList.add("busy");
+    const b = f.querySelector("button:not([type=button])");
+    if (b) { b.dataset.label = b.textContent; b.textContent = f.dataset.busy; setTimeout(() => { b.disabled = true; }, 0); }
+  }));
+  window.addEventListener("pageshow", ev => {   // tornando indietro, il modulo dev'essere di nuovo usabile
+    if (!ev.persisted) return;
+    document.querySelectorAll("form[data-busy].busy").forEach(f => {
+      delete f.dataset.sent; f.removeAttribute("aria-busy"); f.classList.remove("busy");
+      const b = f.querySelector("button:not([type=button])");
+      if (b) { b.disabled = false; if (b.dataset.label) b.textContent = b.dataset.label; }
+    });
+  });
+
+  // Budget: dopo il salvataggio si torna alla categoria modificata (anche se è in un riquadro chiuso)
+  if (location.hash.startsWith("#cat-")) {
+    const el = document.getElementById(location.hash.slice(1));
+    const d = el?.closest("details");
+    if (d && !d.open) { d.open = true; }
+    el?.scrollIntoView({ block: "center" });
+  }
 
   // Conferme
   document.addEventListener("click", e => {
@@ -188,9 +241,15 @@
     if (b && !confirm(b.dataset.confirm)) e.preventDefault();
   });
 
-  // Cambio categoria + proposta di regola
+  // Cambio categoria + proposta di regola. In «Da rivedere» la riga sistemata sparisce (con Annulla)
+  // e il cursore passa alla riga successiva.
   const box = document.getElementById("proposal");
-  let pending = null;
+  const reviewMode = !!document.querySelector("table.tx[data-review]");
+  const toast = document.getElementById("undo-toast"), counter = document.getElementById("rowcount");
+  let pending = null, lastHidden = null, toastTimer = null;
+  const setCount = d => { if (counter) counter.textContent = String(Math.max(0, parseInt(counter.textContent, 10) + d)); };
+  const focusRow = row => { const i = row?.querySelector(".combo-input, select.catsel"); if (i) { i.scrollIntoView({ block: "center" }); i.focus({ preventScroll: true }); } };
+  const nextRow = row => { let n = row.nextElementSibling; while (n && n.hidden) n = n.nextElementSibling; return n; };
   document.querySelectorAll("select.catsel").forEach(sel => {
     sel.addEventListener("change", async () => {
       sel.disabled = true;
@@ -200,6 +259,16 @@
         const row = document.getElementById("tx-" + sel.dataset.tx);
         row.classList.remove("review");
         row.classList.toggle("xfer", res.kind === "transfer");
+        row.classList.add("saved"); setTimeout(() => row.classList.remove("saved"), 1200);
+        if (reviewMode && toast) {
+          const nxt = nextRow(row);
+          row.hidden = true; lastHidden = row; setCount(-1);
+          document.getElementById("undo-text").textContent =
+            `«${row.querySelector(".desc")?.textContent.trim() || "movimento"}» → ${sel.selectedOptions[0]?.text || ""}`;
+          toast.hidden = false;
+          clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; lastHidden = null; }, 8000);
+          if (!res.proposal) focusRow(nxt);
+        }
         if (res.proposal && box) {
           pending = res.proposal;
           const p = res.proposal;
@@ -213,6 +282,35 @@
       finally { sel.disabled = false; }
     });
   });
+  document.getElementById("undo-btn")?.addEventListener("click", async () => {
+    const row = lastHidden;
+    if (!row) return;
+    try {
+      const res = await post(`/movimenti/${row.id.slice(3)}/da-rivedere`, {});
+      if (!res) return;
+      row.hidden = false; row.classList.add("review"); setCount(1);
+      toast.hidden = true; lastHidden = null; focusRow(row);
+    } catch (err) { alert("Errore: " + err.message); }
+  });
+
+  // Annulla abbinamento PayPal: torna il nome originale e l'abbinamento non viene più proposto
+  document.querySelectorAll("[data-undo-enrich]").forEach(b => b.addEventListener("click", async () => {
+    if (b.dataset.ask && !confirm(b.dataset.ask)) return;
+    b.disabled = true;
+    try {
+      const res = await post(`/movimenti/${b.dataset.undoEnrich}/annulla-abbinamento`, {});
+      if (!res) return;
+      const row = document.getElementById("tx-" + b.dataset.undoEnrich);
+      const d = row.querySelector(".desc"); if (d) d.textContent = res.description;
+      const sel = row.querySelector("select.catsel");
+      if (sel && res.category_id != null) {
+        sel.value = String(res.category_id);
+        const inp = sel.parentNode.querySelector(".combo-input");
+        if (inp) inp.value = sel.selectedOptions[0]?.text || "";
+      }
+      b.closest(".via").textContent = "Abbinamento annullato: non verrà più proposto.";
+    } catch (err) { alert("Errore: " + err.message); b.disabled = false; }
+  }));
   document.getElementById("proposal-no")?.addEventListener("click", () => { box.hidden = true; pending = null; });
   document.getElementById("proposal-yes")?.addEventListener("click", async () => {
     if (!pending) return;
