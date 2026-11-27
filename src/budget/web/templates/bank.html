@@ -15,7 +15,7 @@
       Copia l'indirizzo completo dalla barra in alto.</li>
     <li>Torna qui e incollalo nel riquadro «Incolla l'indirizzo di ritorno» qui sotto.</li>{% endif %}
   </ol>
-  <form method="post" action="/banca/collega"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Collega {{ bank_name }}</button></form>
+  <form method="post" action="/banca/collega"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary">Collega {{ bank_name }}</button></form>
 </div>
 {% endif %}
 
@@ -43,7 +43,7 @@
   </ul>
   <div class="row">
     {% if c.status == 'active' and c.history_status not in ('ready','in_progress') %}
-    <form method="post" action="/banca/sincronizza" data-busy="Sincronizzazione in corso…"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Sincronizza ora</button></form>
+    <form method="post" action="/banca/sincronizza" data-busy="Sincronizzazione in corso…"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary">Sincronizza ora</button></form>
     {% endif %}
     <a class="ghost" href="/banca/rinnova?c={{ c.id }}">Rinnova consenso</a>
   </div>
@@ -59,7 +59,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Dal (facoltativo, vuoto = tutto il disponibile) <input type="date" name="date_from" value="{{ history_from }}"></label>
     <label>Scrivi <strong>SCARICA</strong> per confermare <input name="conferma" autocomplete="off" required></label>
-    <button>Scarica lo storico</button>
+    <button class="primary">Scarica lo storico</button>
   </form>
   <form method="post" action="/banca/salta-storico"><input type="hidden" name="csrf" value="{{ csrf }}">
     <button class="ghost danger" data-confirm="Rinunciare allo storico? Non potrai più scaricarlo con questo collegamento.">Salta lo storico</button></form>

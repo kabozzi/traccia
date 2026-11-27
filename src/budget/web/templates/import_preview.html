@@ -28,7 +28,7 @@
       <td class="num {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</td></tr>{% endfor %}</tbody></table></div>
   </details>{% endif %}
   <div class="row confirmrow">
-    <form method="post" action="/importa/conferma" data-busy="Import in corso…"><input type="hidden" name="csrf" value="{{ csrf }}"><button {{ 'disabled' if not rep.rows_new }}>Conferma import</button></form>
+    <form method="post" action="/importa/conferma" data-busy="Import in corso…"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary" {{ 'disabled' if not rep.rows_new }}>Conferma import</button></form>
     <form method="post" action="/importa/annulla"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Annulla</button></form>
   </div>
 </div>

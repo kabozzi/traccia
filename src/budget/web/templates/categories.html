@@ -7,7 +7,7 @@
   <select name="parent_id"><option value="">— principale —</option>
     {% for p in tree if not p.is_system %}<option value="{{ p.id }}">dentro «{{ p.name }}»</option>{% endfor %}</select>
   <select name="kind"><option value="expense">uscita</option><option value="income">entrata</option></select>
-  <button>Aggiungi</button>
+  <button class="primary">Aggiungi</button>
 </form>
 {% for p in tree %}
 <div class="card cat {{ 'off' if not p.is_active }}">

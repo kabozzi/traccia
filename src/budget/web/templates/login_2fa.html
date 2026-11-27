@@ -7,7 +7,7 @@
     <input name="code" inputmode="numeric" pattern="[0-9 ]*" autocomplete="one-time-code" autofocus maxlength="7"></label>
   <label class="chk"><input type="checkbox" name="remember" value="1"> Resta collegato 30 giorni su questo dispositivo</label>
   {% if error %}<p class="err">{{ error }}</p>{% endif %}
-  <button>Entra</button>
+  <button class="primary">Entra</button>
   <details><summary>Non hai il telefono? Usa un codice di recupero</summary>
     <label>Codice di recupero (es. ABCD-EFGH-JKLM) <input name="recovery" autocomplete="off"></label>
     <p class="muted small">Ogni codice di recupero vale una sola volta.</p>

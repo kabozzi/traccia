@@ -10,7 +10,7 @@
   <label>Categoria (facoltativa)
     <select name="category" data-search><option value="">— decidi tu —</option>
       {% for c in categories %}<option value="{{ c.label }}">{{ c.label }}</option>{% endfor %}</select></label>
-  <button>Registra</button>
+  <button class="primary">Registra</button>
 </form>
 
 <form class="card" method="post" action="/contanti">

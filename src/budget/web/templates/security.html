@@ -11,7 +11,7 @@
   <label>Nuova password (almeno {{ min_len }} caratteri; meglio una frase) <input type="password" name="new" required minlength="{{ min_len }}" autocomplete="new-password"></label>
   <label>Ripeti la nuova password <input type="password" name="new2" required minlength="{{ min_len }}" autocomplete="new-password"></label>
   <label>Codice 2FA attuale <input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="7"></label>
-  <button>Cambia password</button>
+  <button class="primary">Cambia password</button>
   <p class="muted small">{% if changed %}Ultimo cambio: {{ changed[:10]|date_it }}. {% endif %}Le altre sessioni verranno chiuse.</p>
 </form>
 

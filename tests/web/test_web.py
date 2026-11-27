@@ -434,3 +434,41 @@ def test_bank_sync_single_run(tmp_path, monkeypatch):
     finally:
         held.close()
     assert _bank_lock(s) is not None
+
+
+INLINE_STYLE = re.compile(r'\sstyle\s*=', re.I)
+INLINE_HANDLER = re.compile(r'<[^>]+\son[a-z]+\s*=', re.I)
+INLINE_SCRIPT = re.compile(r'<script(?![^>]*\ssrc=)[^>]*>', re.I)
+
+
+def _csp_clean(html: str, where: str) -> None:
+    assert not INLINE_STYLE.search(html), f"style= inline in {where}"
+    assert not INLINE_HANDLER.search(html), f"gestore evento inline in {where}"
+    assert not INLINE_SCRIPT.search(html), f"<script> inline in {where}"
+
+
+def test_no_inline_style_script_or_handlers_on_any_page(client):
+    _csp_clean(client.get("/login").text, "/login")
+    tok = login(client)
+    data = build_mps_xlsx()
+    r = client.post("/importa", data={"csrf": tok, "account": "MPS"},
+                    files={"file": ("movimenti.xlsx", data, "application/octet-stream")})
+    _csp_clean(r.text, "anteprima import")
+    client.post("/importa/conferma", data={"csrf": tok})
+    client.post("/contanti", data={"csrf": tok, "action": "add", "text": "3,30 caffè ieri"})
+    pages = ["/", "/?month=2026-03", "/movimenti", "/movimenti?month=2026-03&tipo=uscite", "/da-rivedere",
+             "/budget", "/ricorrenze", "/report?month=2026-03", "/contanti", "/banca", "/importa", "/categorie",
+             "/regole", "/sicurezza"]
+    for url in pages:
+        r = client.get(url)
+        assert r.status_code == 200, url
+        _csp_clean(r.text, url)
+    css = client.get("/static/app.css").text
+    assert "prefers-color-scheme: dark" in css and "font-size: 16px" in css   # tema scuro e input 16px su iPhone
+
+
+def test_one_primary_action_per_page(client):
+    tok = login(client)
+    _import(client, tok)
+    for url in ("/contanti", "/importa", "/categorie", "/regole", "/sicurezza"):
+        assert client.get(url).text.count('class="primary"') == 1, url

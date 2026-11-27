@@ -6,7 +6,7 @@
   <p>Dal Digital Banking MPS: <em>Conto › Movimenti › Esporta in Excel</em>. Prima vedrai un'anteprima: nulla viene salvato finché non confermi.</p>
   <label>File (.xlsx o .csv) <input type="file" name="file" accept=".xlsx,.csv" required></label>
   <label>Conto <select name="account">{% for a in bank_accounts %}<option {{ 'selected' if a.name == default_account }}>{{ a.name }}</option>{% endfor %}</select></label>
-  <button>Anteprima</button>
+  <button class="primary">Anteprima</button>
 </form>
 <h2>Import precedenti</h2>
 <table class="data"><thead><tr><th>Quando</th><th>Conto</th><th>File</th><th>Periodo</th><th class="num">Nuovi</th><th class="num">Già presenti</th><th class="num">Errori</th></tr></thead>
