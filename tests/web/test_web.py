@@ -323,3 +323,34 @@ def test_behind_proxy_uses_forwarded_ip_and_secure_cookie(tmp_path):
     ok = c.post("/login", data={"password": PW, "csrf": tok}, headers={"X-Forwarded-For": "198.51.100.7"},
                 follow_redirects=False)
     assert ok.status_code == 303   # un altro IP non viene bloccato
+
+
+def test_session_expiry_and_remember(client, monkeypatch):
+    import time as _t
+    tok = csrf_of(client.get("/login").text)
+    client.post("/login", data={"password": PW, "csrf": tok})          # senza "resta collegato": 12 ore
+    assert client.get("/", follow_redirects=False).status_code == 200
+    real = _t.time
+    monkeypatch.setattr("budget.web.app.time.time", lambda: real() + 13 * 3600)
+    assert client.get("/", follow_redirects=False).status_code == 303   # scaduta
+    monkeypatch.setattr("budget.web.app.time.time", real)
+    tok = csrf_of(client.get("/login").text)
+    client.post("/login", data={"password": PW, "csrf": tok, "remember": "1"})
+    monkeypatch.setattr("budget.web.app.time.time", lambda: real() + 29 * 86400)
+    assert client.get("/", follow_redirects=False).status_code == 200   # ancora valida dopo 29 giorni
+    monkeypatch.setattr("budget.web.app.time.time", lambda: real() + 31 * 86400)
+    assert client.get("/", follow_redirects=False).status_code == 303
+
+
+def test_global_lockout_across_many_ips(tmp_path):
+    (tmp_path / "config.toml").write_text("[web]\nbehind_https_proxy = true\n")
+    s = load_settings(config_dir=tmp_path, overrides={
+        "BUDGET_DATA_DIR": str(tmp_path / "data"), "BUDGET_WEB_PASSWORD_HASH": PasswordHasher().hash(PW),
+        "BUDGET_SESSION_SECRET": "segreto-finto-per-test-0123456789"})
+    c = TestClient(create_app(s), base_url="https://testserver", client=("127.0.0.1", 50000))
+    tok = csrf_of(c.get("/login").text)
+    for i in range(30):   # 30 errori da 30 indirizzi diversi: nessun limite per indirizzo scatta
+        r = c.post("/login", data={"password": "sbagliata", "csrf": tok}, headers={"X-Forwarded-For": f"203.0.113.{i}"})
+        assert "Password errata" in r.text
+    r = c.post("/login", data={"password": PW, "csrf": tok}, headers={"X-Forwarded-For": "198.51.100.1"})
+    assert "Accesso sospeso" in r.text      # anche la password giusta è bloccata per 30 minuti

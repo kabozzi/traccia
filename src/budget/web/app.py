@@ -46,6 +46,11 @@ class LoginRequired(Exception):
     pass
 
 
+REMEMBER_DAYS = 30
+GLOBAL_MAX_FAILURES = 30        # tentativi sbagliati in un'ora, da qualsiasi indirizzo
+GLOBAL_LOCK_S = 30 * 60         # blocco totale del login per 30 minuti
+
+
 class LoginLimiter:
     def __init__(self, max_failures: int = 5, window_s: int = 600) -> None:
         self.max, self.window = max_failures, window_s
@@ -81,7 +86,7 @@ def create_app(settings: Settings) -> FastAPI:
         return request.client.host if request.client else "?"
     app.add_middleware(
         SessionMiddleware, secret_key=settings.session_secret, session_cookie="budget_session",
-        max_age=int(settings.section("web").get("session_hours", 12)) * 3600,
+        max_age=REMEMBER_DAYS * 86400,   # la scadenza vera (12 ore o 30 giorni) è in session["exp"]
         same_site="strict", https_only=bool(settings.tls_cert) or behind_proxy,
     )
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -91,6 +96,23 @@ def create_app(settings: Settings) -> FastAPI:
     templates.env.globals["month_label"] = q.month_label
     hasher = PasswordHasher()
     limiter = LoginLimiter()
+    global_limiter = LoginLimiter(GLOBAL_MAX_FAILURES, 3600)
+    global_lock = {"until": 0.0}
+
+    def _alert_lockout() -> None:
+        try:
+            from budget.adapters.factory import build_notifiers
+            from budget.core.notify import notify
+            from budget.core.ports import Message
+            from datetime import datetime as _dt
+            notify(None, build_notifiers(settings), Message(
+                kind="security", title="Budget: login sospeso",
+                body=f"{GLOBAL_MAX_FAILURES} password sbagliate in un'ora: il login è sospeso per "
+                     f"{GLOBAL_LOCK_S // 60} minuti. Se non eri tu, qualcuno sta provando a entrare.",
+                minimal="Budget: troppi tentativi di accesso, login sospeso.",
+                dedup_key=f"lockout:{_dt.now():%Y%m%d%H}"))
+        except Exception:  # l'avviso non deve mai bloccare il login
+            log.exception("avviso di blocco non inviato")
     max_upload = int(settings.section("import").get("max_upload_mb", 10)) * 1024 * 1024
     settings.ensure_dirs()
     with connect(settings.db_path) as c0:
@@ -123,6 +145,9 @@ def create_app(settings: Settings) -> FastAPI:
             conn.close()
 
     def user(request: Request) -> bool:
+        exp = request.session.get("exp")
+        if request.session.get("auth") and exp and time.time() > float(exp):
+            request.session.clear()                      # sessione scaduta
         if not request.session.get("auth"):
             if request.method == "GET" and request.url.path.startswith("/banca"):
                 request.session["next"] = request.url.path
@@ -187,22 +212,31 @@ def create_app(settings: Settings) -> FastAPI:
         return render(request, "login.html")
 
     @app.post("/login")
-    def login(request: Request, password: str = Form(...), csrf: str = Form(...)):
+    def login(request: Request, password: str = Form(...), csrf: str = Form(...), remember: str = Form("")):
         if not hmac.compare_digest(csrf, request.session.get("csrf", "")):
             raise HTTPException(403, "token CSRF non valido")
         key = client_ip(request)
+        if time.monotonic() < global_lock["until"]:
+            return render(request, "login.html", error="Accesso sospeso per troppi tentativi sbagliati. Riprova più tardi.")
         if limiter.blocked(key):
             return render(request, "login.html", error="Troppi tentativi. Riprova tra qualche minuto.")
         try:
             hasher.verify(settings.web_password_hash, password)
         except (VerificationError, InvalidHashError):
             limiter.fail(key)
+            global_limiter.fail("*")
             log.warning("login fallito")
+            if global_limiter.blocked("*"):
+                global_lock["until"] = time.monotonic() + GLOBAL_LOCK_S
+                global_limiter.reset("*")
+                _alert_lockout()
             return render(request, "login.html", error="Password errata.")
         limiter.reset(key)
         nxt = request.session.get("next")
         request.session.clear()
         request.session["auth"] = True
+        hours = REMEMBER_DAYS * 24 if remember else int(settings.section("web").get("session_hours", 12))
+        request.session["exp"] = time.time() + hours * 3600
         target = nxt if nxt in ("/banca", "/banca/rinnova") else "/"
         return RedirectResponse(target, status_code=303)
 
