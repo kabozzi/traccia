@@ -93,7 +93,7 @@ def _import(c, tok):
     data = build_mps_xlsx()
     r = c.post("/importa", data={"csrf": tok, "account": "MPS"},
                files={"file": ("movimenti.xlsx", data, "application/octet-stream")})
-    assert r.status_code == 200 and "Nuovi movimenti: 8" in r.text
+    assert r.status_code == 200 and "<dt>Nuovi movimenti</dt><dd>8</dd>" in r.text
     # anteprima: nulla salvato
     assert "Nessuna spesa" in c.get("/?month=2026-03").text
     r = c.post("/importa/conferma", data={"csrf": tok}, follow_redirects=False)
@@ -174,7 +174,7 @@ def test_bank_page_link_flow_with_fake_bank(client, monkeypatch):
     r = client.post("/banca/storico", data={"csrf": tok, "conferma": "SCARICA"}, follow_redirects=True)
     assert "Storico scaricato" in r.text and "Sincronizza ora" in r.text
     # contatore: storico = 1 pagina di movimenti + 1 lettura saldi
-    assert "richieste nelle ultime 24 ore: <strong>2 di 6</strong>" in r.text
+    assert "<strong>2 di 6</strong> nelle ultime 24 ore" in r.text
     for expected in ("4 di 6", "6 di 6"):
         r = client.post("/banca/sincronizza", data={"csrf": tok}, follow_redirects=True)
         assert f"<strong>{expected}</strong>" in r.text

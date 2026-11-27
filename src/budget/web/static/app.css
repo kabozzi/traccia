@@ -250,7 +250,9 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 .card > table.data:first-child, .card > .scrollx > table.data { margin-top: 0; }
 /* tabelle direttamente nella pagina (Movimenti, Regole, Importa): contorno come i riquadri */
 main > table.data { border: 1px solid var(--border); border-radius: var(--r-lg); border-collapse: separate;
-  border-spacing: 0; overflow: hidden; margin-bottom: var(--s4); }
+  border-spacing: 0; margin-bottom: var(--s4); }
+main > table.data thead th:first-child { border-top-left-radius: var(--r-lg); }
+main > table.data thead th:last-child { border-top-right-radius: var(--r-lg); }
 main > table.data th { background: var(--surface-1); }
 .actions { white-space: nowrap; text-align: right; }
 th.sortable a { color: inherit; display: inline-flex; gap: 4px; align-items: center; }
@@ -409,6 +411,63 @@ details.prev { margin: var(--s3) 0; }
 details.prev > summary { color: var(--text-1); }
 .confirmrow { margin-top: var(--s4); }
 
+/* stato in breve (consenso banca) */
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: var(--fs-sm);
+  font-weight: 600; border: 1px solid var(--border); color: var(--text-2); background: var(--surface-1); white-space: nowrap; }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
+.pill.ok::before { background: var(--ok); } .pill.warn { color: var(--warn); } .pill.warn::before { background: var(--warn-fill); }
+.pill.crit { color: var(--crit); } .pill.crit::before { background: var(--crit); }
+
+/* banca */
+.bankcard .cardhead { align-items: flex-start; }
+.bankcard .cardhead .sub { margin: 2px 0 0; }
+dl.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--s3); margin: 0 0 var(--s3); }
+dl.facts dt { font-size: var(--fs-sm); color: var(--text-3); margin-bottom: 2px; }
+dl.facts dd { margin: 0; font-weight: 500; }
+table.data.accounts { margin-bottom: var(--s3); }
+.cardfoot { margin: var(--s2) 0 0; }
+.notice.err-notice { border-left-color: var(--crit); color: var(--text-1); }
+
+/* riepilogo a numeri (anteprima import) */
+dl.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--s2); margin: 0 0 var(--s3); }
+dl.stats > div { border: 1px solid var(--border); border-radius: var(--r); padding: 8px 12px; }
+dl.stats dt { font-size: var(--fs-sm); color: var(--text-3); }
+dl.stats dd { margin: 0; font-size: var(--fs-xl); font-weight: 600; }
+dl.stats .main dd { color: var(--text-1); } dl.stats > div.main { border-color: var(--border-strong); }
+dl.stats .warn dd { color: var(--warn); } dl.stats .crit dd { color: var(--crit); }
+
+/* menu di azioni per riga (categorie, regole): niente pulsanti ripetuti su ogni riga */
+.rowmenu { position: relative; display: inline-block; }
+.rowmenu > summary { list-style: none; display: inline-flex; align-items: center; min-height: 28px; padding: 3px 9px;
+  border-radius: var(--r); color: var(--text-2); cursor: pointer; user-select: none; }
+.rowmenu > summary::-webkit-details-marker { display: none; }
+.rowmenu > summary:hover, .rowmenu[open] > summary { background: var(--surface-2); color: var(--text-1); }
+.rowmenu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 25; min-width: 220px; display: flex; flex-direction: column;
+  gap: var(--s2); padding: var(--s2); background: var(--surface-1); border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg); box-shadow: var(--shadow-pop); text-align: left; }
+.rowmenu-pop form { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.rowmenu-pop label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); color: var(--text-2); }
+.rowmenu-pop button { justify-content: flex-start; width: 100%; }
+.rowmenu-form button { justify-content: center; }
+
+/* sicurezza */
+.subform { border-top: 1px solid var(--border); padding-top: var(--s3); }
+.subform h3, h3 { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
+.subform .row { margin: 0; }
+.geoform .chk { align-self: center; padding-bottom: 6px; }
+.right { text-align: right; margin: 0; }
+
+/* report */
+table.rules code { white-space: normal; word-break: break-all; }
+table.rules td:nth-child(3) { min-width: 140px; }
+a.textlink { color: var(--text-1); } a.textlink:hover { color: var(--accent); }
+.split .stack { background: var(--surface-2); border-radius: 4px; }
+.split .seg + .seg { border-radius: 0 4px 4px 0; }
+
+/* categorie */
+.catname { min-width: 140px; } .catcount { margin-left: auto; text-align: right; }
+.cathead .rowmenu, .catrow .rowmenu { margin-left: 0; }
+
 /* ============================================================== 8. telefono */
 @media (min-width: 761px) and (max-width: 1440px) {
   .top nav a { padding: 5px 7px; font-size: 12.5px; }
@@ -485,6 +544,15 @@ details.prev > summary { color: var(--text-1); }
   table.data.tx .c-cat select, .tx .combo, .combo { width: 100%; max-width: none; }
   table.data.tx .combo-input { border-color: var(--border); background: var(--surface-2); }
   table.data.tx .raw { white-space: normal; }
+
+  /* banca: conti come righe impilate */
+  table.data.accounts, table.data.accounts tbody { display: block; overflow: visible; }
+  table.data.accounts thead { display: none; }
+  table.data.accounts tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--grid); }
+  table.data.accounts td { border: 0; padding: 0; white-space: normal; }
+  table.data.accounts td:nth-child(3) { grid-column: 1 / -1; font-size: var(--fs-sm); }
+  table.data.accounts td.actions { grid-column: 2; grid-row: 1; }
+  table.data.accounts td:nth-child(2) { color: var(--text-3); font-size: var(--fs-sm); grid-column: 1; }
 
   /* moduli: un campo per riga */
   .filters > *, form.grid > label, form.grid > button { flex: 1 1 100%; }

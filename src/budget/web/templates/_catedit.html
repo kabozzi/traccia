@@ -1,6 +1,9 @@
-<form class="inline" method="post" action="/categorie/{{ c.id }}">
-  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="rename">
-  <input name="name" value="{{ c.name }}" aria-label="nuovo nome"><button class="ghost">Rinomina</button></form>
-<form class="inline" method="post" action="/categorie/{{ c.id }}">
-  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="toggle">
-  <button class="ghost">{{ 'Disattiva' if c.is_active else 'Riattiva' }}</button></form>
+<details class="rowmenu"><summary class="ghost" aria-label="Modifica «{{ c.name }}»">Modifica</summary>
+  <div class="rowmenu-pop">
+    <form method="post" action="/categorie/{{ c.id }}" class="rowmenu-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="rename">
+      <label>Nuovo nome <input name="name" value="{{ c.name }}"></label><button>Rinomina</button></form>
+    <form method="post" action="/categorie/{{ c.id }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="toggle">
+      <button class="ghost {{ 'danger' if c.is_active }}">{{ 'Disattiva la categoria' if c.is_active else 'Riattiva la categoria' }}</button></form>
+  </div></details>

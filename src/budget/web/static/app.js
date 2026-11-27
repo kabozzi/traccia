@@ -241,6 +241,14 @@
     el?.scrollIntoView({ block: "center" });
   }
 
+  // Menu «⋯» delle righe: uno aperto alla volta, si chiude cliccando fuori o con Esc
+  document.addEventListener("click", e => {
+    document.querySelectorAll("details.rowmenu[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; });
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") document.querySelectorAll("details.rowmenu[open]").forEach(d => { d.open = false; });
+  });
+
   // Conferme
   document.addEventListener("click", e => {
     const b = e.target.closest?.("[data-confirm]");

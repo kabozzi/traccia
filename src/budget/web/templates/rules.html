@@ -20,21 +20,22 @@
   <button>Riapplica regole</button>
   {% if preview is not none %}<span class="warn">Simulazione: {{ preview }} movimenti cambierebbero categoria.</span>{% endif %}
 </form>
-<table class="data">
-<thead><tr><th>Prio</th><th>Condizione</th><th>Categoria</th><th>Origine</th><th class="num">Usi</th><th></th></tr></thead>
+<table class="data rules">
+<thead><tr><th class="num">Prio</th><th>Condizione</th><th>Categoria</th><th>Origine</th><th class="num">Usi</th><th></th></tr></thead>
 <tbody>
 {% for r in rules %}
 <tr class="{{ 'off' if not r.enabled }}">
-  <td>{{ r.priority }}</td>
+  <td class="num">{{ r.priority }}</td>
   <td>{{ FIELD_LABELS[r.field] }} {{ MATCH_LABELS[r.match_type] }} <code>{{ r.pattern }}</code>
     <span class="muted">· {{ DIR_LABELS[r.direction] }}{% if r.amount_min_cents %} · ≥ {{ r.amount_min_cents|eur }}{% endif %}{% if r.amount_max_cents %} · ≤ {{ r.amount_max_cents|eur }}{% endif %}</span></td>
   <td>{{ r.cat }}{% if r.to_account %} → {{ r.to_account }}{% endif %}</td>
   <td>{{ {'seed':'iniziale','learned':'imparata','user':'tua'}[r.origin] }}</td>
   <td class="num">{{ r.hit_count }}</td>
   <td class="actions">
-    <form class="inline" method="post" action="/regole/{{ r.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <details class="rowmenu"><summary class="ghost" aria-label="Azioni regola">⋯</summary><div class="rowmenu-pop">
+    <form method="post" action="/regole/{{ r.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
       <button name="action" value="toggle" class="ghost">{{ 'Disattiva' if r.enabled else 'Attiva' }}</button>
-      <button name="action" value="delete" class="ghost danger" data-confirm="Eliminare la regola?">Elimina</button></form>
+      <button name="action" value="delete" class="ghost danger" data-confirm="Eliminare la regola?">Elimina</button></form></div></details>
   </td>
 </tr>
 {% endfor %}

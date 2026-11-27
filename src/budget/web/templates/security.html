@@ -18,16 +18,19 @@
 <div class="card">
   <h2>Verifica in due passaggi</h2>
   <p>Attiva dal {{ (totp_since or '')[:10]|date_it }}. Codici di recupero ancora validi: <strong>{{ left }}</strong>{% if left < 3 %} <span class="err">— rigenerali</span>{% endif %}.</p>
-  <form method="post" action="/sicurezza/codici" class="row">
+  <form method="post" action="/sicurezza/codici" class="subform">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input name="code" inputmode="numeric" placeholder="codice 2FA" required maxlength="7" aria-label="codice 2FA">
-    <button class="ghost" data-confirm="I vecchi codici di recupero smetteranno di funzionare. Continuare?">Nuovi codici di recupero</button>
+    <h3>Nuovi codici di recupero</h3>
+    <div class="row"><input name="code" inputmode="numeric" placeholder="codice 2FA" required maxlength="7" aria-label="codice 2FA">
+    <button data-confirm="I vecchi codici di recupero smetteranno di funzionare. Continuare?">Genera</button></div>
   </form>
-  <form method="post" action="/sicurezza/2fa" class="row">
+  <form method="post" action="/sicurezza/2fa" class="subform">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input name="code" inputmode="numeric" placeholder="codice 2FA" maxlength="7" aria-label="codice 2FA">
+    <h3>Telefono nuovo</h3>
+    <p class="muted small">Riconfigura l'app di autenticazione con il codice attuale o un codice di recupero.</p>
+    <div class="row"><input name="code" inputmode="numeric" placeholder="codice 2FA" maxlength="7" aria-label="codice 2FA">
     <input name="recovery" placeholder="o codice di recupero" aria-label="codice di recupero">
-    <button class="ghost">Telefono nuovo: riconfigura</button>
+    <button>Riconfigura</button></div>
   </form>
 </div>
 </div>
@@ -53,10 +56,10 @@
 
 <section class="card">
   <h2>Blocco geografico (facoltativo)</h2>
-  <form method="post" action="/sicurezza/geo" class="grid">
+  <form method="post" action="/sicurezza/geo" class="grid geoform">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label class="chk"><input type="checkbox" name="enabled" value="1" {{ 'checked' if geo_on }}> Attivo</label>
     <label>Paesi ammessi (codici a 2 lettere, «EU» = Unione Europea) <input name="countries" value="{{ geo_spec }}"></label>
+    <label class="chk"><input type="checkbox" name="enabled" value="1" {{ 'checked' if geo_on }}> Attivo</label>
     <button>Salva</button>
   </form>
   <p class="muted small">Ora risulti in: <strong>{{ my_country or 'sconosciuto' }}</strong>.
@@ -66,8 +69,9 @@
     IP Geolocation by <a href="https://db-ip.com" rel="noreferrer">DB-IP</a> (CC BY 4.0).</p>
 </section>
 
-<section class="card">
-  <div class="cardhead"><h2>Registro degli accessi</h2><a class="ghost" href="/sicurezza?accessi=1000">mostra di più</a></div>
+<details class="card">
+  <summary><strong>Registro degli accessi</strong> <span class="muted">· ultimi {{ attempts|length }} · ora italiana</span></summary>
+  <p class="right"><a class="ghost" href="/sicurezza?accessi=1000">mostra di più</a></p>
   <table class="data"><thead><tr><th>Quando (ora italiana)</th><th>Esito</th><th>Passaggio</th><th>IP</th><th>Paese</th><th>Dispositivo</th><th>Nota</th></tr></thead>
   <tbody>{% for a in attempts %}<tr>
     <td>{{ a.at|dt_local(true) }}</td>
@@ -75,5 +79,5 @@
     <td>{{ {'password':'password','totp':'codice 2FA','recovery':'codice di recupero','geo':'filtro Paese'}.get(a.stage, a.stage) }}</td>
     <td>{{ a.ip_approx }}</td><td>{{ a.country or '—' }}</td><td>{{ a.device }}</td><td class="muted">{{ a.reason }}</td>
   </tr>{% endfor %}</tbody></table>
-</section>
+</details>
 {% endblock %}

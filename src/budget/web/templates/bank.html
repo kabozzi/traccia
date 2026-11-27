@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-{% macro quotacell(qv) %}{% if qv %}<span class="{{ 'warn' if qv.exhausted else 'muted' }}" data-tip="Stima: la banca permette pochi accessi automatici al giorno per conto. Ogni lettura dei movimenti o dei saldi è una richiesta.">richieste nelle ultime 24 ore: <strong>{{ qv.used }} di {{ qv.quota }}</strong>{% if qv.exhausted and qv.free_at %} · libera dalle {{ qv.free_at }}{% endif %}</span>{% if qv.last_limit %}<span class="muted small"> · ultimo blocco della banca: {{ qv.last_limit }}{% if qv.used_at_last_limit is not none %} (dopo {{ qv.used_at_last_limit }} richieste){% endif %}</span>{% endif %}{% endif %}{% endmacro %}
+{% macro quotacell(qv) %}{% if qv %}<span class="{{ 'warn' if qv.exhausted else 'muted' }}" data-tip="Stima: la banca permette pochi accessi automatici al giorno per conto. Ogni lettura dei movimenti o dei saldi è una richiesta."><strong>{{ qv.used }} di {{ qv.quota }}</strong> nelle ultime 24 ore{% if qv.exhausted and qv.free_at %} · libera dalle {{ qv.free_at }}{% endif %}</span>{% if qv.last_limit %}<span class="muted small"> · ultimo blocco della banca: {{ qv.last_limit }}{% if qv.used_at_last_limit is not none %} (dopo {{ qv.used_at_last_limit }} richieste){% endif %}</span>{% endif %}{% endif %}{% endmacro %}
 <h1>Banca</h1>
 {% if not configured %}
 <div class="card"><p class="err">Enable Banking non è configurato: mancano BUDGET_EB_APP_ID o BUDGET_EB_KEY_FILE in .env.</p></div>
@@ -20,34 +20,42 @@
 {% endif %}
 
 {% for c in conns %}
-<div class="card">
-  <div class="cardhead"><h2>{{ c.aspsp_name }}{% if c.mode == 'enrich' %} <span class="muted small">· usato solo per dare il nome agli addebiti «{{ c.aspsp_name }}» sul conto</span>{% endif %}</h2>
-    <span class="{{ 'err' if c.status != 'active' else ('warn' if c.days_left is not none and c.days_left <= 7 else 'muted') }}">
-      {{ {'active':'attivo','pending':'in attesa','expired':'consenso scaduto','revoked':'accesso revocato','error':'errore'}[c.status] }}</span></div>
-  <ul>
-    {% if c.mode == 'enrich' %}<li>Addebiti rinominati finora: <strong>{{ c.enriched }}</strong> · pagamenti letti: {{ c.enrich_total }}</li>
-    {% for a in c.accounts if a.enabled %}<li>{{ quotacell(quota.get(a.id)) }}</li>{% endfor %}{% else %}
-    <li>Conti:
-      <table class="data">{% for a in c.accounts %}<tr class="{{ 'off' if not a.enabled }}">
-        <td>{{ a.name }}{% if a.label %} <span class="muted">· {{ a.label }}</span>{% endif %}</td>
-        <td>{{ 'sincronizzato' if a.enabled else 'non sincronizzato' }}</td>
-        <td>{{ quotacell(quota.get(a.id)) }}</td>
-        <td><form class="inline" method="post" action="/banca/conto/{{ a.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
-          {% if a.enabled %}<button class="ghost" name="enabled" value="0">Disattiva</button>
-          {% else %}<button class="ghost" name="enabled" value="1"
-            {% if a.kind == 'card' %}data-confirm="Le spese della carta arrivano già sul conto come «Addebito Carta». Attivandola le conteresti due volte. Continuare?"{% endif %}>Attiva</button>{% endif %}
-        </form></td></tr>{% endfor %}</table></li>{% endif %}
-    <li>Consenso valido fino al <strong>{{ (c.valid_until or '')[:10]|date_it }}</strong>{% if c.days_left is not none %} ({{ c.days_left }} giorni){% endif %}</li>
-    <li>Ultima sincronizzazione: {{ c.last_success_sync_at|dt_local or 'mai' }} · movimenti coperti fino al {{ (c.last_synced_date or '')|date_it or '—' }}</li>
-    {% if c.last_error %}<li class="err">Ultimo errore: {{ c.last_error }}</li>{% endif %}
-  </ul>
-  <div class="row">
+{% set st = 'crit' if c.status != 'active' else ('warn' if c.days_left is not none and c.days_left <= 7 else 'ok') %}
+<section class="card bankcard">
+  <div class="cardhead"><div><h2>{{ c.aspsp_name }}</h2>
+      {% if c.mode == 'enrich' %}<p class="muted small sub">Usato solo per dare il nome agli addebiti «{{ c.aspsp_name }}» sul conto</p>{% endif %}</div>
+    <span class="pill {{ st }}">{{ {'active':'attivo','pending':'in attesa','expired':'consenso scaduto','revoked':'accesso revocato','error':'errore'}[c.status] }}</span></div>
+  <dl class="facts">
+    <div><dt>Consenso valido fino al</dt><dd>{{ (c.valid_until or '')[:10]|date_it or '—' }}{% if c.days_left is not none %} <span class="{{ 'warn' if st == 'warn' else 'muted' }}">· {{ c.days_left }} giorni</span>{% endif %}</dd></div>
+    <div><dt>Ultima sincronizzazione</dt><dd>{{ c.last_success_sync_at|dt_local or 'mai' }}</dd></div>
+    {% if c.mode == 'enrich' %}
+    <div><dt>Addebiti rinominati</dt><dd>{{ c.enriched }} <span class="muted">su {{ c.enrich_total }} pagamenti letti</span></dd></div>
+    {% else %}
+    <div><dt>Movimenti coperti fino al</dt><dd>{{ (c.last_synced_date or '')|date_it or '—' }}</dd></div>
+    {% endif %}
+  </dl>
+  {% if c.last_error %}<p class="notice err-notice">Ultimo errore: {{ c.last_error }}</p>{% endif %}
+  {% if c.mode == 'enrich' %}
+  {% for a in c.accounts if a.enabled %}<p class="small">{{ quotacell(quota.get(a.id)) }}</p>{% endfor %}
+  {% else %}
+  <table class="data accounts"><thead><tr><th>Conto</th><th>Stato</th><th>Richieste alla banca</th><th></th></tr></thead>
+    <tbody>{% for a in c.accounts %}<tr class="{{ 'off' if not a.enabled }}">
+    <td>{{ a.name }}{% if a.label %} <span class="muted">· {{ a.label }}</span>{% endif %}</td>
+    <td>{{ 'sincronizzato' if a.enabled else 'non sincronizzato' }}</td>
+    <td>{{ quotacell(quota.get(a.id)) }}</td>
+    <td class="actions"><form class="inline" method="post" action="/banca/conto/{{ a.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if a.enabled %}<button class="ghost" name="enabled" value="0">Disattiva</button>
+      {% else %}<button class="ghost" name="enabled" value="1"
+        {% if a.kind == 'card' %}data-confirm="Le spese della carta arrivano già sul conto come «Addebito Carta». Attivandola le conteresti due volte. Continuare?"{% endif %}>Attiva</button>{% endif %}
+    </form></td></tr>{% endfor %}</tbody></table>
+  {% endif %}
+  <div class="row cardfoot">
     {% if c.status == 'active' and c.history_status not in ('ready','in_progress') %}
-    <form method="post" action="/banca/sincronizza" data-busy="Sincronizzazione in corso…"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary">Sincronizza ora</button></form>
+    <form method="post" action="/banca/sincronizza" data-busy="Sincronizzazione in corso…"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="{{ 'primary' if c.mode != 'enrich' }}">Sincronizza ora</button></form>
     {% endif %}
     <a class="ghost" href="/banca/rinnova?c={{ c.id }}">Rinnova consenso</a>
   </div>
-</div>
+</section>
 
 {% if c.history_status in ('ready','in_progress') %}
 <div class="card">
@@ -96,10 +104,10 @@
 {% endif %}
 
 {% if runs %}
-<div class="card"><h2>Ultime sincronizzazioni</h2>
+<details class="card"><summary><strong>Ultime sincronizzazioni</strong> <span class="muted">· {{ runs|length }}</span></summary>
 <table class="data"><thead><tr><th>Quando (ora italiana)</th><th>Tipo</th><th>Periodo</th><th>Esito</th><th class="num">Nuovi</th><th class="num">Già presenti</th><th class="num">Collegati</th></tr></thead>
 <tbody>{% for r in runs %}<tr><td>{{ r.started_at|dt_local }}</td><td>{{ r.kind }}</td><td>{{ (r.date_from or '…')|date_it }} – {{ r.date_to|date_it }}</td>
 <td class="{{ 'err' if r.status == 'error' }}">{{ r.status }}{% if r.error %}: {{ r.error }}{% endif %}</td>
-<td class="num">{{ r.tx_new }}</td><td class="num">{{ r.tx_dup }}</td><td class="num">{{ r.tx_linked }}</td></tr>{% endfor %}</tbody></table></div>
+<td class="num">{{ r.tx_new }}</td><td class="num">{{ r.tx_dup }}</td><td class="num">{{ r.tx_linked }}</td></tr>{% endfor %}</tbody></table></details>
 {% endif %}
 {% endblock %}
