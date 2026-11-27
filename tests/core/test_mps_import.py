@@ -151,3 +151,12 @@ def test_wrong_declared_dimension_is_ignored():
             z.writestr(item, content)
     st = parse_file(data=out.getvalue(), filename="x.xlsx")
     assert len(st.lines) == len(DEFAULT_LINES)
+
+
+def test_giroconto_out_is_expense(conn):
+    giro = ("2026-03-15", "2026-03-15", "Giroconto",
+            f"Giroconto. Bon. Ist. A1 A Favore Persona Finta Iban {OTHER_IBAN} Comm. Bon 0,00 Caus: 048 Giroconto",
+            -100.0)
+    _import(conn, build_mps_xlsx([giro]))
+    row = conn.execute("SELECT t.kind, c.slug FROM transactions t JOIN categories c ON c.id=t.category_id").fetchone()
+    assert row["kind"] == "expense" and row["slug"] == "casa/conto-cointestato"
