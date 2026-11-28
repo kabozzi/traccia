@@ -146,7 +146,18 @@ form.busy button::before { content: ""; width: 10px; height: 10px; border: 2px s
 .top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: var(--s2); height: 52px;
   padding: 0 var(--s3); background: color-mix(in srgb, var(--surface-1) 92%, transparent); border-bottom: 1px solid var(--border);
   -webkit-backdrop-filter: saturate(1.4) blur(10px); backdrop-filter: saturate(1.4) blur(10px); }
-.brand { font-weight: 650; color: var(--text-1); letter-spacing: -.01em; }
+/* marchio «traccia»: icona + scritta (Avenir Next su Mac/iPhone, come nel logo) */
+.brand { display: inline-flex; align-items: center; gap: 9px; color: var(--text-1); }
+.brandmark { display: block; width: 26px; height: 26px; border-radius: 7px; }
+.wordmark { font-family: "Avenir Next", Avenir, "Nunito Sans", system-ui, sans-serif; font-weight: 700;
+  font-size: 20px; letter-spacing: -.01em; line-height: 1; }
+.loginbrand { display: flex; align-items: center; gap: 12px; margin-bottom: var(--s2); }
+.loginbrand img { display: block; border-radius: 12px; }
+.loginbrand h1.wordmark { font-size: 32px; margin: 0; color: #151a24; }
+.loginbrand .tagline { margin: 4px 0 0; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--text-3); }
+:root[data-theme="dark"] .loginbrand h1.wordmark { color: var(--text-1); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .loginbrand h1.wordmark { color: var(--text-1); } }
 .brand:hover { text-decoration: none; }
 .topspacer { flex: 1; }
 .iconbtn { width: 36px; height: 36px; min-height: 0; padding: 0; border-color: transparent; background: transparent;
@@ -187,7 +198,7 @@ svg.ic { width: 20px; height: 20px; flex: none; fill: currentColor; }
 .top .accsel select:focus { box-shadow: none; }
 .top .accsel:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
 @media (max-width: 600px) {
-  .brand { display: none; }                                   /* su iPhone il conto prende il posto del nome */
+  .brand .wordmark { display: none; }                         /* su iPhone resta l'icona, il conto prende lo spazio */
   .topspacer { display: none; }
   .top .accsel { flex: 1; margin-left: var(--s1); }
   .top .accsel select { min-width: 0; max-width: none; width: 100%; }

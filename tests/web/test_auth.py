@@ -59,7 +59,7 @@ def test_every_route_requires_authentication(client):
             continue
         ok = (r.status_code == 303 and r.headers["location"] == "/login") or r.status_code == 403
         assert ok, (method, path, r.status_code)
-        assert "Budget personale" not in r.text and "€" not in r.text
+        assert 'class="sidenav"' not in r.text and "€" not in r.text          # niente pagine dell'app
     assert seen > 40
 
 

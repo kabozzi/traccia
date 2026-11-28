@@ -543,3 +543,17 @@ def test_scroll_lock_is_on_html_not_body(client):
     js = client.get("/static/app.js").text
     assert "html.noscroll { overflow: hidden; }" in css and "body.settings-open { overflow" not in css
     assert 'documentElement.classList.toggle("noscroll"' in js
+
+
+
+def test_traccia_brand_logo_and_icons(client):
+    page = client.get("/login").text
+    assert "<title>traccia</title>" in page and 'class="loginbrand"' in page and "Movimenti · Budget · Analisi" in page
+    assert 'rel="icon" href="/static/traccia-icon.svg"' in page and 'rel="apple-touch-icon"' in page
+    login(client)
+    home = client.get("/").text
+    assert '<img class="brandmark" src="/static/traccia-icon.svg"' in home and '<span class="wordmark">traccia</span>' in home
+    svg = client.get("/static/traccia-icon.svg")
+    assert svg.status_code == 200 and "#315cff" in svg.text and "<script" not in svg.text
+    png = client.get("/static/apple-touch-icon.png")
+    assert png.status_code == 200 and png.content[:8] == b"\x89PNG\r\n\x1a\n"

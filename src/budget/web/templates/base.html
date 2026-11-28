@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="csrf-token" content="{{ csrf }}">
-<title>{% block title %}Budget{% endblock %}</title>
+<title>{% block title %}traccia{% endblock %}</title>
+<link rel="icon" href="/static/traccia-icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="traccia">
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/app.js" defer></script>
 </head>
@@ -15,7 +18,7 @@
 {% if chrome %}
 <header class="top">
   <button type="button" class="iconbtn" id="sidebtn" aria-controls="side" aria-expanded="true" aria-label="Mostra o nascondi il menu">{{ icon('menu') }}</button>
-  <a class="brand" href="/">Budget personale</a>
+  <a class="brand" href="/" aria-label="traccia, panoramica"><img class="brandmark" src="/static/traccia-icon.svg" alt="" width="26" height="26"><span class="wordmark">traccia</span></a>
   {% if nav_accounts %}
   <form class="accsel" method="post" action="/conto">
     <input type="hidden" name="csrf" value="{{ csrf }}">
