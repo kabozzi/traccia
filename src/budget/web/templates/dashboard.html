@@ -15,16 +15,16 @@
 {% endif %}
 <section class="tiles">
   {% if account %}
-  <div class="tile hero"><span class="lbl">{{ 'Saldo' if is_card else ('Disponibile' if account.available_cents is not none else 'Saldo') }} {{ account.name }}</span>
+  <div class="tile hero t-accent"><span class="lbl">{{ 'Saldo' if is_card else ('Disponibile' if account.available_cents is not none else 'Saldo') }} {{ account.name }}</span>
     <span class="big">{{ account.shown_cents|eur }}</span>
     <span class="sub">{% if account.available_cents is not none %}contabile {{ account.balance_cents|eur }}{% if account.pending_cents %} · in attesa {{ account.pending_cents|eur(true) }}{% endif %} · banca al {{ account.available_as_of|date_it }}{% else %}{% if account.iban_masked %}{{ account.iban_masked }}{% endif %}{% if account.bank_balance_as_of %} · banca al {{ account.bank_balance_as_of|date_it }}{% endif %}{% endif %}</span></div>
   {% else %}
-  <div class="tile hero"><span class="lbl">Disponibile totale</span><span class="big">{{ total|eur }}</span>
+  <div class="tile hero t-accent"><span class="lbl">Disponibile totale</span><span class="big">{{ total|eur }}</span>
     <span class="sub">{% for b in balances if not b.settles_to %}{{ b.name }} {{ b.shown_cents|eur }}{% if not loop.last %} · {% endif %}{% endfor %}</span></div>
   {% endif %}
-  <a class="tile link" href="/movimenti?month={{ month }}{% if account %}&account={{ account.id }}{% else %}&account={% endif %}&tipo=entrate"><span class="lbl">Entrate {{ month_label(month) }}</span><span class="big">{{ cur.income_cents|eur }}</span>
+  <a class="tile link t-in" href="/movimenti?month={{ month }}{% if account %}&account={{ account.id }}{% else %}&account={% endif %}&tipo=entrate"><span class="lbl">Entrate {{ month_label(month) }}</span><span class="big">{{ cur.income_cents|eur }}</span>
     <span class="sub">{% if prev.income_cents %}{% set d = ((cur.income_cents - prev.income_cents) * 100 / prev.income_cents)|round|int %}<span class="delta {{ 'good' if d > 0 else ('bad' if d < 0 else '') }}">{{ '%+d'|format(d) }}%</span> · {% endif %}mese prec. {{ prev.income_cents|eur }}</span></a>
-  <a class="tile link" href="/movimenti?month={{ month }}{% if account %}&account={{ account.id }}{% else %}&account={% endif %}&tipo=uscite"><span class="lbl">Uscite {{ month_label(month) }}</span><span class="big">{{ cur.expense_cents|eur }}</span>
+  <a class="tile link t-out" href="/movimenti?month={{ month }}{% if account %}&account={{ account.id }}{% else %}&account={% endif %}&tipo=uscite"><span class="lbl">Uscite {{ month_label(month) }}</span><span class="big">{{ cur.expense_cents|eur }}</span>
     <span class="sub">{% if prev.expense_cents %}{% set d = ((cur.expense_cents - prev.expense_cents) * 100 / prev.expense_cents)|round|int %}<span class="delta {{ 'bad' if d > 0 else ('good' if d < 0 else '') }}">{{ '%+d'|format(d) }}%</span> · {% endif %}mese prec. {{ prev.expense_cents|eur }}</span></a>
 {% if not is_card %}
   <div class="tile"><span class="lbl">Risparmio del mese</span><span class="big">{{ cur.net_cents|eur(true) }}</span>

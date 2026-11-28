@@ -328,6 +328,17 @@ a.tile:hover { border-color: var(--border-strong); text-decoration: none; backgr
 .tile[tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tile.hero .big { font-size: clamp(22px, 2.3vw, 30px); }
 .delta.good { color: var(--ok); } .delta.bad { color: var(--crit); }
+/* riquadri colorati della Panoramica (prova): disponibile in cobalto, entrate in verde, uscite in rosso */
+:root { --tile-accent: #315cff; --tile-in: #15803d; --tile-out: #c62828; }
+.tile.t-accent, .tile.t-in, .tile.t-out { border-color: transparent; color: #fff; }
+.tile.t-accent { background: linear-gradient(135deg, #2c55f5 0%, #315cff 55%, #4673ff 100%); }
+.tile.t-in { background: linear-gradient(135deg, #136f35 0%, var(--tile-in) 60%, #1a8f46 100%); }
+.tile.t-out { background: linear-gradient(135deg, #b02323 0%, var(--tile-out) 60%, #d23a36 100%); }
+.tile.t-accent .lbl, .tile.t-in .lbl, .tile.t-out .lbl,
+.tile.t-accent .sub, .tile.t-in .sub, .tile.t-out .sub { color: rgba(255,255,255,.86); }
+.tile.t-accent .delta, .tile.t-in .delta, .tile.t-out .delta { color: #fff; background: rgba(255,255,255,.18);
+  padding: 0 5px; border-radius: 4px; }
+a.tile.t-accent:hover, a.tile.t-in:hover, a.tile.t-out:hover { filter: brightness(1.06); border-color: transparent; }
 .tile .delta { font-weight: 600; }
 /* previsione: come è calcolata (leggibile anche senza tocco) */
 details.calc { margin-top: 6px; font-size: var(--fs-sm); }
