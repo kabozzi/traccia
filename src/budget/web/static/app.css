@@ -161,7 +161,9 @@ form.busy button::before { content: ""; width: 10px; height: 10px; border: 2px s
   background: var(--surface-1); border-right: 1px solid var(--border); }
 body.side-collapsed .side { display: none; }
 .side, .settings { overscroll-behavior: contain; }            /* scorrere nel menu non fa scorrere la pagina */
-body.side-open, body.settings-open { overflow: hidden; }     /* menu aperto sopra la pagina: la pagina sta ferma */
+/* menu o impostazioni aperti sopra la pagina: la pagina sta ferma. Il blocco va sull'<html> (la radice),
+   non sul <body>: sul body Safari crea un contenitore di scorrimento e barra e menu tornano in cima */
+html.noscroll { overflow: hidden; }
 .shell > main { flex: 1; min-width: 0; }
 
 /* voci di menu (sinistra e impostazioni) */

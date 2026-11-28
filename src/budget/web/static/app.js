@@ -125,7 +125,11 @@
   const small = window.matchMedia("(max-width: 900px)");
   const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
                   set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* modalità privata */ } } };
-  const syncScrim = () => { if (scrim) scrim.hidden = !(body.classList.contains("side-open") || body.classList.contains("settings-open")); };
+  const syncScrim = () => {
+    const over = body.classList.contains("side-open") || body.classList.contains("settings-open");
+    if (scrim) scrim.hidden = !over;
+    document.documentElement.classList.toggle("noscroll", over);
+  };
   const sideState = () => {
     const shown = small.matches ? body.classList.contains("side-open") : !body.classList.contains("side-collapsed");
     sidebtn?.setAttribute("aria-expanded", shown ? "true" : "false");

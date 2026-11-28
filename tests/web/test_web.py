@@ -534,3 +534,12 @@ def test_chrome_colors_slate_light_and_dark(client):
     css = client.get("/static/app.css").text
     assert "--chrome-bg: #1f2937" in css and css.count("--chrome-bg: #273142") == 2   # chiaro + scuro (tema e sistema)
     assert ".top, .side, .settings { color-scheme: dark;" in css
+
+
+
+def test_scroll_lock_is_on_html_not_body(client):
+    """Bloccare lo scorrimento sul <body> fa tornare in cima barra e menu (Safari/Chrome): va sull'<html>."""
+    css = client.get("/static/app.css").text
+    js = client.get("/static/app.js").text
+    assert "html.noscroll { overflow: hidden; }" in css and "body.settings-open { overflow" not in css
+    assert 'documentElement.classList.toggle("noscroll"' in js
