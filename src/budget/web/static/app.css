@@ -32,7 +32,7 @@
   --shadow-pop: 0 6px 20px rgba(0,0,0,.08), 0 1px 3px rgba(0,0,0,.06);
   /* barra, menu e impostazioni: superficie scura propria («ardesia») */
   --chrome-bg: #1f2937; --chrome-bg-2: #2b3646; --chrome-on: #354256; --chrome-border: #2e3a4b;
-  --chrome-text: #ffffff; --chrome-text-2: #e5e7eb; --chrome-muted: #9ca3af; --chrome-accent: #c6f36a;
+  --chrome-text: #ffffff; --chrome-text-2: #e5e7eb; --chrome-muted: #9ca3af; --chrome-accent: #7891ff;
 }
 /* tema scuro: scelto nelle Impostazioni (data-theme sull'html) oppure dal sistema se «Sistema» */
 :root[data-theme="dark"] {
@@ -50,7 +50,7 @@
     --grid: #232325; --axis: #3a3a3e;
     --shadow-pop: 0 8px 24px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.4);
     --chrome-bg: #273142; --chrome-bg-2: #323d50; --chrome-on: #3b4860; --chrome-border: #344055;
-    --chrome-text: #ffffff; --chrome-text-2: #e5e7eb; --chrome-muted: #a3abb8; --chrome-accent: #c6f36a;
+    --chrome-text: #ffffff; --chrome-text-2: #e5e7eb; --chrome-muted: #a3abb8; --chrome-accent: #7891ff;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -68,7 +68,7 @@
     --grid: #232325; --axis: #3a3a3e;
     --shadow-pop: 0 8px 24px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.4);
     --chrome-bg: #273142; --chrome-bg-2: #323d50; --chrome-on: #3b4860; --chrome-border: #344055;
-    --chrome-text: #ffffff; --chrome-text-2: #e5e7eb; --chrome-muted: #a3abb8; --chrome-accent: #c6f36a;
+    --chrome-text: #ffffff; --chrome-text-2: #e5e7eb; --chrome-muted: #a3abb8; --chrome-accent: #7891ff;
   }
 }
 
@@ -268,7 +268,8 @@ details.card[open] > summary { margin-bottom: var(--s3); }
 .sidenav a { color: var(--chrome-text-2); }
 .sidenav a svg.ic { color: var(--chrome-muted); }
 .sidenav a:hover { background: var(--chrome-bg-2); color: var(--chrome-text); }
-.sidenav a.on { background: var(--chrome-on); color: var(--chrome-text); box-shadow: inset 2px 0 0 var(--chrome-accent); }
+.sidenav a.on, .sidenav a.on:hover { background: var(--accent); color: #fff; box-shadow: none; }   /* voce attiva: piena di cobalto */
+.sidenav a.on svg.ic { color: #fff; }
 .sidenav a:hover svg.ic, .sidenav a.on svg.ic { color: var(--chrome-text); }
 .top :focus-visible, .side :focus-visible, .settings :focus-visible { outline-color: var(--chrome-accent); }
 .themepick, .settings .logout { border-top-color: var(--chrome-border); }
@@ -276,7 +277,7 @@ details.card[open] > summary { margin-bottom: var(--s3); }
 .seg3 { background: var(--chrome-bg-2); border-color: var(--chrome-border); }
 .seg3 button { color: var(--chrome-text-2); }
 .seg3 button:hover { background: var(--chrome-on); }
-.seg3 button[aria-pressed="true"] { background: var(--chrome-text-2); color: var(--chrome-bg); box-shadow: none; }
+.seg3 button[aria-pressed="true"], .seg3 button[aria-pressed="true"]:hover { background: var(--accent); color: #fff; box-shadow: none; }
 .settings .logout button { color: var(--chrome-text-2); }
 .settings .logout button:hover { background: var(--chrome-bg-2); color: var(--chrome-text); }
 
