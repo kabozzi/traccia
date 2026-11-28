@@ -275,6 +275,10 @@ def test_trend_average_only_months_with_spending(conn):
     assert by["Casa"]["average"] == 104973 and by["Casa"]["avg_months"] == 3        # (1309,19 + 1040 + 800) / 3
     assert by["Bollette e utenze"]["average"] == 3342 and by["Bollette e utenze"]["avg_months"] == 1
     assert by["Senza categoria"]["average"] == 79431                                 # agosto parziale escluso
+    assert by["Casa"]["vs_prev"] == -23                       # 800 rispetto a 1040: -23%
+    assert by["Bollette e utenze"]["vs_prev"] is None and by["Bollette e utenze"]["vs_prev_new"]   # ottobre 0 → «nuova»
+    ms2, rows2 = category_trend(conn, "2026-09", 3)            # settembre vs agosto parziale: nessun confronto
+    assert {r["name"]: r for r in rows2}["Casa"]["vs_prev"] is None and not {r["name"]: r for r in rows2}["Casa"]["vs_prev_new"]
     with transaction(conn):
         tx(conn, "2026-08-02", -500, "Bar", "bar-e-ristoranti/bar-e-caffe")           # ora agosto è coperto
     assert covered_months(conn, ms) == ["2026-08", "2026-09", "2026-10", "2026-11"]

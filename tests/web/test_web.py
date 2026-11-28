@@ -585,3 +585,12 @@ def test_controls_share_height_and_font(client):
 def test_header_controls_have_no_row_margin(client):
     css = client.get("/static/app.css").text
     assert ".headctl .row, .headctl form { margin: 0; }" in css
+
+
+def test_report_has_month_over_month_column(client):
+    tok = login(client)
+    _import(client, tok)
+    page = client.get("/report?month=2026-04&months=3").text
+    assert "Vs mese prec." in page and "-100%" in page          # aprile senza spesa rispetto a marzo
+    csv = client.get("/report?month=2026-04&months=3&table=categorie&format=csv").content.decode("utf-8-sig")
+    assert "Vs mese prec. %" in csv.splitlines()[0]

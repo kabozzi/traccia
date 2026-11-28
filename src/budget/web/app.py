@@ -697,9 +697,10 @@ def create_app(settings: Settings) -> FastAPI:
                 data = [{**r, "cash": Decimal(r["cash"]) / 100, "electronic": Decimal(r["electronic"]) / 100,
                          "total": Decimal(r["total"]) / 100} for r in split]
             else:
-                cols = [("name", "Categoria")] + [(m, q.month_label(m)) for m in ms] + [("average", "Media"), ("total", "Totale")]
+                cols = [("name", "Categoria")] + [(m, q.month_label(m)) for m in ms] + [("average", "Media"), ("vs_prev", "Vs mese prec. %"), ("total", "Totale")]
                 data = [{"name": r["name"], **{m: Decimal(r["months"][m]) / 100 for m in ms},
-                         "average": Decimal(r["average"]) / 100, "total": Decimal(r["total"]) / 100} for r in trend]
+                         "average": Decimal(r["average"]) / 100, "total": Decimal(r["total"]) / 100,
+                         "vs_prev": r["vs_prev"] if r["vs_prev"] is not None else ("nuova" if r["vs_prev_new"] else "")} for r in trend]
             name = f"report-{table}-{month}.{format}"
             if format == "csv":
                 return Response(to_csv(cols, data), media_type="text/csv; charset=utf-8",

@@ -219,6 +219,16 @@ def category_trend(conn: sqlite3.Connection, end_month: str, months: int = 6,
         d["average"] = round(sum(base) / len(base)) if base else 0
         d["avg_months"] = len(base)
         d["last"] = vals[-1]
+        # ultimo mese rispetto al precedente: solo se il precedente è coperto dai dati (non «n/d» né parziale)
+        prev = vals[-2] if len(vals) > 1 else None
+        d["prev"] = prev
+        d["vs_prev_new"] = False
+        d["vs_prev"] = None
+        if prev is not None and ms[-2] in covered:
+            if prev > 0:
+                d["vs_prev"] = round((vals[-1] - prev) * 100 / prev)
+            elif vals[-1] > 0:
+                d["vs_prev_new"] = True
         out.append(d)
     return ms, sorted(out, key=lambda x: -x["total"])
 
