@@ -162,10 +162,28 @@ def category_tree(conn: sqlite3.Connection, include_inactive: bool = False) -> l
     return parents
 
 
+PARTIAL_FIRST_MONTH_DAY = 5   # se i dati iniziano dopo il 5 del mese, quel primo mese è parziale e non entra nella media
+
+
+def covered_months(conn: sqlite3.Connection, ms: list[str], account_id: int | None = None) -> list[str]:
+    """Mesi del periodo coperti dai dati del conto (o di tutti i conti): esclusi quelli prima del primo
+    movimento e il primo mese se i dati partono a mese inoltrato. Un mese coperto senza spesa conta come zero."""
+    row = conn.execute("SELECT MIN(booking_date) d FROM transactions" + (" WHERE account_id=?" if account_id else ""),
+                       (account_id,) if account_id else ()).fetchone()
+    first = row["d"] if row else None
+    if not first:
+        return []
+    first_month, first_day = first[:7], int(first[8:10])
+    start = first_month if first_day <= PARTIAL_FIRST_MONTH_DAY else shift_month(first_month, 1)
+    return [m for m in ms if m >= start]
+
+
 def category_trend(conn: sqlite3.Connection, end_month: str, months: int = 6,
                    account_id: int | None = None) -> tuple[list[str], list[dict]]:
-    """Spesa netta per categoria principale negli ultimi N mesi. Ritorna (mesi, righe ordinate per totale)."""
+    """Spesa netta per categoria principale negli ultimi N mesi. Ritorna (mesi, righe ordinate per totale).
+    La media («average») è calcolata solo sui mesi coperti dai dati (vedi covered_months)."""
     ms = [shift_month(end_month, -i) for i in range(months - 1, -1, -1)]
+    covered = covered_months(conn, ms, account_id)
     start, _ = month_bounds(ms[0])
     _, end = month_bounds(ms[-1])
     acc = " AND t.account_id = ?" if account_id else ""
@@ -183,7 +201,9 @@ def category_trend(conn: sqlite3.Connection, end_month: str, months: int = 6,
     for d in table.values():
         vals = [d["months"][m] for m in ms]
         d["total"] = sum(vals)
-        d["average"] = int(d["total"] / len(ms))
+        base = [d["months"][m] for m in covered] or vals
+        d["average"] = int(sum(base) / len(base)) if base else 0
+        d["avg_months"] = len(covered) or len(ms)
         d["last"] = vals[-1]
         out.append(d)
     return ms, sorted(out, key=lambda x: -x["total"])

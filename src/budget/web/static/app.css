@@ -493,6 +493,8 @@ svg.donut .donut-sub { fill: var(--text-3); font-size: 11px; }
 
 /* mappa di calore */
 table.heat td.hc a { color: var(--text-1); display: block; }
+table.heat .nodata { color: var(--text-3); opacity: .6; }            /* mesi senza dati del conto: esclusi dalla media */
+table.heat th .avgn { display: block; font-size: var(--fs-xs); color: var(--text-3); font-weight: 400; }
 table.heat td.hc a:hover { text-decoration: none; }
 table.heat td.hc[data-i="1"] { background: var(--heat-1); } table.heat td.hc[data-i="2"] { background: var(--heat-2); }
 table.heat td.hc[data-i="3"] { background: var(--heat-3); } table.heat td.hc[data-i="4"] { background: var(--heat-4); }

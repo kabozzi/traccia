@@ -7,7 +7,7 @@ from budget.core.db.connection import transaction
 from budget.core.planning import recurring as rec
 from budget.core.planning.budgets import BudgetError, budget_messages, budget_status, set_budget
 from budget.core.planning.forecast import month_end_forecast
-from budget.core.reports.queries import cash_vs_electronic, category_trend
+from budget.core.reports.queries import cash_vs_electronic, category_trend, covered_months
 from budget.core.reports.summary import build_summary
 from budget.core.transactions import insert_tx
 
@@ -174,6 +174,7 @@ def test_category_trend_and_cash_split(conn):
     assert ms == ["2026-09", "2026-10", "2026-11"]
     top = rows[0]
     assert top["name"] == "Spesa alimentare" and top["months"]["2026-10"] == 3000 and top["total"] == 8000
+    assert top["average"] == 4000 and top["avg_months"] == 2       # settembre: nessun dato, escluso dalla media
     split = {r["month"]: r for r in cash_vs_electronic(conn, "2026-11", 2)}
     assert split["2026-11"]["cash"] == 1000 and split["2026-11"]["electronic"] == 5000 and split["2026-11"]["cash_pct"] == 17
 
@@ -252,3 +253,24 @@ def test_confirmed_generic_paypal_moves_to_real_merchant(conn):
     rows = conn.execute("SELECT * FROM recurring").fetchall()
     assert st["renamed"] == 1 and len(rows) == 1
     assert (rows[0]["id"], rows[0]["status"], rows[0]["match_value"]) == (rid, "confirmed", "streaming finto ab")
+
+
+
+def test_trend_average_ignores_months_without_data_and_partial_first_month(conn):
+    """Come nella segnalazione: dati dal 31 agosto, Casa solo da settembre. La media è su set-nov (3 mesi),
+    non su 6; un mese coperto senza spesa conta come zero."""
+    with transaction(conn):
+        tx(conn, "2026-08-31", -1000, "Bar", "bar-e-ristoranti/bar-e-caffe")          # primo dato: agosto parziale
+        tx(conn, "2026-09-10", -130919, "Affitto", "casa/affitto-mutuo")
+        tx(conn, "2026-10-10", -104000, "Affitto", "casa/affitto-mutuo")
+        tx(conn, "2026-11-10", -80000, "Affitto", "casa/affitto-mutuo")
+        tx(conn, "2026-11-12", -3342, "Luce", "bollette-e-utenze/luce")
+    ms, rows = category_trend(conn, "2026-11", 6)
+    assert covered_months(conn, ms) == ["2026-09", "2026-10", "2026-11"]
+    by = {r["name"]: r for r in rows}
+    assert by["Casa"]["average"] == 104973                           # (1309,19 + 1040 + 800) / 3
+    assert min(v for v in by["Casa"]["months"].values() if v) >= by["Casa"]["average"] * 0.7
+    assert by["Bollette e utenze"]["average"] == 1114                # 33,42 / 3: set e ott sono zeri veri
+    with transaction(conn):
+        tx(conn, "2026-08-02", -500, "Bar", "bar-e-ristoranti/bar-e-caffe")           # ora agosto è coperto
+    assert covered_months(conn, ms) == ["2026-08", "2026-09", "2026-10", "2026-11"]
