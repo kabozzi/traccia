@@ -16,11 +16,6 @@
 <header class="top">
   <button type="button" class="iconbtn" id="sidebtn" aria-controls="side" aria-expanded="true" aria-label="Mostra o nascondi il menu">{{ icon('menu') }}</button>
   <a class="brand" href="/">Budget personale</a>
-  <span class="topspacer"></span>
-  <button type="button" class="iconbtn" id="setbtn" aria-controls="settings" aria-expanded="false" aria-label="Impostazioni" title="Impostazioni">{{ icon('settings') }}</button>
-</header>
-<div class="shell">
-<aside class="side" id="side" aria-label="Menu principale">
   {% if nav_accounts %}
   <form class="accsel" method="post" action="/conto">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -33,6 +28,11 @@
     <noscript><button class="ghost">Vai</button></noscript>
   </form>
   {% endif %}
+  <span class="topspacer"></span>
+  <button type="button" class="iconbtn" id="setbtn" aria-controls="settings" aria-expanded="false" aria-label="Impostazioni" title="Impostazioni">{{ icon('settings') }}</button>
+</header>
+<div class="shell">
+<aside class="side" id="side" aria-label="Menu principale">
   <nav class="sidenav">
     {% for href, label, ic in [('/', 'Panoramica', 'dashboard'), ('/movimenti', 'Movimenti', 'receipt-long'), ('/contanti', 'Contanti', 'payments'), ('/budget', 'Budget', 'savings'), ('/da-rivedere', 'Da rivedere', 'fact-check'), ('/report', 'Report', 'bar-chart')] %}
     <a href="{{ href }}" class="{{ 'on' if path == href }}"{% if path == href %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a>{% endfor %}

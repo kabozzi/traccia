@@ -151,10 +151,20 @@ svg.ic { width: 20px; height: 20px; flex: none; fill: currentColor; }
 .sidenav a:hover { background: var(--surface-2); color: var(--text-1); text-decoration: none; }
 .sidenav a.on { background: var(--surface-2); color: var(--text-1); font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
 
-/* selettore del conto, in cima al menu */
-.accsel { display: flex; flex-direction: column; gap: 4px; }
-.accsel label { color: var(--text-3); font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; padding-left: 2px; }
-.accsel select { width: 100%; font-weight: 600; background: var(--surface-2); }
+/* selettore del conto: nella barra in alto, sempre visibile */
+.top .accsel { display: flex; align-items: center; gap: 6px; margin-left: var(--s4); padding: 0 4px 0 10px; height: 34px;
+  border: 1px solid var(--border-strong); border-radius: var(--r); background: var(--surface-2); min-width: 0; }
+.top .accsel label { color: var(--text-3); font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+.top .accsel select { border: 0; background: transparent; font-weight: 650; min-width: 140px; max-width: 260px;
+  padding: 4px 22px 4px 2px; min-height: 30px; }
+.top .accsel select:focus { box-shadow: none; }
+.top .accsel:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
+@media (max-width: 600px) {
+  .brand { display: none; }                                   /* su iPhone il conto prende il posto del nome */
+  .topspacer { display: none; }
+  .top .accsel { flex: 1; margin-left: var(--s1); }
+  .top .accsel select { min-width: 0; max-width: none; width: 100%; }
+}
 
 /* pannello Impostazioni (da destra) */
 .settings { position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: 280px; max-width: calc(100vw - 48px);
