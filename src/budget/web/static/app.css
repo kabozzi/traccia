@@ -29,6 +29,9 @@
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
   --fs-xs: 11px; --fs-sm: 12px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 20px; --fs-kpi: 24px;
   --shadow-pop: 0 6px 20px rgba(0,0,0,.08), 0 1px 3px rgba(0,0,0,.06);
+  /* barra, menu e impostazioni: superficie scura propria («ardesia») */
+  --chrome-bg: #1f2937; --chrome-bg-2: #2b3646; --chrome-on: #354256; --chrome-border: #2e3a4b;
+  --chrome-text: #ffffff; --chrome-text-2: #e5e7eb; --chrome-muted: #9ca3af; --chrome-accent: #7fb0ff;
 }
 /* tema scuro: scelto nelle Impostazioni (data-theme sull'html) oppure dal sistema se «Sistema» */
 :root[data-theme="dark"] {
@@ -44,6 +47,8 @@
     --heat-1: #143a6b; --heat-2: #184f95; --heat-3: #1c5cab; --heat-4: #256abf; --heat-5: #2a78d6; --heat-ink: #ffffff; --heat-ink-low: #ffffff;
     --grid: #232325; --axis: #3a3a3e;
     --shadow-pop: 0 8px 24px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.4);
+    --chrome-bg: #273142; --chrome-bg-2: #323d50; --chrome-on: #3b4860; --chrome-border: #344055;
+    --chrome-text: #ffffff; --chrome-text-2: #e5e7eb; --chrome-muted: #a3abb8; --chrome-accent: #7fb0ff;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -59,6 +64,8 @@
     --heat-1: #143a6b; --heat-2: #184f95; --heat-3: #1c5cab; --heat-4: #256abf; --heat-5: #2a78d6; --heat-ink: #ffffff; --heat-ink-low: #ffffff;
     --grid: #232325; --axis: #3a3a3e;
     --shadow-pop: 0 8px 24px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.4);
+    --chrome-bg: #273142; --chrome-bg-2: #323d50; --chrome-on: #3b4860; --chrome-border: #344055;
+    --chrome-text: #ffffff; --chrome-text-2: #e5e7eb; --chrome-muted: #a3abb8; --chrome-accent: #7fb0ff;
   }
 }
 
@@ -221,6 +228,33 @@ details.card > summary { margin: 0; color: var(--text-1); }
 details.card[open] > summary { margin-bottom: var(--s3); }
 .scrollx { overflow-x: auto; }
 .scrolly { max-height: 420px; overflow-y: auto; margin-top: 6px; border: 1px solid var(--border); border-radius: var(--r); }
+
+/* colori di barra, menu e impostazioni (sovrascrivono i neutri qui sopra) */
+.top, .side, .settings { color-scheme: dark; color: var(--chrome-text-2); }
+.top { background: var(--chrome-bg); border-bottom-color: var(--chrome-border); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.side { background: var(--chrome-bg); border-right-color: var(--chrome-border); }
+.settings { background: var(--chrome-bg); border-left-color: var(--chrome-border); }
+.brand, .sethead strong { color: var(--chrome-text); }
+.iconbtn { color: var(--chrome-muted); }
+.iconbtn:hover, .iconbtn[aria-expanded="true"]#setbtn { background: var(--chrome-bg-2); color: var(--chrome-text); }
+.top .accsel { background: var(--chrome-bg-2); border-color: var(--chrome-border); }
+.top .accsel label { color: var(--chrome-muted); }
+.top .accsel select { color: var(--chrome-text); }
+.top .accsel:focus-within { border-color: var(--chrome-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--chrome-accent) 35%, transparent); }
+.sidenav a { color: var(--chrome-text-2); }
+.sidenav a svg.ic { color: var(--chrome-muted); }
+.sidenav a:hover { background: var(--chrome-bg-2); color: var(--chrome-text); }
+.sidenav a.on { background: var(--chrome-on); color: var(--chrome-text); box-shadow: inset 2px 0 0 var(--chrome-accent); }
+.sidenav a:hover svg.ic, .sidenav a.on svg.ic { color: var(--chrome-text); }
+.top :focus-visible, .side :focus-visible, .settings :focus-visible { outline-color: var(--chrome-accent); }
+.themepick, .settings .logout { border-top-color: var(--chrome-border); }
+.themepick .lbl { color: var(--chrome-muted); }
+.seg3 { background: var(--chrome-bg-2); border-color: var(--chrome-border); }
+.seg3 button { color: var(--chrome-text-2); }
+.seg3 button:hover { background: var(--chrome-on); }
+.seg3 button[aria-pressed="true"] { background: var(--chrome-text-2); color: var(--chrome-bg); box-shadow: none; }
+.settings .logout button { color: var(--chrome-text-2); }
+.settings .logout button:hover { background: var(--chrome-bg-2); color: var(--chrome-text); }
 
 /* ============================================================== 5. componenti */
 /* messaggi */

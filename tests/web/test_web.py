@@ -528,3 +528,9 @@ def test_theme_choice_light_dark_system(client):
     assert client.post("/tema", data={"theme": "dark"}).status_code == 403   # senza CSRF
     css = client.get("/static/app.css").text
     assert ':root[data-theme="dark"]' in css and ':root:not([data-theme="light"])' in css and "overflow-x: clip" in css
+
+
+def test_chrome_colors_slate_light_and_dark(client):
+    css = client.get("/static/app.css").text
+    assert "--chrome-bg: #1f2937" in css and css.count("--chrome-bg: #273142") == 2   # chiaro + scuro (tema e sistema)
+    assert ".top, .side, .settings { color-scheme: dark;" in css
