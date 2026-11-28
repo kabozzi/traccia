@@ -213,7 +213,9 @@ def create_app(settings: Settings) -> FastAPI:
 
     def render(request: Request, name: str, **ctx) -> HTMLResponse:
         ctx.setdefault("flash", request.session.pop("flash", None))
-        base = {"csrf": csrf_token(request), "path": request.url.path}
+        theme = request.cookies.get("theme")
+        base = {"csrf": csrf_token(request), "path": request.url.path,
+                "theme": theme if theme in ("light", "dark") else "system"}
         if getattr(request.state, "auth_session_id", None):   # solo per chi ha superato password e 2FA
             base.update(nav_accounts=nav_accounts(), current_account=selected_account(request))
         return templates.TemplateResponse(request, name, {**base, **ctx})
@@ -230,6 +232,18 @@ def create_app(settings: Settings) -> FastAPI:
         return out
 
     # ------------------------------------------------------------- login
+
+    @app.post("/tema", dependencies=[Depends(user), Depends(check_csrf)])
+    def set_theme(request: Request, theme: str = Form(...), back: str = Form("/")):
+        """Tema chiaro / scuro / come il sistema: un cookie per dispositivo, letto dal server (niente lampeggio)."""
+        target = back if back.startswith("/") and not back.startswith("//") else "/"
+        resp = RedirectResponse(target, status_code=303)
+        if theme in ("light", "dark"):
+            resp.set_cookie("theme", theme, max_age=365 * 86400, httponly=True, samesite="strict",
+                            secure=bool(settings.tls_cert) or behind_proxy)
+        else:
+            resp.delete_cookie("theme")
+        return resp
 
     @app.post("/conto", dependencies=[Depends(user), Depends(check_csrf)])
     def choose_account(request: Request, account_id: str = Form(...), back: str = Form("/")):

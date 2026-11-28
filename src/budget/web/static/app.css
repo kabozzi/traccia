@@ -22,6 +22,7 @@
   --series-1: #2a78d6; --series-2: #eb6834;
   --c1: #2a78d6; --c2: #eb6834; --c3: #1baf7a; --c4: #eda100; --c5: #e87ba4; --c6: #008300; --c7: #6250d6; --cother: #a9a8a1;
   --heat-1: #dbe9fb; --heat-2: #b3d0f5; --heat-3: #7fb0ee; --heat-4: #3f8ae3; --heat-5: #256abf; --heat-ink: #ffffff;
+  --heat-ink-low: #141413;
   --grid: #ecebe6; --axis: #d2d1ca;
   /* misure */
   --r: 8px; --r-lg: 10px;
@@ -29,8 +30,8 @@
   --fs-xs: 11px; --fs-sm: 12px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 20px; --fs-kpi: 24px;
   --shadow-pop: 0 6px 20px rgba(0,0,0,.08), 0 1px 3px rgba(0,0,0,.06);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
+/* tema scuro: scelto nelle Impostazioni (data-theme sull'html) oppure dal sistema se «Sistema» */
+:root[data-theme="dark"] {
     color-scheme: dark;
     --page: #0f0f10; --surface-1: #161617; --surface-2: #1f1f21;
     --border: #2a2a2d; --border-strong: #3a3a3e;
@@ -40,7 +41,22 @@
     --review-bg: #241f12; --notice-bg: #211e17;
     --series-1: #3987e5; --series-2: #d95926;
     --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #c98500; --c5: #d55181; --c6: #0ca30c; --c7: #9085e9; --cother: #6b6a65;
-    --heat-1: #143a6b; --heat-2: #184f95; --heat-3: #1c5cab; --heat-4: #256abf; --heat-5: #2a78d6; --heat-ink: #ffffff;
+    --heat-1: #143a6b; --heat-2: #184f95; --heat-3: #1c5cab; --heat-4: #256abf; --heat-5: #2a78d6; --heat-ink: #ffffff; --heat-ink-low: #ffffff;
+    --grid: #232325; --axis: #3a3a3e;
+    --shadow-pop: 0 8px 24px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.4);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0f0f10; --surface-1: #161617; --surface-2: #1f1f21;
+    --border: #2a2a2d; --border-strong: #3a3a3e;
+    --text-1: #ededeb; --text-2: #b5b4ae; --text-3: #85847f;
+    --accent: #3987e5; --focus: rgba(57,135,229,.45);
+    --ok: #3fb25a; --warn: #f0b429; --warn-fill: #d99a06; --crit: #ef6b6b; --review: #d99a06;
+    --review-bg: #241f12; --notice-bg: #211e17;
+    --series-1: #3987e5; --series-2: #d95926;
+    --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #c98500; --c5: #d55181; --c6: #0ca30c; --c7: #9085e9; --cother: #6b6a65;
+    --heat-1: #143a6b; --heat-2: #184f95; --heat-3: #1c5cab; --heat-4: #256abf; --heat-5: #2a78d6; --heat-ink: #ffffff; --heat-ink-low: #ffffff;
     --grid: #232325; --axis: #3a3a3e;
     --shadow-pop: 0 8px 24px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.4);
   }
@@ -48,7 +64,7 @@
 
 /* ============================================================== 2. base */
 * { box-sizing: border-box; }
-html, body { overflow-x: hidden; }
+html, body { overflow-x: clip; }   /* «clip» e non «hidden»: con hidden barra e menu non restano fermi */
 body { margin: 0; background: var(--page); color: var(--text-1);
   font: var(--fs-md)/1.45 -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
   font-variant-numeric: tabular-nums;            /* cifre in colonna ovunque */
@@ -137,6 +153,8 @@ form.busy button::before { content: ""; width: 10px; height: 10px; border: 2px s
   display: flex; flex-direction: column; gap: var(--s4); padding: var(--s4) var(--s3);
   background: var(--surface-1); border-right: 1px solid var(--border); }
 body.side-collapsed .side { display: none; }
+.side, .settings { overscroll-behavior: contain; }            /* scorrere nel menu non fa scorrere la pagina */
+body.side-open, body.settings-open { overflow: hidden; }     /* menu aperto sopra la pagina: la pagina sta ferma */
 .shell > main { flex: 1; min-width: 0; }
 
 /* voci di menu (sinistra e impostazioni) */
@@ -172,7 +190,16 @@ svg.ic { width: 20px; height: 20px; flex: none; fill: currentColor; }
   background: var(--surface-1); border-left: 1px solid var(--border-strong); box-shadow: var(--shadow-pop); }
 .settings[hidden] { display: none; }
 .sethead { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 4px 10px; }
-.settings .logout { margin-top: auto; border-top: 1px solid var(--border); padding-top: var(--s3); }
+.themepick { margin-top: auto; border-top: 1px solid var(--border); padding: var(--s3) 4px 0; }
+.themepick .lbl { display: block; font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+  color: var(--text-3); margin: 0 0 6px 6px; }
+.seg3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border: 1px solid var(--border-strong);
+  border-radius: var(--r); background: var(--surface-2); }
+.seg3 button { min-height: 30px; padding: 4px 6px; border: 0; background: transparent; color: var(--text-2); font-size: 13px; }
+.seg3 button:hover { background: var(--surface-1); }
+.seg3 button[aria-pressed="true"] { background: var(--surface-1); color: var(--text-1); font-weight: 600;
+  box-shadow: 0 0 0 1px var(--border-strong); }
+.settings .logout { margin-top: 0; border-top: 1px solid var(--border); padding-top: var(--s3); }
 .settings .logout button { width: 100%; justify-content: flex-start; color: var(--text-2); }
 .scrim { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.28); }
 .scrim[hidden] { display: none; }
@@ -408,7 +435,7 @@ table.heat td.hc[data-i="1"] { background: var(--heat-1); } table.heat td.hc[dat
 table.heat td.hc[data-i="3"] { background: var(--heat-3); } table.heat td.hc[data-i="4"] { background: var(--heat-4); }
 table.heat td.hc[data-i="5"] { background: var(--heat-5); }
 table.heat td.hc[data-i="4"] a, table.heat td.hc[data-i="5"] a { color: var(--heat-ink); }
-@media (prefers-color-scheme: dark) { table.heat td.hc[data-i] a { color: var(--heat-ink); } table.heat td.hc[data-i="0"] a { color: var(--text-2); } }
+table.heat td.hc[data-i="1"] a, table.heat td.hc[data-i="2"] a, table.heat td.hc[data-i="3"] a { color: var(--heat-ink-low); }
 
 /* ============================================================== 7. pagine */
 /* budget */

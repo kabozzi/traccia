@@ -509,3 +509,22 @@ def test_menu_icons_are_local_and_all_defined(client):
     defined = set(re.findall(r'<symbol id="(i-[a-z-]+)"', sprite.text))
     assert used <= defined, used - defined
     assert "fonts.googleapis" not in page and "https://" not in re.sub(r'href="https://db-ip\.com"', "", page.split("<main>")[0])
+
+
+def test_theme_choice_light_dark_system(client):
+    tok = login(client)
+    page = client.get("/").text
+    assert "<html lang=\"it\">" in page and 'value="system" aria-pressed="true"' in page
+    r = client.post("/tema", data={"csrf": tok, "theme": "dark", "back": "/movimenti?month=2026-03"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/movimenti?month=2026-03"
+    assert "theme=dark" in r.headers["set-cookie"] and "httponly" in r.headers["set-cookie"].lower()
+    page = client.get("/").text
+    assert '<html lang="it" data-theme="dark">' in page and 'value="dark" aria-pressed="true"' in page
+    client.post("/tema", data={"csrf": tok, "theme": "light", "back": "//altro-sito.example"})
+    assert 'data-theme="light"' in client.get("/").text
+    r = client.post("/tema", data={"csrf": tok, "theme": "system", "back": "//altro-sito.example"}, follow_redirects=False)
+    assert r.headers["location"] == "/"                      # niente reindirizzamenti verso altri siti
+    assert "data-theme" not in client.get("/").text.split(">")[1]
+    assert client.post("/tema", data={"theme": "dark"}).status_code == 403   # senza CSRF
+    css = client.get("/static/app.css").text
+    assert ':root[data-theme="dark"]' in css and ':root:not([data-theme="light"])' in css and "overflow-x: clip" in css
