@@ -562,7 +562,7 @@ def test_traccia_brand_logo_and_icons(client):
 def test_brand_colors_cobalt_and_acid(client):
     css = client.get("/static/app.css").text
     assert "--accent: #315cff" in css and css.count("--link: #7891ff") == 2     # link schiariti in scuro (leggibili)
-    assert css.count("--chrome-accent: #7891ff") == 3 and "--series-1: #2a78d6" in css   # grafici invariati
+    assert css.count("--chrome-accent: #7891ff") == 3 and "--series-1: #0a9aa0" in css and "--series-2: #d97706" in css
     assert ".sidenav a.on, .sidenav a.on:hover { background: linear-gradient(90deg, #2c55f5" in css   # voce attiva sfumata
 
 
