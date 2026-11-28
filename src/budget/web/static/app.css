@@ -268,7 +268,11 @@ details.card[open] > summary { margin-bottom: var(--s3); }
 .sidenav a { color: var(--chrome-text-2); }
 .sidenav a svg.ic { color: var(--chrome-muted); }
 .sidenav a:hover { background: var(--chrome-bg-2); color: var(--chrome-text); }
-.sidenav a.on, .sidenav a.on:hover { background: var(--accent); color: #fff; box-shadow: none; }   /* voce attiva: piena di cobalto */
+/* voci a tutta larghezza: dal bordo sinistro del menu fin quasi a destra, angoli vivi */
+.side .sidenav a, .settings .sidenav a { margin-left: calc(-1 * var(--s3)); margin-right: -6px; padding-left: calc(var(--s3) + 10px);
+  border-radius: 0; }
+/* voce attiva: sfumatura lieve di cobalto (più scuro dove c'è la scritta, più chiaro verso destra) */
+.sidenav a.on, .sidenav a.on:hover { background: linear-gradient(90deg, #2c55f5 0%, #315cff 45%, #4a78ff 100%); color: #fff; box-shadow: none; }
 .sidenav a.on svg.ic { color: #fff; }
 .sidenav a:hover svg.ic, .sidenav a.on svg.ic { color: var(--chrome-text); }
 .top :focus-visible, .side :focus-visible, .settings :focus-visible { outline-color: var(--chrome-accent); }
