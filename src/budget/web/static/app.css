@@ -14,7 +14,8 @@
   /* testo: tre livelli */
   --text-1: #141413; --text-2: #55544f; --text-3: #8b8a84;
   /* interazione */
-  --accent: #2a78d6; --accent-ink: #ffffff; --focus: rgba(42,120,214,.35);
+  --accent: #315cff; --accent-ink: #ffffff; --focus: rgba(49,92,255,.30);   /* cobalto del marchio traccia */
+  --link: #315cff;
   /* segnali */
   --ok: #17803a; --warn: #9a6100; --warn-fill: #e3a008; --crit: #c93838; --review: #e3a008;
   --review-bg: #fdf7e7; --notice-bg: #f7f3ea;
@@ -31,7 +32,7 @@
   --shadow-pop: 0 6px 20px rgba(0,0,0,.08), 0 1px 3px rgba(0,0,0,.06);
   /* barra, menu e impostazioni: superficie scura propria («ardesia») */
   --chrome-bg: #1f2937; --chrome-bg-2: #2b3646; --chrome-on: #354256; --chrome-border: #2e3a4b;
-  --chrome-text: #ffffff; --chrome-text-2: #e5e7eb; --chrome-muted: #9ca3af; --chrome-accent: #7fb0ff;
+  --chrome-text: #ffffff; --chrome-text-2: #e5e7eb; --chrome-muted: #9ca3af; --chrome-accent: #c6f36a;
 }
 /* tema scuro: scelto nelle Impostazioni (data-theme sull'html) oppure dal sistema se «Sistema» */
 :root[data-theme="dark"] {
@@ -39,7 +40,8 @@
     --page: #0f0f10; --surface-1: #161617; --surface-2: #1f1f21;
     --border: #2a2a2d; --border-strong: #3a3a3e;
     --text-1: #ededeb; --text-2: #b5b4ae; --text-3: #85847f;
-    --accent: #3987e5; --focus: rgba(57,135,229,.45);
+    --accent: #315cff; --focus: rgba(120,145,255,.45);
+    --link: #7891ff;                                   /* cobalto schiarito: leggibile come testo sul fondo scuro */
     --ok: #3fb25a; --warn: #f0b429; --warn-fill: #d99a06; --crit: #ef6b6b; --review: #d99a06;
     --review-bg: #241f12; --notice-bg: #211e17;
     --series-1: #3987e5; --series-2: #d95926;
@@ -48,7 +50,7 @@
     --grid: #232325; --axis: #3a3a3e;
     --shadow-pop: 0 8px 24px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.4);
     --chrome-bg: #273142; --chrome-bg-2: #323d50; --chrome-on: #3b4860; --chrome-border: #344055;
-    --chrome-text: #ffffff; --chrome-text-2: #e5e7eb; --chrome-muted: #a3abb8; --chrome-accent: #7fb0ff;
+    --chrome-text: #ffffff; --chrome-text-2: #e5e7eb; --chrome-muted: #a3abb8; --chrome-accent: #c6f36a;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -56,7 +58,8 @@
     --page: #0f0f10; --surface-1: #161617; --surface-2: #1f1f21;
     --border: #2a2a2d; --border-strong: #3a3a3e;
     --text-1: #ededeb; --text-2: #b5b4ae; --text-3: #85847f;
-    --accent: #3987e5; --focus: rgba(57,135,229,.45);
+    --accent: #315cff; --focus: rgba(120,145,255,.45);
+    --link: #7891ff;                                   /* cobalto schiarito: leggibile come testo sul fondo scuro */
     --ok: #3fb25a; --warn: #f0b429; --warn-fill: #d99a06; --crit: #ef6b6b; --review: #d99a06;
     --review-bg: #241f12; --notice-bg: #211e17;
     --series-1: #3987e5; --series-2: #d95926;
@@ -65,7 +68,7 @@
     --grid: #232325; --axis: #3a3a3e;
     --shadow-pop: 0 8px 24px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.4);
     --chrome-bg: #273142; --chrome-bg-2: #323d50; --chrome-on: #3b4860; --chrome-border: #344055;
-    --chrome-text: #ffffff; --chrome-text-2: #e5e7eb; --chrome-muted: #a3abb8; --chrome-accent: #7fb0ff;
+    --chrome-text: #ffffff; --chrome-text-2: #e5e7eb; --chrome-muted: #a3abb8; --chrome-accent: #c6f36a;
   }
 }
 
@@ -76,7 +79,7 @@ body { margin: 0; background: var(--page); color: var(--text-1);
   font: var(--fs-md)/1.45 -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
   font-variant-numeric: tabular-nums;            /* cifre in colonna ovunque */
   -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
-a { color: var(--accent); text-decoration: none; }
+a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 2px; }
 main { max-width: 1180px; margin: 0 auto; padding: var(--s5) 20px 48px; }
 h1 { font-size: var(--fs-xl); font-weight: 600; letter-spacing: -.015em; line-height: 1.25; margin: 0 0 var(--s4); }
@@ -120,7 +123,7 @@ button.ghost:hover, a.ghost:hover { background: var(--surface-2); color: var(--t
 button.danger, a.danger { color: var(--crit); }
 button.danger:hover { background: color-mix(in srgb, var(--crit) 10%, transparent); color: var(--crit); }
 button:disabled { opacity: .5; cursor: not-allowed; }
-.linkbtn { display: inline; min-height: 0; background: none; border: 0; padding: 0 2px; color: var(--accent);
+.linkbtn { display: inline; min-height: 0; background: none; border: 0; padding: 0 2px; color: var(--link);
   font-size: inherit; font-weight: 500; cursor: pointer; }
 .linkbtn:hover { background: none; text-decoration: underline; }
 .linkbtn:disabled { opacity: .5; }
@@ -370,7 +373,7 @@ main > table.data th { background: var(--surface-1); }
 th.sortable a { color: inherit; display: inline-flex; gap: 4px; align-items: center; }
 th.sortable a:hover { color: var(--text-1); text-decoration: none; }
 th.sortable .arrow { color: var(--border-strong); font-size: 9px; }
-th.sortable.on { color: var(--text-1); } th.sortable.on .arrow { color: var(--accent); }
+th.sortable.on { color: var(--text-1); } th.sortable.on .arrow { color: var(--link); }
 th.num.sortable a { justify-content: flex-end; width: 100%; }
 .sortsel { display: none; }
 
@@ -413,7 +416,7 @@ table.prevtable { table-layout: auto; }
 table.prevtable th:nth-child(n) { width: auto; }
 tr.occrow td { padding-top: 0; }
 table.data tr:has(+ tr.occrow) td { border-bottom: 0; }
-details.occ summary { color: var(--accent); font-size: var(--fs-sm); margin-top: 2px; }
+details.occ summary { color: var(--link); font-size: var(--fs-sm); margin-top: 2px; }
 
 /* grafico entrate/uscite */
 svg.chart { width: 100%; height: auto; display: block; }
@@ -572,7 +575,7 @@ dl.stats .warn dd { color: var(--warn); } dl.stats .crit dd { color: var(--crit)
 /* report */
 table.rules code { white-space: normal; word-break: break-all; }
 table.rules td:nth-child(3) { min-width: 140px; }
-a.textlink { color: var(--text-1); } a.textlink:hover { color: var(--accent); }
+a.textlink { color: var(--text-1); } a.textlink:hover { color: var(--link); }
 .split .stack { background: var(--surface-2); border-radius: 4px; }
 .split .seg + .seg { border-radius: 0 4px 4px 0; }
 

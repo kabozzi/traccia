@@ -557,3 +557,9 @@ def test_traccia_brand_logo_and_icons(client):
     assert svg.status_code == 200 and "#315cff" in svg.text and "<script" not in svg.text
     png = client.get("/static/apple-touch-icon.png")
     assert png.status_code == 200 and png.content[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_brand_colors_cobalt_and_acid(client):
+    css = client.get("/static/app.css").text
+    assert "--accent: #315cff" in css and css.count("--link: #7891ff") == 2     # link schiariti in scuro (leggibili)
+    assert css.count("--chrome-accent: #c6f36a") == 3 and "--series-1: #2a78d6" in css   # grafici invariati
