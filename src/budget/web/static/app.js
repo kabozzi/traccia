@@ -117,13 +117,42 @@
   syncFilters();
   narrow.addEventListener?.("change", syncFilters);
 
-  // Menu su telefono
-  const menubtn = document.getElementById("menubtn"), navwrap = document.getElementById("navwrap");
-  menubtn?.addEventListener("click", () => {
-    const open = navwrap.classList.toggle("open");
-    menubtn.setAttribute("aria-expanded", open ? "true" : "false");
-    menubtn.textContent = open ? "✕" : "☰";
+  // Menu a sinistra (☰) e pannello Impostazioni (⚙). Su schermo grande il menu è fisso e si può nascondere
+  // (la scelta resta su questo dispositivo); su telefono si apre sopra la pagina.
+  const body = document.body, scrim = document.getElementById("scrim");
+  const sidebtn = document.getElementById("sidebtn"), setbtn = document.getElementById("setbtn");
+  const settings = document.getElementById("settings");
+  const small = window.matchMedia("(max-width: 900px)");
+  const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+                  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* modalità privata */ } } };
+  const syncScrim = () => { if (scrim) scrim.hidden = !(body.classList.contains("side-open") || body.classList.contains("settings-open")); };
+  const sideState = () => {
+    const shown = small.matches ? body.classList.contains("side-open") : !body.classList.contains("side-collapsed");
+    sidebtn?.setAttribute("aria-expanded", shown ? "true" : "false");
+  };
+  if (store.get("budget.side") === "hidden") body.classList.add("side-collapsed");
+  sideState();
+  sidebtn?.addEventListener("click", () => {
+    if (small.matches) body.classList.toggle("side-open");
+    else store.set("budget.side", body.classList.toggle("side-collapsed") ? "hidden" : "shown");
+    sideState(); syncScrim();
   });
+  const setSettings = open => {
+    if (!settings) return;
+    settings.hidden = !open; body.classList.toggle("settings-open", open);
+    setbtn?.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) settings.querySelector("a, button")?.focus();
+    syncScrim();
+  };
+  setbtn?.addEventListener("click", () => setSettings(settings.hidden));
+  document.getElementById("setclose")?.addEventListener("click", () => { setSettings(false); setbtn?.focus(); });
+  scrim?.addEventListener("click", () => { body.classList.remove("side-open"); setSettings(false); sideState(); });
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    if (settings && !settings.hidden) { setSettings(false); setbtn?.focus(); }
+    if (body.classList.contains("side-open")) { body.classList.remove("side-open"); sideState(); syncScrim(); }
+  });
+  small.addEventListener?.("change", () => { body.classList.remove("side-open"); sideState(); syncScrim(); });
 
   // Selettore del conto: cambia subito al cambio di selezione
   document.querySelectorAll("select.autosubmit").forEach(sel => sel.addEventListener("change", () => sel.form.submit()));

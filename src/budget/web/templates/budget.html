@@ -3,51 +3,29 @@
 {% block content %}
 <div class="head">
   <h1>Budget · {{ month_label(month) }}{% for a in nav_accounts if a.id == current_account %} · {{ a.name }}{% endfor %}</h1>
-  {{ monthnav("/budget?month=", month, data_months, this_month) }}
+  <div class="row headctl"><a class="ghost" href="/budget/imposta?month={{ month }}">Imposta budget</a>
+  {{ monthnav("/budget?month=", month, data_months, this_month) }}</div>
 </div>
 <section class="tiles">
   <div class="tile"><span class="lbl">Budget del mese</span><span class="big">{{ budget_total|eur }}</span>
     <span class="sub">somma dei budget impostati</span></div>
   <div class="tile"><span class="lbl">Speso nelle categorie con budget</span><span class="big">{{ spent_total|eur }}</span>
-    <span class="sub">{% if budget_total %}{{ (spent_total * 100 / budget_total)|round|int }}% del budget{% endif %}</span></div>
+    <span class="sub">{% if budget_total %}{{ (spent_total * 100 / budget_total)|round|int }}% del budget{% else %}nessun budget impostato{% endif %}</span></div>
   <div class="tile"><span class="lbl">Uscite totali del mese</span><span class="big">{{ month_expense|eur }}</span>
     <span class="sub">anche categorie senza budget</span></div>
 </section>
-<p class="muted">Scrivi l'importo mensile e premi Invio. Il budget vale da {{ month_label(month) }} in poi, finché non lo cambi.
-  Lascia vuoto (o 0) per toglierlo da questo mese. Il budget di una categoria principale comprende tutte le sue sottocategorie.
-  Avviso all'80% e al 100%.</p>
-{% macro brow(c, is_parent) %}
-  {% set b = by_cat.get((c.id, acc_id)) or by_cat.get((c.id, 0)) %}
-  <div class="brow {{ 'parent' if is_parent }}" id="cat-{{ c.id }}">
-    <span class="bname">{{ c.name }}</span>
-    <span class="bbar">{% if b %}{% include "_meter.html" %}{% endif %}</span>
-    <span class="bspent num">{% if b %}{{ b.spent_cents|eur }} / {{ b.limit_cents|eur }}{% endif %}</span>
-    <form class="inline" method="post" action="/budget">
-      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="category_id" value="{{ c.id }}">
-      <input type="hidden" name="valid_from" value="{{ month }}">
-      <input type="hidden" name="account_id" value="{{ b.account_id if b else 0 }}">
-      <input class="bamount" name="amount" inputmode="decimal" placeholder="€ / mese" aria-label="budget mensile {{ c.name }}"
-             value="{{ (b.limit_cents|eur(false)) if b else '' }}">
-    </form>
-  </div>
-{% endmacro %}
 
 <section class="card">
-  <h2>Budget attivi</h2>
-  {% set ns = namespace(any=false) %}
-  {% for p in tree %}{% for c in [p] + p.children %}
-    {% if by_cat.get((c.id, acc_id)) or by_cat.get((c.id, 0)) %}{% set ns.any = true %}
-      {% if c.id != p.id %}<div class="muted small bparent">{{ p.name }}</div>{% endif %}{{ brow(c, c.id == p.id) }}{% endif %}
-  {% endfor %}{% endfor %}
-  {% if not ns.any %}<p class="muted">Nessun budget impostato. Aprili qui sotto: scrivi l'importo accanto alla categoria e premi Invio.</p>{% endif %}
+  <div class="cardhead"><h2>Andamento per categoria</h2><span class="muted small">avviso all'80% e al 100%</span></div>
+  {% if statuses %}
+  <div class="blist">{% for b in statuses %}
+    <a class="brow view" href="/movimenti?month={{ month }}&category={{ b.category_id }}{% if acc_id %}&account={{ acc_id }}{% endif %}">
+      <span class="bname">{{ b.category }}</span><span class="bbar">{% include "_meter.html" %}</span>
+      <span class="bspent num">{{ b.spent_cents|eur }} / {{ b.limit_cents|eur }}</span>
+      <span class="bleft num {{ 'err' if b.limit_cents - b.spent_cents < 0 }}">{% if b.limit_cents >= b.spent_cents %}restano {{ (b.limit_cents - b.spent_cents)|eur }}{% else %}oltre di {{ (b.spent_cents - b.limit_cents)|eur }}{% endif %}</span>
+    </a>{% endfor %}</div>
+  {% else %}
+  <p class="muted">Nessun budget per {{ month_label(month) }}. <a href="/budget/imposta?month={{ month }}">Impostalo</a>: scrivi l'importo mensile accanto alle categorie.</p>
+  {% endif %}
 </section>
-
-<details class="card" {{ 'open' if not ns.any }}>
-  <summary><strong>Aggiungi un budget</strong> <span class="muted">· tutte le categorie di spesa</span></summary>
-  {% for p in tree %}
-  <div class="budgetcat">
-    {% for c in [p] + p.children %}{% if not (by_cat.get((c.id, acc_id)) or by_cat.get((c.id, 0))) %}{{ brow(c, c.id == p.id) }}{% endif %}{% endfor %}
-  </div>
-  {% endfor %}
-</details>
 {% endblock %}

@@ -255,13 +255,20 @@ def test_chart_months_are_links(client):
 def test_budget_page_set_and_show(client):
     tok = login(client)
     _import(client, tok)
-    page = client.get("/budget?month=2026-03").text
+    view = client.get("/budget?month=2026-03").text
+    assert "Nessun budget per mar 26" in view and 'href="/budget/imposta?month=2026-03"' in view
+    assert 'name="amount"' not in view                                    # la pagina Budget è solo da consultare
+    page = client.get("/budget/imposta?month=2026-03").text
     cid = re.search(r'name="category_id" value="(\d+)">\s*<input type="hidden" name="valid_from" value="2026-03">'
                     r'\s*<input type="hidden" name="account_id" value="0">\s*<input class="bamount" name="amount"[^>]*'
                     r'aria-label="budget mensile Spesa alimentare"', page).group(1)
     r = client.post("/budget", data={"csrf": tok, "category_id": cid, "amount": "50", "valid_from": "2026-03",
-                                     "account_id": "0"}, follow_redirects=True)
+                                     "account_id": "0"}, follow_redirects=False)
+    assert r.headers["location"] == f"/budget/imposta?month=2026-03#cat-{cid}"   # si torna alla categoria
+    r = client.get(r.headers["location"].split("#")[0])
     assert "Budget impostato: 50,00 €" in r.text and "⚠ 90%" in r.text          # 45,20 su 50
+    view = client.get("/budget?month=2026-03").text
+    assert "45,20 € / 50,00 €" in view and "restano 4,80 €" in view
     home = client.get("/?month=2026-03").text
     assert "Budget · mar 26" in home and "45,20 € / 50,00 €" in home and "style=" not in home
     r = client.post("/budget", data={"csrf": tok, "category_id": cid, "amount": "", "valid_from": "2026-04",
@@ -404,7 +411,14 @@ def test_month_picker_everywhere_and_account_notice(client):
     other = client.get("/movimenti?account=").text      # tutti i conti mentre in alto è scelto MPS
     assert "Stai guardando un conto diverso" in other and "Torna a MPS" in other
     nav = client.get("/").text
-    assert "Quotidiano" in nav and "Analisi e impostazioni" in nav and 'aria-current="page"' in nav
+    side = nav[nav.index('class="sidenav"'):nav.index("</aside>")]
+    order = re.findall(r'<a href="([^"]+)"', side)
+    assert order == ["/", "/movimenti", "/contanti", "/budget", "/da-rivedere", "/report"]
+    sett = nav[nav.index('id="settings"'):]
+    assert re.findall(r'<a href="([^"]+)"', sett) == ["/budget/imposta", "/ricorrenze", "/banca", "/importa",
+                                                     "/categorie", "/regole", "/sicurezza"]
+    assert 'id="settings" hidden' in nav.replace('aria-label="Impostazioni" ', '') and 'action="/logout"' in sett
+    assert 'aria-current="page"' in side and 'id="sidebtn"' in nav and 'id="setbtn"' in nav
     cash = client.get("/contanti").text
     m = re.search(r'href="/movimenti\?account=(\d+)">Movimenti', cash)
     assert m and m.group(1) in re.search(r'<option value="(\d+)"[^>]*>Contanti</option>', nav).group(0)
@@ -457,7 +471,7 @@ def test_no_inline_style_script_or_handlers_on_any_page(client):
     client.post("/importa/conferma", data={"csrf": tok})
     client.post("/contanti", data={"csrf": tok, "action": "add", "text": "3,30 caffè ieri"})
     pages = ["/", "/?month=2026-03", "/movimenti", "/movimenti?month=2026-03&tipo=uscite", "/da-rivedere",
-             "/budget", "/ricorrenze", "/report?month=2026-03", "/contanti", "/banca", "/importa", "/categorie",
+             "/budget", "/budget/imposta", "/ricorrenze", "/report?month=2026-03", "/contanti", "/banca", "/importa", "/categorie",
              "/regole", "/sicurezza"]
     for url in pages:
         r = client.get(url)

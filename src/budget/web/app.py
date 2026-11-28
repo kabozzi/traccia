@@ -51,7 +51,7 @@ def local_dt(value: str | None, seconds: bool = False) -> str:
     return d.astimezone().strftime("%d/%m/%Y %H:%M" + (":%S" if seconds else ""))
 
 
-ACCOUNT_PAGES = ("/", "/movimenti", "/da-rivedere", "/budget", "/ricorrenze", "/report")   # pagine che seguono il conto scelto
+ACCOUNT_PAGES = ("/", "/movimenti", "/da-rivedere", "/budget", "/budget/imposta", "/ricorrenze", "/report")   # pagine che seguono il conto scelto
 
 
 class LoginRequired(Exception):
@@ -584,22 +584,28 @@ def create_app(settings: Settings) -> FastAPI:
 
 
     # ------------------------------------------------------------- budget
-    @app.get("/budget", response_class=HTMLResponse, dependencies=[Depends(user)])
-    def budget_page(request: Request, month: str | None = None, conn=Depends(get_conn)):
+    def _budget_ctx(request: Request, conn, month: str | None) -> dict:
         from budget.core.planning.budgets import budget_status
 
         month = month or date.today().strftime("%Y-%m")
         acc_id = selected_account(request)
         statuses = budget_status(conn, month, acc_id)
-        by_cat = {(b.category_id, b.account_id): b for b in statuses}
-        tree = [p for p in q.category_tree(conn) if p["kind"] == "expense"]
         totals = q.monthly_totals(conn, month, 1, account_id=acc_id)[0]
-        return render(request, "budget.html", month=month, prev_month=q.shift_month(month, -1),
-                      next_month=q.shift_month(month, 1), statuses=statuses, by_cat=by_cat, tree=tree,
-                      budget_total=sum(b.limit_cents for b in statuses),
-                      spent_total=sum(b.spent_cents for b in statuses), month_expense=totals.expense_cents,
-                      acc_id=acc_id or 0, data_months=",".join(q.months_with_data(conn, acc_id)),
-                      this_month=date.today().strftime("%Y-%m"))
+        return dict(month=month, prev_month=q.shift_month(month, -1), next_month=q.shift_month(month, 1),
+                    statuses=statuses, by_cat={(b.category_id, b.account_id): b for b in statuses},
+                    tree=[p for p in q.category_tree(conn) if p["kind"] == "expense"],
+                    budget_total=sum(b.limit_cents for b in statuses),
+                    spent_total=sum(b.spent_cents for b in statuses), month_expense=totals.expense_cents,
+                    acc_id=acc_id or 0, data_months=",".join(q.months_with_data(conn, acc_id)),
+                    this_month=date.today().strftime("%Y-%m"))
+
+    @app.get("/budget", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def budget_page(request: Request, month: str | None = None, conn=Depends(get_conn)):
+        return render(request, "budget.html", **_budget_ctx(request, conn, month))
+
+    @app.get("/budget/imposta", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def budget_settings(request: Request, month: str | None = None, conn=Depends(get_conn)):
+        return render(request, "budget_set.html", **_budget_ctx(request, conn, month))
 
     @app.post("/budget", dependencies=[Depends(user), Depends(check_csrf)])
     def budget_set(request: Request, category_id: int = Form(...), amount: str = Form(""),
@@ -613,7 +619,7 @@ def create_app(settings: Settings) -> FastAPI:
             flash(request, "Budget rimosso da questo mese." if cents == 0 else f"Budget impostato: {format_eur(cents)} al mese.")
         except (BudgetError, AmountError, ValueError) as exc:
             flash(request, f"Budget non salvato: {exc}", "err")
-        return RedirectResponse(f"/budget?month={valid_from}#cat-{category_id}", status_code=303)
+        return RedirectResponse(f"/budget/imposta?month={valid_from}#cat-{category_id}", status_code=303)
 
     # ------------------------------------------------------------- ricorrenze
     @app.get("/ricorrenze", response_class=HTMLResponse, dependencies=[Depends(user)])

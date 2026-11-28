@@ -10,12 +10,20 @@
 <script src="/static/app.js" defer></script>
 </head>
 <body>
-{% if not path.startswith('/login') %}
+{% set chrome = not path.startswith('/login') %}
+{% if chrome %}
 <header class="top">
+  <button type="button" class="iconbtn" id="sidebtn" aria-controls="side" aria-expanded="true" aria-label="Mostra o nascondi il menu">☰</button>
+  <a class="brand" href="/">Budget personale</a>
+  <span class="topspacer"></span>
+  <button type="button" class="iconbtn" id="setbtn" aria-controls="settings" aria-expanded="false" aria-label="Impostazioni" title="Impostazioni">⚙</button>
+</header>
+<div class="shell">
+<aside class="side" id="side" aria-label="Menu principale">
   {% if nav_accounts %}
   <form class="accsel" method="post" action="/conto">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="back" value="{{ path if path in ('/', '/movimenti', '/da-rivedere', '/budget', '/ricorrenze', '/report') else '/' }}">
+    <input type="hidden" name="back" value="{{ path if path in ('/', '/movimenti', '/da-rivedere', '/budget', '/budget/imposta', '/ricorrenze', '/report') else '/' }}">
     <label for="account_id">Conto</label>
     <select id="account_id" name="account_id" class="autosubmit">
       {% for a in nav_accounts %}<option value="{{ a.id }}" {{ 'selected' if current_account == a.id }}>{{ a.name }}</option>{% endfor %}
@@ -24,27 +32,30 @@
     <noscript><button class="ghost">Vai</button></noscript>
   </form>
   {% endif %}
-  <button type="button" class="menubtn" id="menubtn" aria-controls="navwrap" aria-expanded="false" aria-label="Menu">☰</button>
-  <div class="navwrap" id="navwrap">
-  <nav aria-label="Menu principale">
-    {% set groups = [
-      ('Quotidiano', [('/', 'Panoramica'), ('/movimenti', 'Movimenti'), ('/da-rivedere', 'Da rivedere'), ('/contanti', 'Contanti')]),
-      ('Analisi e impostazioni', [('/budget', 'Budget'), ('/ricorrenze', 'Ricorrenze'), ('/report', 'Report'), ('/banca', 'Banca'),
-        ('/importa', 'Importa'), ('/categorie', 'Categorie'), ('/regole', 'Regole'), ('/sicurezza', 'Sicurezza')]),
-    ] %}
-    {% for gname, items in groups %}
-    <div class="navgroup"><span class="navlabel">{{ gname }}</span>
-      {% for href, label in items %}<a href="{{ href }}" class="{{ 'on' if (path == href or (href == '/sicurezza' and path.startswith('/sicurezza'))) }}"{% if path == href %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
-    </div>{% endfor %}
+  <nav class="sidenav">
+    {% for href, label in [('/', 'Panoramica'), ('/movimenti', 'Movimenti'), ('/contanti', 'Contanti'), ('/budget', 'Budget'), ('/da-rivedere', 'Da rivedere'), ('/report', 'Report')] %}
+    <a href="{{ href }}" class="{{ 'on' if path == href }}"{% if path == href %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
   </nav>
-  <form class="logout" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Esci</button></form>
-  </div>
-</header>
+</aside>
 {% endif %}
 <main>
 {% if flash %}<div class="flash {{ flash.kind }}">{{ flash.msg }}</div>{% endif %}
 {% block content %}{% endblock %}
 </main>
+{% if chrome %}
+</div>
+<aside class="settings" id="settings" aria-label="Impostazioni" hidden>
+  <div class="sethead"><strong>Impostazioni</strong>
+    <button type="button" class="iconbtn" id="setclose" aria-label="Chiudi le impostazioni">✕</button></div>
+  <nav class="sidenav">
+    {% for href, label in [('/budget/imposta', 'Imposta budget'), ('/ricorrenze', 'Ricorrenze'), ('/banca', 'Banca'), ('/importa', 'Importa'), ('/categorie', 'Categorie'), ('/regole', 'Regole'), ('/sicurezza', 'Sicurezza')] %}
+    {% set on = path == href or (href == '/sicurezza' and path.startswith('/sicurezza')) %}
+    <a href="{{ href }}" class="{{ 'on' if on }}"{% if on %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+  </nav>
+  <form class="logout" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Esci</button></form>
+</aside>
+<div class="scrim" id="scrim" hidden></div>
+{% endif %}
 <div id="tip" class="tip" hidden></div>
 </body>
 </html>
