@@ -195,9 +195,21 @@
       e.stopPropagation(); year += parseInt(b.dataset.step, 10); draw();
     }));
     const close = () => { mpop.hidden = true; mbtn.setAttribute("aria-expanded", "false"); };
+    // il pannello si apre sotto il pulsante e viene spostato quanto basta per restare dentro lo schermo
+    // (su iPhone il pulsante del mese è a sinistra: allineato a destra usciva dal bordo)
+    const fitPop = () => {
+      const base = mpop.parentElement.offsetWidth - mpop.offsetWidth;   // allineato a destra del pulsante
+      mpop.style.right = "auto"; mpop.style.left = base + "px";
+      const vw = document.documentElement.clientWidth, m = 8, r = mpop.getBoundingClientRect();
+      let shift = 0;
+      if (r.right > vw - m) shift = vw - m - r.right;
+      if (r.left + shift < m) shift = m - r.left;
+      mpop.style.left = (base + shift) + "px";
+    };
+    window.addEventListener("resize", () => { if (!mpop.hidden) fitPop(); });
     mbtn.addEventListener("click", e => {
       e.stopPropagation();
-      if (mpop.hidden) { year = parseInt(cur.slice(0, 4), 10); draw(); mpop.hidden = false; mbtn.setAttribute("aria-expanded", "true"); }
+      if (mpop.hidden) { year = parseInt(cur.slice(0, 4), 10); draw(); mpop.hidden = false; mbtn.setAttribute("aria-expanded", "true"); fitPop(); }
       else close();
     });
     mpop.addEventListener("click", e => e.stopPropagation());

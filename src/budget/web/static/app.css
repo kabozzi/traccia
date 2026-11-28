@@ -602,7 +602,7 @@ a.textlink { color: var(--text-1); } a.textlink:hover { color: var(--link); }
   /* intestazioni e selettore mese */
   .head { gap: var(--s2); margin-bottom: var(--s3); }
   .headctl { width: 100%; justify-content: space-between; }
-  .monthpop { right: -8px; width: min(280px, calc(100vw - 24px)); }
+  .monthpop { width: min(280px, calc(100vw - 16px)); }
   .syncline { margin-top: calc(-1 * var(--s2)); }
 
   /* riquadri: due per riga */

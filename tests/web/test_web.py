@@ -563,3 +563,9 @@ def test_brand_colors_cobalt_and_acid(client):
     css = client.get("/static/app.css").text
     assert "--accent: #315cff" in css and css.count("--link: #7891ff") == 2     # link schiariti in scuro (leggibili)
     assert css.count("--chrome-accent: #c6f36a") == 3 and "--series-1: #2a78d6" in css   # grafici invariati
+
+
+
+def test_month_popup_is_kept_inside_the_screen(client):
+    js = client.get("/static/app.js").text
+    assert "const fitPop" in js and "fitPop();" in js and "clientWidth" in js
