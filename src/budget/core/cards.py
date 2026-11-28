@@ -53,7 +53,9 @@ def settlement_category_id(conn: sqlite3.Connection) -> int | None:
 def is_settlement_sql(alias: str = "t") -> str:
     """Condizione SQL: il movimento è un addebito mensile della carta su un conto bancario."""
     cid = "(SELECT id FROM categories WHERE slug='%s')" % SETTLEMENT_SLUG
-    return f"(lower(COALESCE({alias}.bank_category,'')) LIKE '{SETTLEMENT_LIKE}' OR {alias}.category_id = {cid})"
+    # COALESCE: con categoria mancante il confronto darebbe NULL e «NOT (…)» escluderebbe anche movimenti normali
+    return (f"(lower(COALESCE({alias}.bank_category,'')) LIKE '{SETTLEMENT_LIKE}'"
+            f" OR COALESCE({alias}.category_id, -1) = COALESCE({cid}, -2))")
 
 
 def link_cards(conn: sqlite3.Connection) -> list[str]:
@@ -98,6 +100,8 @@ class PendingDebit:
     debit_date: date           # data prevista (o oggi, se la data prevista è passata e l'addebito non è arrivato)
     amount_cents: int          # negativo: spesa prevista
     late: bool = False         # data prevista passata, addebito non ancora visto sul conto
+    estimate: bool = False     # stima dagli estratti passati (la carta non fornisce i suoi movimenti)
+    account_id: int | None = None   # conto su cui arriva l'addebito
 
 
 SETTLE_WINDOW_DAYS = 45    # oltre questi giorni dalla data prevista, un ciclo senza addebito non è più una previsione
@@ -148,6 +152,49 @@ def pending(conn: sqlite3.Connection, card_id: int, today: date | None = None) -
     return out
 
 
+ESTIMATE_LAST_N = 3
+
+
+def estimated_debits(conn: sqlite3.Connection, account_id: int | None, today: date | None = None) -> list[PendingDebit]:
+    """Quando i movimenti della carta non sono disponibili: addebito del mese stimato come media degli ultimi
+    estratti addebitati sul conto, previsto al giorno abituale. Compare dal 1° del mese finché non arriva
+    l'addebito vero (o «atteso a giorni» se tarda)."""
+    today = today or date.today()
+    if account_id:
+        banks = [account_id]
+    else:
+        banks = [r[0] for r in conn.execute(
+            f"SELECT DISTINCT t.account_id FROM transactions t JOIN accounts a ON a.id=t.account_id"
+            f" WHERE a.kind='bank' AND a.is_active=1 AND t.amount_cents < 0 AND {is_settlement_sql('t')}")]
+    out = []
+    for b in banks:
+        if has_linked_card(conn, b):
+            continue   # c'è una carta con i suoi movimenti: la previsione usa gli acquisti veri
+        rows = conn.execute(
+            f"SELECT booking_date, amount_cents FROM transactions t WHERE account_id=? AND amount_cents < 0"
+            f" AND {is_settlement_sql('t')} AND booking_date <= ? ORDER BY booking_date DESC",
+            (b, today.isoformat())).fetchall()
+        if len(rows) < 2:
+            continue   # servono almeno due estratti per una stima
+        day = int(median(int(r["booking_date"][8:10]) for r in rows))
+        expected = date(today.year, today.month, min(day, calendar.monthrange(today.year, today.month)[1]))
+        arrived = any(abs((date.fromisoformat(r["booking_date"]) - expected).days) <= MATCH_TOLERANCE_DAYS
+                      for r in rows)
+        if arrived:
+            continue   # l'addebito di questo mese è già sul conto
+        if today > expected + timedelta(days=MATCH_TOLERANCE_DAYS):
+            continue   # troppo oltre il giorno abituale senza addebito: questo mese probabilmente non c'è estratto
+        last = [r["amount_cents"] for r in rows[:ESTIMATE_LAST_N]]
+        amount = round(sum(last) / len(last))
+        prev = (today.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+        late = expected < today
+        name = conn.execute("SELECT name FROM accounts WHERE kind='card' AND settles_to_account_id=? LIMIT 1",
+                            (b,)).fetchone()
+        out.append(PendingDebit(None, (name[0] if name else "Carta"), prev, today if late else expected, amount,
+                                late, True, b))
+    return out
+
+
 def pending_for(conn: sqlite3.Connection, account_id: int | None, today: date | None = None) -> list[PendingDebit]:
     """Addebiti futuri delle carte: per un conto bancario quelli delle sue carte, per «Tutti i conti» tutti."""
     q = f"SELECT id FROM accounts WHERE kind='card' AND is_active=1 AND settles_to_account_id IS NOT NULL AND {_HAS_TX}"
@@ -158,6 +205,7 @@ def pending_for(conn: sqlite3.Connection, account_id: int | None, today: date | 
     out = []
     for (cid,) in conn.execute(q, params).fetchall():
         out += pending(conn, cid, today)
+    out += estimated_debits(conn, account_id, today)   # carte senza movimenti: stima dagli estratti passati
     return sorted(out, key=lambda p: p.debit_date)
 
 

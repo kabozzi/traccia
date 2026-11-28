@@ -73,8 +73,8 @@ def variable_daily_spend(conn: sqlite3.Connection, account_id: int | None, today
         params.append(account_id)
     else:
         q += exclude_cards_sql("")
-    if has_linked_card(conn, account_id):   # l'addebito della carta è previsto a parte (acquisti non ancora addebitati)
-        q += " AND NOT " + is_settlement_sql("transactions")
+    # l'addebito della carta è previsto a parte (dagli acquisti o, senza movimenti della carta, dagli estratti passati)
+    q += " AND NOT " + is_settlement_sql("transactions")
     rows = conn.execute(q, params).fetchall()
     if not rows:
         return 0
@@ -106,7 +106,7 @@ def month_end_forecast(conn: sqlite3.Connection, account_id: int | None, today: 
     cards, settle_cat = settled_card_ids(conn), settlement_category_id(conn)
     if not account_id:   # «Tutti i conti»: le ricorrenze sulle carte sono già nei loro addebiti
         occ = [o for o in occ if conn.execute("SELECT account_id FROM recurring WHERE id=?", (o.recurring_id,)).fetchone()[0] not in cards]
-    if has_linked_card(conn, account_id):   # l'addebito mensile della carta è previsto dagli acquisti, non come ricorrenza
+    if settle_cat:   # l'addebito mensile della carta è previsto a parte, non come ricorrenza
         occ = [o for o in occ if conn.execute("SELECT category_id FROM recurring WHERE id=?", (o.recurring_id,)).fetchone()[0] != settle_cat]
     rec_in = sum(o.amount_cents for o in occ if o.amount_cents > 0)
     rec_out = sum(o.amount_cents for o in occ if o.amount_cents < 0)

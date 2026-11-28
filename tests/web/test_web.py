@@ -632,3 +632,28 @@ def test_card_account_pages(client):
     assert "Carta in addebito" in client.get("/").text
     mov = client.get("/movimenti?account=").text
     assert "Qui non compaiono gli acquisti di" in mov and "Negozio Finto" not in mov
+
+
+def test_estimated_card_debit_tile(client):
+    from datetime import date as _d
+
+    from budget.core import cards
+    from budget.core.db.connection import connect, transaction
+    from tests.core.test_planning import tx
+    tok = login(client)
+    _import(client, tok)
+    c = connect(client.app.state.settings.db_path)
+    t = _d.today()
+    m1 = (t.replace(day=1) - __import__("datetime").timedelta(days=40)).replace(day=10)
+    m2 = (t.replace(day=1) - __import__("datetime").timedelta(days=10)).replace(day=10)
+    with transaction(c):
+        c.execute("INSERT INTO accounts(name, kind, sort_order, is_active) VALUES ('Carta ****0531','card',6,1)")
+        for d in (m1, m2):
+            s = tx(c, d.isoformat(), -4000, "Mps", "finanza/saldo-carta-di-credito")
+            c.execute("UPDATE transactions SET bank_category='Addebito Carta Monte dei Paschi' WHERE id=?", (s,))
+        cards.link_cards(c)
+        expected = cards.pending_for(c, 1)
+    c.close()
+    home = client.get("/").text
+    if expected:   # se oggi è prima (o poco dopo) del giorno abituale: stima visibile
+        assert "Carta in addebito · stima" in home and "media ultimi estratti" in home and "&category=" in home

@@ -299,6 +299,7 @@ def create_app(settings: Settings) -> FastAPI:
 
         return render(
             request, "dashboard.html", forecast=forecast, budgets=budgets[:6], card_due=card_due, is_card=is_card,
+            settle_cat=_cards.settlement_category_id(conn),
             sync=bank_status_line(conn, settings, acc_id), donut=donut, donut_rows=donut_rows, slots=slots, month=month, prev_month=q.shift_month(month, -1),
             next_month=q.shift_month(month, 1), balances=shown, total=acc.total_shown(shown),
             account=shown[0] if acc_id and shown else None,

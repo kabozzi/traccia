@@ -105,3 +105,37 @@ def test_unused_card_does_not_hide_bank_debits(conn):
     assert not cards.has_linked_card(conn, 1) and cards.settled_card_ids(conn) == set()
     assert cards.pending_for(conn, 1, date(2026, 11, 28)) == []
     assert monthly_totals(conn, "2026-10", 1)[0].expense_cents == 4999          # resta spesa in «Tutti i conti»
+
+
+
+def test_estimated_debit_from_past_statements_when_card_has_no_movements(conn):
+    """Carta senza movimenti (come la carta rinnovata): l'addebito del mese è stimato dalla media degli ultimi
+    3 estratti, previsto al giorno abituale, dal 1° del mese finché non arriva l'addebito vero."""
+    from budget.core.planning.forecast import variable_daily_spend
+    with transaction(conn):
+        conn.execute("INSERT INTO accounts(name, kind, sort_order, is_active) VALUES ('Carta ****0531','card',6,1)")
+        for d, c in (("2026-09-16", -499), ("2026-10-15", -18650), ("2026-11-16", -4549)):
+            s = tx(conn, d, c, "Mps", "finanza/saldo-carta-di-credito")
+            conn.execute("UPDATE transactions SET bank_category='Addebito Carta Monte dei Paschi' WHERE id=?", (s,))
+        tx(conn, "2026-11-20", -1500, "Bar", None)                     # spesa normale senza categoria
+        cards.link_cards(conn)
+    # 5 dicembre: addebito di dicembre stimato il 16/12, media degli ultimi 3 estratti
+    p = cards.pending_for(conn, 1, date(2026, 12, 5))
+    assert len(p) == 1 and p[0].estimate and p[0].debit_date == date(2026, 12, 16)
+    assert p[0].amount_cents == round((-499 - 18650 - 4549) / 3) and p[0].card == "Carta MPS"
+    assert month_end_forecast(conn, 1, date(2026, 12, 5)).card_cents == p[0].amount_cents
+    assert cards.pending_for(conn, None, date(2026, 12, 5)) == p          # anche in «Tutti i conti»
+    # 28 novembre: l'addebito di novembre è già arrivato → nessuna stima
+    assert cards.pending_for(conn, 1, date(2026, 11, 28)) == []
+    # gli addebiti della carta non entrano nella spesa variabile (sono previsti a parte), le spese normali sì
+    assert variable_daily_spend(conn, 1, date(2026, 11, 28)) == round(1500 / 30)
+
+
+
+def test_estimate_disappears_if_no_debit_this_month(conn):
+    with transaction(conn):
+        for d in ("2026-09-16", "2026-10-15"):
+            s = tx(conn, d, -4000, "Mps", "finanza/saldo-carta-di-credito")
+            conn.execute("UPDATE transactions SET bank_category='Addebito Carta Monte dei Paschi' WHERE id=?", (s,))
+    assert cards.pending_for(conn, 1, date(2026, 11, 20))[0].late         # 4 giorni dopo il 16: atteso a giorni
+    assert cards.pending_for(conn, 1, date(2026, 11, 29)) == []           # 13 giorni dopo: nessun estratto questo mese
