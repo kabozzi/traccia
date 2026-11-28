@@ -11,12 +11,13 @@
 </head>
 <body>
 {% set chrome = not path.startswith('/login') %}
+{% macro icon(name) %}<svg class="ic" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-{{ name }}"></use></svg>{% endmacro %}
 {% if chrome %}
 <header class="top">
-  <button type="button" class="iconbtn" id="sidebtn" aria-controls="side" aria-expanded="true" aria-label="Mostra o nascondi il menu">☰</button>
+  <button type="button" class="iconbtn" id="sidebtn" aria-controls="side" aria-expanded="true" aria-label="Mostra o nascondi il menu">{{ icon('menu') }}</button>
   <a class="brand" href="/">Budget personale</a>
   <span class="topspacer"></span>
-  <button type="button" class="iconbtn" id="setbtn" aria-controls="settings" aria-expanded="false" aria-label="Impostazioni" title="Impostazioni">⚙</button>
+  <button type="button" class="iconbtn" id="setbtn" aria-controls="settings" aria-expanded="false" aria-label="Impostazioni" title="Impostazioni">{{ icon('settings') }}</button>
 </header>
 <div class="shell">
 <aside class="side" id="side" aria-label="Menu principale">
@@ -33,8 +34,8 @@
   </form>
   {% endif %}
   <nav class="sidenav">
-    {% for href, label in [('/', 'Panoramica'), ('/movimenti', 'Movimenti'), ('/contanti', 'Contanti'), ('/budget', 'Budget'), ('/da-rivedere', 'Da rivedere'), ('/report', 'Report')] %}
-    <a href="{{ href }}" class="{{ 'on' if path == href }}"{% if path == href %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+    {% for href, label, ic in [('/', 'Panoramica', 'dashboard'), ('/movimenti', 'Movimenti', 'receipt-long'), ('/contanti', 'Contanti', 'payments'), ('/budget', 'Budget', 'savings'), ('/da-rivedere', 'Da rivedere', 'fact-check'), ('/report', 'Report', 'bar-chart')] %}
+    <a href="{{ href }}" class="{{ 'on' if path == href }}"{% if path == href %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a>{% endfor %}
   </nav>
 </aside>
 {% endif %}
@@ -46,13 +47,13 @@
 </div>
 <aside class="settings" id="settings" aria-label="Impostazioni" hidden>
   <div class="sethead"><strong>Impostazioni</strong>
-    <button type="button" class="iconbtn" id="setclose" aria-label="Chiudi le impostazioni">✕</button></div>
+    <button type="button" class="iconbtn" id="setclose" aria-label="Chiudi le impostazioni">{{ icon('close') }}</button></div>
   <nav class="sidenav">
-    {% for href, label in [('/budget/imposta', 'Imposta budget'), ('/ricorrenze', 'Ricorrenze'), ('/banca', 'Banca'), ('/importa', 'Importa'), ('/categorie', 'Categorie'), ('/regole', 'Regole'), ('/sicurezza', 'Sicurezza')] %}
+    {% for href, label, ic in [('/budget/imposta', 'Imposta budget', 'tune'), ('/ricorrenze', 'Ricorrenze', 'event-repeat'), ('/banca', 'Banca', 'account-balance'), ('/importa', 'Importa', 'upload-file'), ('/categorie', 'Categorie', 'category'), ('/regole', 'Regole', 'rule'), ('/sicurezza', 'Sicurezza', 'shield')] %}
     {% set on = path == href or (href == '/sicurezza' and path.startswith('/sicurezza')) %}
-    <a href="{{ href }}" class="{{ 'on' if on }}"{% if on %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+    <a href="{{ href }}" class="{{ 'on' if on }}"{% if on %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a>{% endfor %}
   </nav>
-  <form class="logout" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">Esci</button></form>
+  <form class="logout" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">{{ icon('logout') }}<span>Esci</span></button></form>
 </aside>
 <div class="scrim" id="scrim" hidden></div>
 {% endif %}

@@ -497,3 +497,15 @@ def test_movements_filter_summary_and_single_account_column(client):
     page = client.get("/movimenti?month=2026-03&tipo=uscite&text=bar&sort=importo&dir=asc").text
     assert "solo uscite · «bar» · ordinati per importo ↑" in page
     assert 'class="data tx"' in client.get("/movimenti?account=").text   # tutti i conti: colonna visibile
+
+
+def test_menu_icons_are_local_and_all_defined(client):
+    login(client)
+    page = client.get("/").text
+    used = set(re.findall(r'href="/static/icons\.svg#(i-[a-z-]+)"', page))
+    assert len(used) >= 15
+    sprite = client.get("/static/icons.svg")
+    assert sprite.status_code == 200 and "svg" in sprite.headers["content-type"]
+    defined = set(re.findall(r'<symbol id="(i-[a-z-]+)"', sprite.text))
+    assert used <= defined, used - defined
+    assert "fonts.googleapis" not in page and "https://" not in re.sub(r'href="https://db-ip\.com"', "", page.split("<main>")[0])

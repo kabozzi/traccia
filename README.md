@@ -139,6 +139,13 @@ $G compute ssh budget-vm --zone us-central1-a --tunnel-through-iap -- 'cd ~/budg
 - Il blocco geografico si aggira con una VPN e la localizzazione degli IP può sbagliare.
 - Gli avvisi via email richiedono la password per le app di Gmail in `.env` sulla macchina; senza, restano nel log e nel registro *Sicurezza*.
 
+## Icone
+
+Le icone del menu sono **Material Symbols Outlined** di Google (licenza Apache 2.0, testo in
+`src/budget/web/static/icons-LICENSE.txt`), copiate una volta come tracciati SVG in `static/icons.svg`:
+nessun font o file viene caricato da internet. Per aggiungerne una, scarica l'SVG `<nome>_24px.svg` da
+`google/material-design-icons/symbols/web/<nome>/materialsymbolsoutlined/` e aggiungi un `<symbol id="i-<nome>">`.
+
 ## Test
 
 ```bash

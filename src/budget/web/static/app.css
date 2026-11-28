@@ -141,7 +141,13 @@ body.side-collapsed .side { display: none; }
 
 /* voci di menu (sinistra e impostazioni) */
 .sidenav { display: flex; flex-direction: column; gap: 2px; }
-.sidenav a { display: block; padding: 7px 10px; border-radius: 6px; color: var(--text-2); font-weight: 500; }
+.sidenav a { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 6px; color: var(--text-2); font-weight: 500; }
+/* icone Material Symbols Outlined (file locale static/icons.svg): prendono il colore del testo */
+svg.ic { width: 20px; height: 20px; flex: none; fill: currentColor; }
+.sidenav a svg.ic { color: var(--text-3); }
+.sidenav a:hover svg.ic, .sidenav a.on svg.ic { color: var(--text-1); }
+.iconbtn svg.ic { width: 22px; height: 22px; }
+.settings .logout button { gap: 10px; }
 .sidenav a:hover { background: var(--surface-2); color: var(--text-1); text-decoration: none; }
 .sidenav a.on { background: var(--surface-2); color: var(--text-1); font-weight: 600; box-shadow: inset 2px 0 0 var(--accent); }
 
