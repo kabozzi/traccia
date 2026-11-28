@@ -44,9 +44,9 @@
   {% endif %}
   {% if card_due %}{% set nd = card_due[0] %}
   <a class="tile link" href="/movimenti?account={{ nd.card_id }}&month={{ nd.cycle_month }}"
-     data-tip="{% for p in card_due %}{{ p.card }}: acquisti di {{ month_label(p.cycle_month) }} {{ p.amount_cents|eur }}, addebito previsto il {{ p.debit_date.strftime('%d/%m') }}{% if not loop.last %} · {% endif %}{% endfor %}">
+     data-tip="{% for p in card_due %}{{ p.card }}: acquisti di {{ month_label(p.cycle_month) }} {{ p.amount_cents|eur }}, {% if p.late %}addebito atteso a giorni{% else %}addebito previsto il {{ p.debit_date.strftime('%d/%m') }}{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}">
     <span class="lbl">{{ 'Da addebitare' if is_card else 'Carta in addebito' }}</span><span class="big">{{ (card_due|sum(attribute='amount_cents'))|eur }}</span>
-    <span class="sub">{% if is_card %}acquisti non ancora addebitati · {% else %}{{ nd.card }} · {% endif %}il {{ nd.debit_date.strftime('%d/%m') }}{% if card_due|length > 1 %} e oltre{% endif %} →</span></a>
+    <span class="sub">{% if is_card %}acquisti non ancora addebitati · {% else %}{{ nd.card }} · {% endif %}{% if nd.late %}addebito atteso a giorni{% else %}il {{ nd.debit_date.strftime('%d/%m') }}{% endif %}{% if card_due|length > 1 %} e oltre{% endif %} →</span></a>
   {% endif %}
   <a class="tile link" href="/da-rivedere"><span class="lbl">Da rivedere</span><span class="big">{{ review }}</span>
     <span class="sub">movimenti da confermare →</span></a>

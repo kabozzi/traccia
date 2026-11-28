@@ -92,12 +92,34 @@ class PendingDebit:
     card_id: int
     card: str
     cycle_month: str
-    debit_date: date
+    debit_date: date           # data prevista (o oggi, se la data prevista è passata e l'addebito non è arrivato)
     amount_cents: int          # negativo: spesa prevista
+    late: bool = False         # data prevista passata, addebito non ancora visto sul conto
+
+
+SETTLE_WINDOW_DAYS = 45    # oltre questi giorni dalla data prevista, un ciclo senza addebito non è più una previsione
+MATCH_TOLERANCE_DAYS = 12  # un addebito paga il ciclo la cui data prevista è più vicina, entro questa tolleranza
+
+
+def _settled_cycles(conn: sqlite3.Connection, bank_id: int, cycles: list[str], day: int) -> set[str]:
+    """Cicli già addebitati: ogni «Addebito Carta» sul conto si abbina al ciclo con la data prevista più vicina
+    (entro MATCH_TOLERANCE_DAYS); un addebito vale per un solo ciclo."""
+    debits = [date.fromisoformat(r[0]) for r in conn.execute(
+        f"SELECT booking_date FROM transactions t WHERE account_id=? AND amount_cents < 0 AND {is_settlement_sql('t')}"
+        " ORDER BY booking_date", (bank_id,))]
+    expected = {m: debit_date(m, day) for m in cycles}
+    done: set[str] = set()
+    for d in debits:
+        free = [(abs((e - d).days), m) for m, e in expected.items() if m not in done]
+        free = [x for x in free if x[0] <= MATCH_TOLERANCE_DAYS]
+        if free:
+            done.add(min(free)[1])
+    return done
 
 
 def pending(conn: sqlite3.Connection, card_id: int, today: date | None = None) -> list[PendingDebit]:
-    """Acquisti della carta non ancora addebitati, raggruppati per ciclo (mese solare)."""
+    """Acquisti della carta non ancora addebitati, per ciclo (mese solare). Un ciclo resta in previsione finché
+    sul conto non arriva davvero il suo addebito: non basta che sia passata la data prevista."""
     today = today or date.today()
     c = conn.execute("SELECT * FROM accounts WHERE id=?", (card_id,)).fetchone()
     if not c or c["kind"] != "card":
@@ -105,12 +127,21 @@ def pending(conn: sqlite3.Connection, card_id: int, today: date | None = None) -
     day = c["settle_day"] or DEFAULT_SETTLE_DAY
     rows = conn.execute(
         "SELECT substr(booking_date,1,7) m, SUM(amount_cents) s FROM transactions"
-        " WHERE account_id=? AND kind != 'transfer' GROUP BY m ORDER BY m", (card_id,)).fetchall()
+        " WHERE account_id=? AND kind != 'transfer' AND booking_date <= ? GROUP BY m ORDER BY m",
+        (card_id, today.isoformat())).fetchall()
+    first = conn.execute("SELECT MIN(booking_date) FROM transactions WHERE account_id=?", (card_id,)).fetchone()[0]
+    settled = _settled_cycles(conn, c["settles_to_account_id"], [r["m"] for r in rows], day) if c["settles_to_account_id"] else set()
     out = []
     for r in rows:
+        if r["m"] in settled or r["s"] >= 0:
+            continue
         when = debit_date(r["m"], day)
-        if when >= today and r["s"] < 0:
-            out.append(PendingDebit(card_id, c["name"], r["m"], when, r["s"]))
+        if when < today - timedelta(days=SETTLE_WINDOW_DAYS):
+            continue   # ciclo vecchio senza addebito visto (es. prima dei dati del conto): non è più una previsione
+        if first and r["m"] == first[:7] and when < today:
+            continue   # primo ciclo parziale (dati della carta da metà mese) già scaduto: il suo addebito è precedente ai dati
+        late = when < today
+        out.append(PendingDebit(card_id, c["name"], r["m"], today if late else when, r["s"], late))
     return out
 
 

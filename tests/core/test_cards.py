@@ -62,3 +62,30 @@ def test_card_payment_is_transfer_and_balance_not_in_total(conn):
     assert conn.execute("SELECT kind FROM transactions WHERE id=?", (pay,)).fetchone()[0] == "transfer"
     bals = balances(conn)
     assert total_shown(bals) == sum(b.shown_cents for b in bals if b.id != card)
+
+
+
+def test_cycle_stays_pending_until_the_real_debit_arrives(conn):
+    """Acquisti di novembre, addebito previsto il 16/12: fino all'addebito vero restano nella previsione,
+    anche se la banca addebita in ritardo; dopo l'addebito reale non si contano più."""
+    card, _, _ = _setup(conn)
+    # il 10/12: addebito previsto entro il mese → nella previsione di fine dicembre del conto
+    f = month_end_forecast(conn, 1, date(2026, 12, 10))
+    assert f.card_cents == -12000 and not f.card_items[0].late
+    # il 17/12 l'addebito non è ancora arrivato (ritardo): resta in previsione, «atteso a giorni»
+    p = cards.pending(conn, card, date(2026, 12, 17))
+    assert p and p[0].late and p[0].debit_date == date(2026, 12, 17)
+    # arriva l'addebito reale (il 18/12): il ciclo di novembre non è più in previsione
+    with transaction(conn):
+        s = tx(conn, "2026-12-18", -12000, "Mps", "finanza/saldo-carta-di-credito")
+        conn.execute("UPDATE transactions SET bank_category='Addebito Carta Monte dei Paschi' WHERE id=?", (s,))
+    assert cards.pending(conn, card, date(2026, 12, 18)) == []
+    assert month_end_forecast(conn, 1, date(2026, 12, 18)).card_cents == 0
+
+
+def test_early_debit_is_not_counted_twice(conn):
+    card, _, _ = _setup(conn)
+    with transaction(conn):   # addebito anticipato al 14/12 (previsto il 16)
+        s = tx(conn, "2026-12-14", -12000, "Mps", "finanza/saldo-carta-di-credito")
+        conn.execute("UPDATE transactions SET bank_category='Addebito Carta Monte dei Paschi' WHERE id=?", (s,))
+    assert cards.pending(conn, card, date(2026, 12, 15)) == []
