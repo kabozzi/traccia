@@ -289,12 +289,16 @@ def create_app(settings: Settings) -> FastAPI:
         from budget.core.planning.forecast import month_end_forecast
 
         this_month = date.today().strftime("%Y-%m")
-        forecast = month_end_forecast(conn, acc_id) if month == this_month else None
+        from budget.core import cards as _cards
+        is_card = bool(acc_id) and any(b.id == acc_id and b.kind == "card" for b in bals)
+        forecast = month_end_forecast(conn, acc_id) if month == this_month and not is_card else None
+        # acquisti della carta non ancora addebitati: sulla carta stessa, sul conto di addebito e su «Tutti i conti»
+        card_due = _cards.pending(conn, acc_id) if is_card else _cards.pending_for(conn, acc_id)
         budgets = budget_status(conn, month, acc_id)
         from budget.services import bank_status_line
 
         return render(
-            request, "dashboard.html", forecast=forecast, budgets=budgets[:6],
+            request, "dashboard.html", forecast=forecast, budgets=budgets[:6], card_due=card_due, is_card=is_card,
             sync=bank_status_line(conn, settings, acc_id), donut=donut, donut_rows=donut_rows, slots=slots, month=month, prev_month=q.shift_month(month, -1),
             next_month=q.shift_month(month, 1), balances=shown, total=acc.total_shown(shown),
             account=shown[0] if acc_id and shown else None,
@@ -345,7 +349,10 @@ def create_app(settings: Settings) -> FastAPI:
         mismatch = None
         if sel and f["account_id"] != sel:
             mismatch = {"id": sel, "name": next((a["name"] for a in nav_accounts() if a["id"] == sel), "")}
+        from budget.core.cards import settled_card_ids
+        hidden_cards = [a for a in nav_accounts() if a["id"] in settled_card_ids(conn)] if f["account_id"] is None else []
         return render(request, "transactions.html", rows=rows, f=f, raw=raw, tipo=tipo or "", sort=sort, desc=desc,
+                      hidden_cards=hidden_cards,
                       base_q=base_q, mismatch=mismatch, month_base=month_base, data_months=",".join(q.months_with_data(conn, f["account_id"])),
                       this_month=date.today().strftime("%Y-%m"),
                       total=sum(r["amount_cents"] for r in rows),

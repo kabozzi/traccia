@@ -46,7 +46,7 @@
     <td class="actions"><form class="inline" method="post" action="/banca/conto/{{ a.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
       {% if a.enabled %}<button class="ghost" name="enabled" value="0">Disattiva</button>
       {% else %}<button class="ghost" name="enabled" value="1"
-        {% if a.kind == 'card' %}data-confirm="Le spese della carta arrivano già sul conto come «Addebito Carta». Attivandola le conteresti due volte. Continuare?"{% endif %}>Attiva</button>{% endif %}
+        {% if a.kind == 'card' %}data-confirm="La carta diventerà un conto a sé con i suoi acquisti. L'addebito mensile sul conto resta una spesa; in «Tutti i conti» gli acquisti della carta non si sommano (niente doppioni) e quelli non ancora addebitati compaiono come spesa prevista alla data di addebito. Alla prossima sincronizzazione arrivano gli ultimi 89 giorni. Continuare?"{% endif %}>Attiva</button>{% endif %}
     </form></td></tr>{% endfor %}</tbody></table>
   {% endif %}
   <div class="row cardfoot">

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from budget.core.accounts import balances
+from budget.core.cards import PendingDebit, exclude_cards_sql, has_linked_card, is_settlement_sql, pending_for
 from budget.core.planning.recurring import Occurrence, upcoming
 
 VARIABLE_WINDOW_DAYS = 90
@@ -34,11 +35,13 @@ class Forecast:
     daily_variable_cents: int
     items: list[Occurrence] = field(default_factory=list)
     bills: list[dict] = field(default_factory=list)
+    card_cents: int = 0                 # addebiti carta previsti entro fine mese (negativo)
+    card_items: list[PendingDebit] = field(default_factory=list)
 
     @property
     def projected_cents(self) -> int:
         return (self.balance_cents + self.recurring_in_cents + self.recurring_out_cents
-                + self.bills_cents + self.variable_cents)
+                + self.bills_cents + self.variable_cents + self.card_cents)
 
     @property
     def days_left(self) -> int:
@@ -68,6 +71,10 @@ def variable_daily_spend(conn: sqlite3.Connection, account_id: int | None, today
     if account_id:
         q += " AND account_id=?"
         params.append(account_id)
+    else:
+        q += exclude_cards_sql("")
+    if has_linked_card(conn, account_id):   # l'addebito della carta è previsto a parte (acquisti non ancora addebitati)
+        q += " AND NOT " + is_settlement_sql("transactions")
     rows = conn.execute(q, params).fetchall()
     if not rows:
         return 0
@@ -93,8 +100,14 @@ def month_end_forecast(conn: sqlite3.Connection, account_id: int | None, today: 
     month_end = today.replace(day=calendar.monthrange(today.year, today.month)[1])
     bals = balances(conn, as_of=today)
     # si parte dal disponibile (contabile meno i pagamenti in attesa) quando la banca lo fornisce
-    bal = sum(b.shown_cents for b in bals if (b.id == account_id if account_id else True))
+    bal = sum(b.shown_cents for b in bals if (b.id == account_id if account_id else not b.settles_to))
     occ = upcoming(conn, month_start, month_end, account_id, today=today)
+    from budget.core.cards import settled_card_ids, settlement_category_id
+    cards, settle_cat = settled_card_ids(conn), settlement_category_id(conn)
+    if not account_id:   # «Tutti i conti»: le ricorrenze sulle carte sono già nei loro addebiti
+        occ = [o for o in occ if conn.execute("SELECT account_id FROM recurring WHERE id=?", (o.recurring_id,)).fetchone()[0] not in cards]
+    if has_linked_card(conn, account_id):   # l'addebito mensile della carta è previsto dagli acquisti, non come ricorrenza
+        occ = [o for o in occ if conn.execute("SELECT category_id FROM recurring WHERE id=?", (o.recurring_id,)).fetchone()[0] != settle_cat]
     rec_in = sum(o.amount_cents for o in occ if o.amount_cents > 0)
     rec_out = sum(o.amount_cents for o in occ if o.amount_cents < 0)
     # le bollette non hanno ancora un conto di pagamento: si attribuiscono al conto bancario principale
@@ -103,5 +116,6 @@ def month_end_forecast(conn: sqlite3.Connection, account_id: int | None, today: 
     bills_cents = -sum(b["amount_cents"] for b in bills) if (account_id in (None, main_bank)) else 0
     daily = variable_daily_spend(conn, account_id, today)
     days_left = (month_end - today).days
+    card_items = [p for p in pending_for(conn, account_id, today) if p.debit_date <= month_end]
     return Forecast(today, month_end, bal, rec_in, rec_out, bills_cents, -daily * days_left, daily, occ,
-                    bills if bills_cents else [])
+                    bills if bills_cents else [], sum(p.amount_cents for p in card_items), card_items)

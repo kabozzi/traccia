@@ -124,6 +124,9 @@ def detect(conn: sqlite3.Connection, today: date | None = None) -> list[Candidat
         "SELECT t.*, COALESCE(NULLIF(t.merchant,''), NULLIF(t.counterparty,'')) who FROM transactions t"
         " WHERE t.booking_date >= ? AND t.kind IN ('expense','income') AND t.source NOT IN ('system','reconcile')"
         " AND t.category_source != 'system'", (since,)).fetchall()   # escluse le righe create dall'app (es. commissioni ATM)
+    from budget.core.cards import has_linked_card, settlement_category_id
+    settle_cat = settlement_category_id(conn)
+    rows = [r for r in rows if not (r["category_id"] == settle_cat and settle_cat and has_linked_card(conn, r["account_id"]))]
     groups: dict[tuple, list] = defaultdict(list)
     for r in rows:
         if r["who"]:

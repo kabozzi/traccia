@@ -18,6 +18,7 @@ class AccountBalance:
     last_tx_date: str | None
     available_cents: int | None = None      # saldo disponibile comunicato dalla banca
     available_as_of: str | None = None
+    settles_to: int | None = None           # carta: conto su cui arriva l'addebito mensile
 
     @property
     def shown_cents(self) -> int:
@@ -55,6 +56,7 @@ def balances(conn: sqlite3.Connection, as_of: date | None = None) -> list[Accoun
             a["id"], a["name"], a["kind"], a["iban_masked"], a["opening_balance_cents"] + s["s"],
             b["amount_cents"] if b else None, b["as_of"] if b else None, s["d"],
             av["amount_cents"] if av else None, av["as_of"] if av else None,
+            a["settles_to_account_id"] if "settles_to_account_id" in a.keys() else None,
         ))
     return out
 
@@ -64,4 +66,6 @@ def total(bals: list[AccountBalance]) -> int:
 
 
 def total_shown(bals: list[AccountBalance]) -> int:
-    return sum(b.shown_cents for b in bals)
+    """Totale su cui ragionare: le carte addebitate su un conto non si sommano (il loro debito
+    verrà pagato dal conto, ed è già nella previsione come addebito futuro)."""
+    return sum(b.shown_cents for b in bals if not b.settles_to)

@@ -5,6 +5,8 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
+from budget.core.cards import exclude_cards_sql
+
 MONTHS_IT = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"]
 
 
@@ -47,7 +49,7 @@ def monthly_totals(conn: sqlite3.Connection, end_month: str, months: int = 12,
         " SUM(CASE WHEN amount_cents > 0 AND kind != 'adjustment' THEN amount_cents ELSE 0 END) inc,"
         " SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END) exp"
         " FROM transactions WHERE kind != 'transfer' AND booking_date >= ? AND booking_date < ?"
-        + (" AND account_id = ?" if account_id else "") +
+        + (" AND account_id = ?" if account_id else exclude_cards_sql("")) +
         " GROUP BY ym", (start, end, *([account_id] if account_id else [])),
     ).fetchall()
     by = {r["ym"]: r for r in rows}
@@ -76,7 +78,7 @@ def spend_by_category(conn: sqlite3.Connection, month: str, top_level: bool = Tr
         " FROM transactions t LEFT JOIN categories c ON c.id = t.category_id"
         " LEFT JOIN categories p ON p.id = c.parent_id"
         " WHERE t.kind != 'transfer' AND t.amount_cents < 0 AND t.booking_date >= ? AND t.booking_date < ?"
-        + (" AND t.account_id = ?" if account_id else "") +
+        + (" AND t.account_id = ?" if account_id else exclude_cards_sql("t")) +
         f" GROUP BY {group} ORDER BY spent DESC", (start, end, *([account_id] if account_id else [])),
     ).fetchall()
     return [CategorySpend(r["cid"], r["cname"] or "Senza categoria", r["spent"]) for r in rows]
@@ -124,6 +126,8 @@ def list_transactions(conn: sqlite3.Connection, *, month: str | None = None, acc
     if account_id:
         where.append("t.account_id = ?")
         params.append(account_id)
+    elif not review_only:   # «Tutti i conti»: le carte sono già nell'addebito mensile sul conto
+        where.append("1=1" + exclude_cards_sql("t"))
     if category_id:
         where.append("(t.category_id = ? OR c.parent_id = ?)")
         params += [category_id, category_id]
@@ -200,7 +204,7 @@ def category_trend(conn: sqlite3.Connection, end_month: str, months: int = 6,
     covered = covered_months(conn, ms, account_id)
     start, _ = month_bounds(ms[0])
     _, end = month_bounds(ms[-1])
-    acc = " AND t.account_id = ?" if account_id else ""
+    acc = " AND t.account_id = ?" if account_id else exclude_cards_sql("t")
     rows = conn.execute(
         "SELECT COALESCE(p.id, c.id) cid, COALESCE(p.name, c.name, 'Senza categoria') name,"
         " substr(t.booking_date,1,7) ym, -SUM(t.amount_cents) spent FROM transactions t"
@@ -242,7 +246,7 @@ def cash_vs_electronic(conn: sqlite3.Connection, end_month: str, months: int = 6
         "SELECT substr(t.booking_date,1,7) ym, SUM(CASE WHEN a.kind='cash' THEN -t.amount_cents ELSE 0 END) cash,"
         " SUM(CASE WHEN a.kind!='cash' THEN -t.amount_cents ELSE 0 END) elec FROM transactions t"
         " JOIN accounts a ON a.id=t.account_id WHERE t.kind != 'transfer' AND t.amount_cents < 0"
-        " AND t.booking_date >= ? AND t.booking_date < ? GROUP BY ym", (start, end)).fetchall()
+        " AND t.booking_date >= ? AND t.booking_date < ?" + exclude_cards_sql("t") + " GROUP BY ym", (start, end)).fetchall()
     by = {r["ym"]: r for r in rows}
     out = []
     for m in ms:
@@ -262,7 +266,7 @@ def category_color_slots(conn: sqlite3.Connection, end_month: str, account_id: i
     (in ordine di spesa); così la stessa categoria ha lo stesso colore cambiando mese."""
     start, _ = month_bounds(shift_month(end_month, -11))
     _, end = month_bounds(end_month)
-    acc = " AND t.account_id = ?" if account_id else ""
+    acc = " AND t.account_id = ?" if account_id else exclude_cards_sql("t")
     rows = conn.execute(
         "SELECT COALESCE(p.id, c.id) cid, -SUM(t.amount_cents) s FROM transactions t"
         " LEFT JOIN categories c ON c.id=t.category_id LEFT JOIN categories p ON p.id=c.parent_id"

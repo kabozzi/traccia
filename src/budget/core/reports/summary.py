@@ -1,5 +1,6 @@
 """Riepiloghi settimanali e mensili (testo + HTML semplice) per email o altri canali."""
 from __future__ import annotations
+from budget.core.cards import exclude_cards_sql
 
 import sqlite3
 from datetime import date, timedelta
@@ -15,13 +16,13 @@ from budget.core.reports.queries import month_bounds, month_label, review_count
 def _period_totals(conn: sqlite3.Connection, start: date, end: date) -> tuple[int, int, list[tuple[str, int]]]:
     q = ("SELECT SUM(CASE WHEN amount_cents>0 AND kind!='adjustment' THEN amount_cents ELSE 0 END) inc,"
          " SUM(CASE WHEN amount_cents<0 THEN -amount_cents ELSE 0 END) exp FROM transactions"
-         " WHERE kind!='transfer' AND booking_date>=? AND booking_date<?")
+         " WHERE kind!='transfer' AND booking_date>=? AND booking_date<?" + exclude_cards_sql(""))
     r = conn.execute(q, (start.isoformat(), end.isoformat())).fetchone()
     cats = conn.execute(
         "SELECT COALESCE(p.name, c.name, 'Senza categoria') n, -SUM(t.amount_cents) s FROM transactions t"
         " LEFT JOIN categories c ON c.id=t.category_id LEFT JOIN categories p ON p.id=c.parent_id"
         " WHERE t.kind!='transfer' AND t.amount_cents<0 AND t.booking_date>=? AND t.booking_date<?"
-        " GROUP BY n ORDER BY s DESC LIMIT 5", (start.isoformat(), end.isoformat())).fetchall()
+        + exclude_cards_sql("t") + " GROUP BY n ORDER BY s DESC LIMIT 5", (start.isoformat(), end.isoformat())).fetchall()
     return r["inc"] or 0, r["exp"] or 0, [(c["n"], c["s"]) for c in cats]
 
 

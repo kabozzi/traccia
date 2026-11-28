@@ -15,19 +15,21 @@
 {% endif %}
 <section class="tiles">
   {% if account %}
-  <div class="tile hero"><span class="lbl">{{ 'Disponibile' if account.available_cents is not none else 'Saldo' }} {{ account.name }}</span>
+  <div class="tile hero"><span class="lbl">{{ 'Saldo' if is_card else ('Disponibile' if account.available_cents is not none else 'Saldo') }} {{ account.name }}</span>
     <span class="big">{{ account.shown_cents|eur }}</span>
     <span class="sub">{% if account.available_cents is not none %}contabile {{ account.balance_cents|eur }}{% if account.pending_cents %} · in attesa {{ account.pending_cents|eur(true) }}{% endif %} · banca al {{ account.available_as_of|date_it }}{% else %}{% if account.iban_masked %}{{ account.iban_masked }}{% endif %}{% if account.bank_balance_as_of %} · banca al {{ account.bank_balance_as_of|date_it }}{% endif %}{% endif %}</span></div>
   {% else %}
   <div class="tile hero"><span class="lbl">Disponibile totale</span><span class="big">{{ total|eur }}</span>
-    <span class="sub">{% for b in balances %}{{ b.name }} {{ b.shown_cents|eur }}{% if not loop.last %} · {% endif %}{% endfor %}</span></div>
+    <span class="sub">{% for b in balances if not b.settles_to %}{{ b.name }} {{ b.shown_cents|eur }}{% if not loop.last %} · {% endif %}{% endfor %}</span></div>
   {% endif %}
   <a class="tile link" href="/movimenti?month={{ month }}{% if account %}&account={{ account.id }}{% else %}&account={% endif %}&tipo=entrate"><span class="lbl">Entrate {{ month_label(month) }}</span><span class="big">{{ cur.income_cents|eur }}</span>
     <span class="sub">{% if prev.income_cents %}{% set d = ((cur.income_cents - prev.income_cents) * 100 / prev.income_cents)|round|int %}<span class="delta {{ 'good' if d > 0 else ('bad' if d < 0 else '') }}">{{ '%+d'|format(d) }}%</span> · {% endif %}mese prec. {{ prev.income_cents|eur }}</span></a>
   <a class="tile link" href="/movimenti?month={{ month }}{% if account %}&account={{ account.id }}{% else %}&account={% endif %}&tipo=uscite"><span class="lbl">Uscite {{ month_label(month) }}</span><span class="big">{{ cur.expense_cents|eur }}</span>
     <span class="sub">{% if prev.expense_cents %}{% set d = ((cur.expense_cents - prev.expense_cents) * 100 / prev.expense_cents)|round|int %}<span class="delta {{ 'bad' if d > 0 else ('good' if d < 0 else '') }}">{{ '%+d'|format(d) }}%</span> · {% endif %}mese prec. {{ prev.expense_cents|eur }}</span></a>
+{% if not is_card %}
   <div class="tile"><span class="lbl">Risparmio del mese</span><span class="big">{{ cur.net_cents|eur(true) }}</span>
     <span class="sub">entrate meno uscite, senza trasferimenti</span></div>
+  {% endif %}
   {% if forecast %}
   <div class="tile" tabindex="0" data-tip="Saldo {{ forecast.balance_cents|eur }} · ricorrenze in arrivo {{ (forecast.recurring_in_cents + forecast.recurring_out_cents)|eur(true) }} · bollette {{ forecast.bills_cents|eur }} · spese variabili stimate {{ forecast.variable_cents|eur }} ({{ forecast.daily_variable_cents|eur }}/giorno, escluse le spese singole oltre 300 €)">
     <span class="lbl">Previsione fine mese</span><span class="big">{{ forecast.projected_cents|eur }}</span>
@@ -36,8 +38,15 @@
       <dl><dt>Saldo di oggi</dt><dd class="num">{{ forecast.balance_cents|eur }}</dd>
         <dt>Ricorrenze in arrivo</dt><dd class="num">{{ (forecast.recurring_in_cents + forecast.recurring_out_cents)|eur(true) }}</dd>
         <dt>Bollette</dt><dd class="num">{{ forecast.bills_cents|eur }}</dd>
-        <dt>Spese variabili stimate</dt><dd class="num">{{ forecast.variable_cents|eur }}</dd></dl>
+        <dt>Spese variabili stimate</dt><dd class="num">{{ forecast.variable_cents|eur }}</dd>
+        {% if forecast.card_cents %}<dt>Addebito carta</dt><dd class="num">{{ forecast.card_cents|eur }}</dd>{% endif %}</dl>
       <p class="muted small">{{ forecast.daily_variable_cents|eur }} al giorno, escluse le spese singole oltre 300 €.</p></details></div>
+  {% endif %}
+  {% if card_due %}{% set nd = card_due[0] %}
+  <a class="tile link" href="/movimenti?account={{ nd.card_id }}&month={{ nd.cycle_month }}"
+     data-tip="{% for p in card_due %}{{ p.card }}: acquisti di {{ month_label(p.cycle_month) }} {{ p.amount_cents|eur }}, addebito previsto il {{ p.debit_date.strftime('%d/%m') }}{% if not loop.last %} · {% endif %}{% endfor %}">
+    <span class="lbl">{{ 'Da addebitare' if is_card else 'Carta in addebito' }}</span><span class="big">{{ (card_due|sum(attribute='amount_cents'))|eur }}</span>
+    <span class="sub">{% if is_card %}acquisti non ancora addebitati · {% else %}{{ nd.card }} · {% endif %}il {{ nd.debit_date.strftime('%d/%m') }}{% if card_due|length > 1 %} e oltre{% endif %} →</span></a>
   {% endif %}
   <a class="tile link" href="/da-rivedere"><span class="lbl">Da rivedere</span><span class="big">{{ review }}</span>
     <span class="sub">movimenti da confermare →</span></a>

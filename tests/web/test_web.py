@@ -604,3 +604,31 @@ def test_category_bars_explain_previous_month(client):
     assert 'class="hbar hbar-head"' in home and "vs feb 26" in home
     css = client.get("/static/app.css").text
     assert ".hbar .delta { display: none; }" not in css          # su iPhone la percentuale resta visibile
+
+
+def test_card_account_pages(client):
+    """Carta come conto a sé: riquadro «Da addebitare» sulla carta, «Carta in addebito» sul conto e su tutti,
+    e in Movimenti di tutti i conti l'avviso che gli acquisti della carta sono nel suo conto."""
+    from datetime import date as _d
+
+    from budget.core import cards
+    from budget.core.db.connection import connect, transaction
+    from tests.core.test_planning import tx
+    tok = login(client)
+    _import(client, tok)
+    c = connect(client.app.state.settings.db_path)
+    today = _d.today()
+    with transaction(c):
+        card = c.execute("INSERT INTO accounts(name, kind, sort_order, is_active) VALUES ('Carta ****0531','card',6,1)").lastrowid
+        s = tx(c, "2026-03-16", -5000, "Mps", "finanza/saldo-carta-di-credito")
+        c.execute("UPDATE transactions SET bank_category='Addebito Carta Monte dei Paschi' WHERE id=?", (s,))
+        tx(c, today.isoformat(), -2500, "Negozio Finto", "acquisti/online", account=card)
+        cards.link_cards(c)
+    c.close()
+    client.post("/conto", data={"csrf": tok, "account_id": str(card), "back": "/"})
+    home = client.get("/").text
+    assert "Panoramica · Carta MPS" in home and "Da addebitare" in home and "-25,00 €" in home
+    client.post("/conto", data={"csrf": tok, "account_id": "all", "back": "/"})
+    assert "Carta in addebito" in client.get("/").text
+    mov = client.get("/movimenti?account=").text
+    assert "Qui non compaiono gli acquisti di" in mov and "Negozio Finto" not in mov

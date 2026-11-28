@@ -62,7 +62,8 @@ def set_budget(conn: sqlite3.Connection, category_id: int, amount_cents: int, va
 
 def _spent(conn: sqlite3.Connection, category_id: int, account_id: int, month: str) -> int:
     start, end = month_bounds(month)
-    acc = " AND t.account_id = ?" if account_id else ""
+    from budget.core.cards import exclude_cards_sql
+    acc = " AND t.account_id = ?" if account_id else exclude_cards_sql("t")
     row = conn.execute(
         "SELECT COALESCE(-SUM(t.amount_cents), 0) FROM transactions t JOIN categories c ON c.id = t.category_id"
         " WHERE t.kind != 'transfer' AND t.booking_date >= ? AND t.booking_date < ?"

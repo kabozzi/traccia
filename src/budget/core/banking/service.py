@@ -417,6 +417,10 @@ def sync_connection(conn: sqlite3.Connection, client: BankClient, store: Session
                  " WHERE id=?", (now_iso(), today.isoformat(), now_iso(), cid))
     conn.execute("UPDATE sync_runs SET status='ok', tx_new=?, tx_dup=?, tx_linked=?, pages=?, finished_at=? WHERE id=?",
                  (res.counts.new, res.counts.duplicate, res.counts.linked, res.pages, now_iso(), run_id))
+    from budget.core.cards import link_cards, mark_card_payments
+    with transaction(conn):
+        link_cards(conn)
+        mark_card_payments(conn)   # il pagamento ricevuto dalla carta è un trasferimento, non un'entrata
     return res
 
 
@@ -559,6 +563,8 @@ def set_account_enabled(conn: sqlite3.Connection, cid: int, account_id: int, ena
                  (1 if enabled else 0, cid, account_id))
     if enabled:
         conn.execute("UPDATE accounts SET is_active=1, updated_at=? WHERE id=?", (now_iso(), account_id))
+        from budget.core.cards import link_cards
+        link_cards(conn)   # carta: collegata al conto su cui arrivano i suoi addebiti
 
 
 
