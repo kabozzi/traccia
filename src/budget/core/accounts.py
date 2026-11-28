@@ -56,7 +56,8 @@ def balances(conn: sqlite3.Connection, as_of: date | None = None) -> list[Accoun
             a["id"], a["name"], a["kind"], a["iban_masked"], a["opening_balance_cents"] + s["s"],
             b["amount_cents"] if b else None, b["as_of"] if b else None, s["d"],
             av["amount_cents"] if av else None, av["as_of"] if av else None,
-            a["settles_to_account_id"] if "settles_to_account_id" in a.keys() else None,
+            # la carta si esclude dai totali solo se ha movimenti (altrimenti non «spiega» nessun addebito)
+            a["settles_to_account_id"] if ("settles_to_account_id" in a.keys() and a["kind"] == "card" and s["d"]) else None,
         ))
     return out
 

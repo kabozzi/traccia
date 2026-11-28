@@ -89,3 +89,19 @@ def test_early_debit_is_not_counted_twice(conn):
         s = tx(conn, "2026-12-14", -12000, "Mps", "finanza/saldo-carta-di-credito")
         conn.execute("UPDATE transactions SET bank_category='Addebito Carta Monte dei Paschi' WHERE id=?", (s,))
     assert cards.pending(conn, card, date(2026, 12, 15)) == []
+
+
+
+def test_unused_card_does_not_hide_bank_debits(conn):
+    """Carta collegata ma mai usata: gli «Addebito Carta» sul conto restano spese normali anche nella previsione
+    (non vengono tolti in attesa di acquisti che non ci sono)."""
+    with transaction(conn):
+        card = conn.execute("INSERT INTO accounts(name, kind, sort_order, is_active) VALUES ('Carta ****0531','card',6,1)").lastrowid
+        for d in ("2026-09-16", "2026-10-15", "2026-11-16"):
+            s = tx(conn, d, -4999, "Mps", "finanza/saldo-carta-di-credito")
+            conn.execute("UPDATE transactions SET bank_category='Addebito Carta Monte dei Paschi' WHERE id=?", (s,))
+        cards.link_cards(conn)
+    assert conn.execute("SELECT settles_to_account_id FROM accounts WHERE id=?", (card,)).fetchone()[0] == 1
+    assert not cards.has_linked_card(conn, 1) and cards.settled_card_ids(conn) == set()
+    assert cards.pending_for(conn, 1, date(2026, 11, 28)) == []
+    assert monthly_totals(conn, "2026-10", 1)[0].expense_cents == 4999          # resta spesa in «Tutti i conti»

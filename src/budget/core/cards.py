@@ -22,7 +22,10 @@ from statistics import median
 SETTLEMENT_SLUG = "finanza/saldo-carta-di-credito"
 SETTLEMENT_LIKE = "addebito carta%"
 DEFAULT_SETTLE_DAY = 15
-SETTLED_CARDS_SQL = "SELECT id FROM accounts WHERE kind='card' AND settles_to_account_id IS NOT NULL"
+# una carta «spiega» gli addebiti sul conto solo se ha davvero dei movimenti: una carta mai usata (o letta da poco
+# e ancora vuota) non deve togliere gli addebiti «Addebito Carta» dalla previsione del conto
+_HAS_TX = "EXISTS (SELECT 1 FROM transactions x WHERE x.account_id = accounts.id)"
+SETTLED_CARDS_SQL = f"SELECT id FROM accounts WHERE kind='card' AND settles_to_account_id IS NOT NULL AND {_HAS_TX}"
 
 
 def exclude_cards_sql(alias: str = "t") -> str:
@@ -37,7 +40,7 @@ def settled_card_ids(conn: sqlite3.Connection) -> set[int]:
 
 def has_linked_card(conn: sqlite3.Connection, account_id: int | None) -> bool:
     """Il conto (o, con None, almeno un conto) riceve l'addebito di una carta che l'app segue come conto a sé."""
-    q = "SELECT 1 FROM accounts WHERE kind='card' AND is_active=1 AND settles_to_account_id IS NOT NULL"
+    q = f"SELECT 1 FROM accounts WHERE kind='card' AND is_active=1 AND settles_to_account_id IS NOT NULL AND {_HAS_TX}"
     return bool(conn.execute(q + (" AND settles_to_account_id=?" if account_id else ""),
                              (account_id,) if account_id else ()).fetchone())
 
@@ -147,7 +150,7 @@ def pending(conn: sqlite3.Connection, card_id: int, today: date | None = None) -
 
 def pending_for(conn: sqlite3.Connection, account_id: int | None, today: date | None = None) -> list[PendingDebit]:
     """Addebiti futuri delle carte: per un conto bancario quelli delle sue carte, per «Tutti i conti» tutti."""
-    q = "SELECT id FROM accounts WHERE kind='card' AND is_active=1 AND settles_to_account_id IS NOT NULL"
+    q = f"SELECT id FROM accounts WHERE kind='card' AND is_active=1 AND settles_to_account_id IS NOT NULL AND {_HAS_TX}"
     params: tuple = ()
     if account_id:
         q += " AND settles_to_account_id=?"
