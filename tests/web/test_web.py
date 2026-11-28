@@ -569,3 +569,12 @@ def test_brand_colors_cobalt_and_acid(client):
 def test_month_popup_is_kept_inside_the_screen(client):
     js = client.get("/static/app.js").text
     assert "const fitPop" in js and "fitPop();" in js and "clientWidth" in js
+
+
+
+def test_controls_share_height_and_font(client):
+    """Campi, menu e pulsanti: stessa altezza e stesso testo (anche in Safari e dentro le etichette)."""
+    css = client.get("/static/app.css").text
+    assert ":root { --ctl-h: 34px; --ctl-fs: var(--fs-md); }" in css and ":root { --ctl-h: 40px; --ctl-fs: 16px; }" in css
+    assert "appearance: none" in css and "height: var(--ctl-h)" in css
+    assert "input, select, textarea, button, a.button, a.ghost { font-size: var(--ctl-fs); }" in css
