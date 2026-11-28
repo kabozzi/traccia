@@ -174,7 +174,7 @@ def test_category_trend_and_cash_split(conn):
     assert ms == ["2026-09", "2026-10", "2026-11"]
     top = rows[0]
     assert top["name"] == "Spesa alimentare" and top["months"]["2026-10"] == 3000 and top["total"] == 8000
-    assert top["average"] == 4000 and top["avg_months"] == 2       # settembre: nessun dato, escluso dalla media
+    assert top["average"] == 4000 and top["avg_months"] == 2       # media dei mesi con spesa
     split = {r["month"]: r for r in cash_vs_electronic(conn, "2026-11", 2)}
     assert split["2026-11"]["cash"] == 1000 and split["2026-11"]["electronic"] == 5000 and split["2026-11"]["cash_pct"] == 17
 
@@ -256,21 +256,25 @@ def test_confirmed_generic_paypal_moves_to_real_merchant(conn):
 
 
 
-def test_trend_average_ignores_months_without_data_and_partial_first_month(conn):
-    """Come nella segnalazione: dati dal 31 agosto, Casa solo da settembre. La media è su set-nov (3 mesi),
-    non su 6; un mese coperto senza spesa conta come zero."""
+def test_trend_average_only_months_with_spending(conn):
+    """Come nelle segnalazioni: dati dal 31 agosto, Casa da settembre, Bollette solo a novembre.
+    Media = media dei mesi con spesa; agosto (parziale) e i mesi prima dei dati non contano."""
+    from budget.core.reports.queries import coverage
     with transaction(conn):
-        tx(conn, "2026-08-31", -1000, "Bar", "bar-e-ristoranti/bar-e-caffe")          # primo dato: agosto parziale
+        tx(conn, "2026-08-31", -23376, "Negozio", None)                                  # primo dato: agosto parziale
         tx(conn, "2026-09-10", -130919, "Affitto", "casa/affitto-mutuo")
         tx(conn, "2026-10-10", -104000, "Affitto", "casa/affitto-mutuo")
         tx(conn, "2026-11-10", -80000, "Affitto", "casa/affitto-mutuo")
         tx(conn, "2026-11-12", -3342, "Luce", "bollette-e-utenze/luce")
+        tx(conn, "2026-09-12", -79431, "Negozio", None)
     ms, rows = category_trend(conn, "2026-11", 6)
-    assert covered_months(conn, ms) == ["2026-09", "2026-10", "2026-11"]
+    cov = coverage(conn, ms, today=date(2026, 11, 28))
+    assert cov["covered"] == ["2026-09", "2026-10", "2026-11"] and cov["partial_first"] == "2026-08"
+    assert cov["nodata"] == ["2026-06", "2026-07"] and cov["in_progress"] == "2026-11"
     by = {r["name"]: r for r in rows}
-    assert by["Casa"]["average"] == 104973                           # (1309,19 + 1040 + 800) / 3
-    assert min(v for v in by["Casa"]["months"].values() if v) >= by["Casa"]["average"] * 0.7
-    assert by["Bollette e utenze"]["average"] == 1114                # 33,42 / 3: set e ott sono zeri veri
+    assert by["Casa"]["average"] == 104973 and by["Casa"]["avg_months"] == 3        # (1309,19 + 1040 + 800) / 3
+    assert by["Bollette e utenze"]["average"] == 3342 and by["Bollette e utenze"]["avg_months"] == 1
+    assert by["Senza categoria"]["average"] == 79431                                 # agosto parziale escluso
     with transaction(conn):
         tx(conn, "2026-08-02", -500, "Bar", "bar-e-ristoranti/bar-e-caffe")           # ora agosto è coperto
     assert covered_months(conn, ms) == ["2026-08", "2026-09", "2026-10", "2026-11"]

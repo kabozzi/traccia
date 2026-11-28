@@ -688,7 +688,7 @@ def create_app(settings: Settings) -> FastAPI:
         month = month or q.latest_month(conn, acc_id)
         months = max(2, min(24, months))
         ms, trend = q.category_trend(conn, month, months, acc_id)
-        covered = q.covered_months(conn, ms, acc_id)
+        cov = q.coverage(conn, ms, acc_id)
         split = q.cash_vs_electronic(conn, month, months)
         if format in ("csv", "xlsx"):
             if table == "contanti":
@@ -708,7 +708,7 @@ def create_app(settings: Settings) -> FastAPI:
                             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
         col_max = max([max(r["months"].values()) for r in trend] + [1])
-        return render(request, "report.html", month=month, months=months, ms=ms, trend=trend, split=split, covered=covered,
+        return render(request, "report.html", month=month, months=months, ms=ms, trend=trend, split=split, cov=cov,
                       col_max=col_max, acc_id=acc_id, data_months=",".join(q.months_with_data(conn, acc_id)),
                       this_month=date.today().strftime("%Y-%m"), prev_month=q.shift_month(month, -1),
                       next_month=q.shift_month(month, 1))

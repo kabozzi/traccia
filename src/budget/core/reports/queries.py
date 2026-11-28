@@ -165,23 +165,37 @@ def category_tree(conn: sqlite3.Connection, include_inactive: bool = False) -> l
 PARTIAL_FIRST_MONTH_DAY = 5   # se i dati iniziano dopo il 5 del mese, quel primo mese è parziale e non entra nella media
 
 
-def covered_months(conn: sqlite3.Connection, ms: list[str], account_id: int | None = None) -> list[str]:
-    """Mesi del periodo coperti dai dati del conto (o di tutti i conti): esclusi quelli prima del primo
-    movimento e il primo mese se i dati partono a mese inoltrato. Un mese coperto senza spesa conta come zero."""
+def coverage(conn: sqlite3.Connection, ms: list[str], account_id: int | None = None,
+             today: date | None = None) -> dict:
+    """Copertura dei dati nel periodo: «covered» = mesi completi o in corso con dati del conto (o di tutti i conti);
+    «partial_first» = primo mese con dati iniziati a mese inoltrato (dopo il giorno 5); «nodata» = mesi prima dei dati;
+    «in_progress» = mese di oggi, se nel periodo."""
     row = conn.execute("SELECT MIN(booking_date) d FROM transactions" + (" WHERE account_id=?" if account_id else ""),
                        (account_id,) if account_id else ()).fetchone()
     first = row["d"] if row else None
+    this_month = (today or date.today()).strftime("%Y-%m")
+    info = {"covered": [], "partial_first": None, "nodata": list(ms),
+            "in_progress": this_month if this_month in ms else None}
     if not first:
-        return []
+        return info
     first_month, first_day = first[:7], int(first[8:10])
-    start = first_month if first_day <= PARTIAL_FIRST_MONTH_DAY else shift_month(first_month, 1)
-    return [m for m in ms if m >= start]
+    partial = first_day > PARTIAL_FIRST_MONTH_DAY
+    start = shift_month(first_month, 1) if partial else first_month
+    info["covered"] = [m for m in ms if m >= start]
+    info["partial_first"] = first_month if partial and first_month in ms else None
+    info["nodata"] = [m for m in ms if m < first_month]
+    return info
+
+
+def covered_months(conn: sqlite3.Connection, ms: list[str], account_id: int | None = None) -> list[str]:
+    return coverage(conn, ms, account_id)["covered"]
 
 
 def category_trend(conn: sqlite3.Connection, end_month: str, months: int = 6,
                    account_id: int | None = None) -> tuple[list[str], list[dict]]:
     """Spesa netta per categoria principale negli ultimi N mesi. Ritorna (mesi, righe ordinate per totale).
-    La media («average») è calcolata solo sui mesi coperti dai dati (vedi covered_months)."""
+    La media («average») è quella dei mesi con spesa nella categoria, tra i mesi coperti dai dati (vedi coverage):
+    esclusi i mesi senza dati, il primo mese parziale e i mesi senza spesa."""
     ms = [shift_month(end_month, -i) for i in range(months - 1, -1, -1)]
     covered = covered_months(conn, ms, account_id)
     start, _ = month_bounds(ms[0])
@@ -201,9 +215,9 @@ def category_trend(conn: sqlite3.Connection, end_month: str, months: int = 6,
     for d in table.values():
         vals = [d["months"][m] for m in ms]
         d["total"] = sum(vals)
-        base = [d["months"][m] for m in covered] or vals
-        d["average"] = int(sum(base) / len(base)) if base else 0
-        d["avg_months"] = len(covered) or len(ms)
+        base = [d["months"][m] for m in covered if d["months"][m] > 0]
+        d["average"] = round(sum(base) / len(base)) if base else 0
+        d["avg_months"] = len(base)
         d["last"] = vals[-1]
         out.append(d)
     return ms, sorted(out, key=lambda x: -x["total"])
