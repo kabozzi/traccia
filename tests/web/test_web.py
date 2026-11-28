@@ -578,3 +578,9 @@ def test_controls_share_height_and_font(client):
     assert ":root { --ctl-h: 34px; --ctl-fs: var(--fs-md); }" in css and ":root { --ctl-h: 40px; --ctl-fs: 16px; }" in css
     assert "appearance: none" in css and "height: var(--ctl-h)" in css
     assert "input, select, textarea, button, a.button, a.ghost { font-size: var(--ctl-fs); }" in css
+
+
+
+def test_header_controls_have_no_row_margin(client):
+    css = client.get("/static/app.css").text
+    assert ".headctl .row, .headctl form { margin: 0; }" in css

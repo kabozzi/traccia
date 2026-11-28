@@ -237,7 +237,8 @@ svg.ic { width: 20px; height: 20px; flex: none; fill: currentColor; }
 /* intestazione di pagina */
 .head { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); flex-wrap: wrap; margin-bottom: var(--s4); }
 .head h1 { margin: 0; }
-.headctl { margin: 0; gap: var(--s3); }
+.headctl { margin: 0; gap: var(--s3); align-items: center; }
+.headctl .row, .headctl form { margin: 0; }          /* i moduli nell'intestazione non hanno il margine delle righe */
 .syncline { margin: calc(-1 * var(--s3)) 0 var(--s4); font-size: var(--fs-sm); color: var(--text-3); }
 .syncline strong { color: var(--text-2); font-weight: 600; }
 
