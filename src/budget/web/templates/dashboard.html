@@ -70,11 +70,13 @@
   {% if cats %}
   <div class="spendgrid">
   <div class="hbars">
+    <div class="hbar hbar-head" aria-hidden="true"><span class="name">Categoria</span><span class="track-h"></span>
+      <span class="val">Speso</span><span class="delta">vs {{ month_label(prev_month) }}</span></div>
     {% for c in cats %}
     {% set p = prev_cats.get(c.category_id, 0) %}
     {% set slot = slots.get(c.category_id) %}
     <a class="hbar" data-tip-tap="off" href="/movimenti?month={{ month }}{% if account %}&account={{ account.id }}{% endif %}{% if c.category_id %}&category={{ c.category_id }}{% endif %}"
-       data-tip="{{ c.name }}: {{ c.amount_cents|eur }} · mese prec. {{ p|eur }}">
+       data-tip="{{ c.name }}: {{ c.amount_cents|eur }} · {{ month_label(prev_month) }}: {{ p|eur }}">
       <span class="name"><i class="sw {{ ('c' ~ slot) if slot else 'cother' }}"></i>{{ c.name }}</span>
       <span class="track"><span class="fill {{ ('c' ~ slot) if slot else 'cother' }}" data-w="{{ (c.amount_cents * 100 / cat_max)|round(1) }}"></span></span>
       <span class="val">{{ c.amount_cents|eur }}</span>

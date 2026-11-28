@@ -594,3 +594,13 @@ def test_report_has_month_over_month_column(client):
     assert "Vs mese prec." in page and "-100%" in page          # aprile senza spesa rispetto a marzo
     csv = client.get("/report?month=2026-04&months=3&table=categorie&format=csv").content.decode("utf-8-sig")
     assert "Vs mese prec. %" in csv.splitlines()[0]
+
+
+
+def test_category_bars_explain_previous_month(client):
+    tok = login(client)
+    _import(client, tok)
+    home = client.get("/?month=2026-03").text
+    assert 'class="hbar hbar-head"' in home and "vs feb 26" in home
+    css = client.get("/static/app.css").text
+    assert ".hbar .delta { display: none; }" not in css          # su iPhone la percentuale resta visibile

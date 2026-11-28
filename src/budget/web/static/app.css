@@ -450,7 +450,7 @@ svg .curmonth { fill: var(--surface-2); }
 /* barre per categoria */
 .spendgrid { display: grid; grid-template-columns: 1fr 280px; gap: var(--s5); align-items: start; }
 .hbars { display: flex; flex-direction: column; gap: 1px; }
-.hbar { display: grid; grid-template-columns: 170px 1fr 110px 56px; gap: 10px; align-items: center;
+.hbar { display: grid; grid-template-columns: 170px 1fr 110px 76px; gap: 10px; align-items: center;
   padding: 5px 6px; border-radius: 6px; color: var(--text-1); }
 .hbar:hover { background: var(--surface-2); text-decoration: none; }
 .hbar .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -460,6 +460,10 @@ svg .curmonth { fill: var(--surface-2); }
 .hbar .val { text-align: right; }
 .hbar .delta { text-align: right; color: var(--text-3); font-size: var(--fs-sm); }
 .hbar .delta.bad { color: var(--crit); } .hbar .delta.good { color: var(--ok); }
+/* intestazione delle barre: spiega che la percentuale è rispetto al mese precedente */
+.hbar.hbar-head { padding-top: 0; padding-bottom: 2px; font-size: var(--fs-xs); color: var(--text-3); font-weight: 500; }
+.hbar.hbar-head:hover { background: none; }
+.hbar.hbar-head .val, .hbar.hbar-head .delta { color: var(--text-3); font-size: var(--fs-xs); }
 
 /* anello */
 svg.donut path.slice { fill: var(--fillc); stroke: var(--surface-1); stroke-width: 2px; }
@@ -636,9 +640,10 @@ a.textlink { color: var(--text-1); } a.textlink:hover { color: var(--link); }
   .spendgrid { grid-template-columns: 1fr; }
 
   /* barre per categoria e budget */
-  .hbar { grid-template-columns: 1fr auto; row-gap: 4px; }
+  .hbar { grid-template-columns: 1fr auto auto; row-gap: 4px; column-gap: 10px; }
   .hbar .track { grid-column: 1 / -1; grid-row: 2; }
-  .hbar .delta { display: none; }
+  .hbar .delta { min-width: 52px; }                       /* su iPhone la percentuale resta, accanto all'importo */
+  .hbar.hbar-head .track-h { display: none; }
   .brow, .blist .brow { grid-template-columns: 1fr auto; row-gap: 4px; }
   .brow .bbar { grid-column: 1 / -1; grid-row: 2; }
   .brow form.inline { grid-column: 1 / -1; justify-content: flex-end; margin: 0; }
