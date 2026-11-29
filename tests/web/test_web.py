@@ -738,3 +738,12 @@ def test_persistent_bars_and_glass(client):
     assert ".tab.on { view-transition-name: tabon; }" in css
     assert "view-transition-name: mtop" not in css            # altrimenti il menu del conto non sfoca la pagina
     assert "backdrop-filter: blur(5px) saturate(2)" in css and ".accmenu.glass {" in css
+
+
+def test_standalone_app_fixes(client):
+    css = client.get("/static/app.css").text
+    block = css[css.index("@media (display-mode: standalone) and (max-width: 760px) {"):]
+    assert "overscroll-behavior: none" in block and "env(safe-area-inset-top) + 14px" in block
+    page = client.get("/login").text
+    assert 'name="apple-mobile-web-app-status-bar-style" content="default"' in page
+    assert 'content="#f6f6f4" media="(prefers-color-scheme: light)"' in page

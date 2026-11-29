@@ -879,3 +879,10 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
   .proposal { width: calc(100vw - 24px); left: 12px; transform: none; bottom: 64px; }
   .toast { top: auto; bottom: 12px; left: 12px; right: 12px; transform: none; max-width: none; }
 }
+
+/* app installata sulla schermata Home (schermo intero): niente «rimbalzo» della pagina, che trascinava la barra
+   a schede nelle pagine corte; barra in alto staccata dalla zona dell'orologio (che iOS sfuma da sé) */
+@media (display-mode: standalone) and (max-width: 760px) {
+  html, body { overscroll-behavior: none; }
+  .mtop { padding-top: calc(env(safe-area-inset-top) + 14px); }
+}
