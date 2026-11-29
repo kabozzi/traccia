@@ -371,13 +371,22 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.post("/movimenti/{tx_id}/categoria", dependencies=[Depends(user), Depends(check_csrf)])
     async def change_category(tx_id: int, request: Request, conn=Depends(get_conn)):
-        body = await request.json()
+        is_form = not (request.headers.get("content-type") or "").startswith("application/json")
+        body = dict(await request.form()) if is_form else await request.json()
         try:
             with transaction(conn):
                 tx = set_category(conn, tx_id, int(body["category_id"]))
                 prop = propose_rule(conn, tx_id)
         except (TxError, KeyError, ValueError) as exc:
+            if is_form:   # dettaglio senza JavaScript
+                flash(request, f"Categoria non salvata: {exc}", "err")
+                return RedirectResponse(f"/movimenti/{tx_id}", status_code=303)
             return JSONResponse({"error": str(exc)}, status_code=400)
+        if is_form:
+            flash(request, "Categoria salvata.")
+            back = str(body.get("back") or "")
+            return RedirectResponse(back if back.startswith("/") and not back.startswith("//") else f"/movimenti/{tx_id}",
+                                    status_code=303)
         return {"ok": True, "kind": tx["kind"], "proposal": prop.as_dict() if prop else None}
 
     SOURCE_LABELS = {"enablebanking": "banca, sincronizzazione automatica", "mps_xlsx": "export Excel della banca",
@@ -417,7 +426,7 @@ def create_app(settings: Settings) -> FastAPI:
         d = _tx_detail(conn, tx_id)
         if not d:
             raise HTTPException(404, "movimento non trovato")
-        return render(request, "_txdetail.html" if frag else "tx_detail.html", t=d)
+        return render(request, "_txdetail.html" if frag else "tx_detail.html", t=d, categories=categories_flat(conn))
 
     @app.post("/movimenti/{tx_id}/nota", dependencies=[Depends(user), Depends(check_csrf)])
     def tx_note(request: Request, tx_id: int, note: str = Form(""), back: str = Form(""), conn=Depends(get_conn)):

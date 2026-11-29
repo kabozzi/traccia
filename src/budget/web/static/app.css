@@ -663,6 +663,11 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
 .txd-note textarea { width: 100%; resize: vertical; min-height: 72px; }
 .txd-note .row { margin: var(--s2) 0 0; }
 .txd-page { max-width: 640px; }
+.txd-cat { margin: 0 0 4px; }
+.txd-cat .combo { width: 100%; max-width: 320px; }
+.txd-catok { display: block; margin-top: 2px; }
+.txd-catok[hidden] { display: none; }
+.proposal { z-index: 70; }            /* sopra il pannello del dettaglio */
 @media (max-width: 760px) {
   .txpanel { width: 100vw; border-left: 0; }
   dl.txd-facts > div { grid-template-columns: 110px 1fr; }

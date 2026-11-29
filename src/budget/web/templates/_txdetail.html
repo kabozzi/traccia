@@ -15,8 +15,19 @@
     {% if t.merchant %}<div><dt>Esercente</dt><dd>{{ t.merchant }}</dd></div>{% endif %}
     {% if t.counterparty %}<div><dt>Controparte</dt><dd>{{ t.counterparty }}</dd></div>{% endif %}
     {% if t.location %}<div><dt>Località</dt><dd>{{ t.location }}</dd></div>{% endif %}
-    <div><dt>Categoria</dt><dd>{{ t.category_path or 'Da categorizzare' }}
-      <span class="muted small">· {{ t.catsrc_label }}{% if t.rule_text %}: {{ t.rule_text }}{% endif %}</span></dd></div>
+    <div><dt>Categoria</dt><dd>
+      {% if t.source == 'system' or not categories %}{{ t.category_path or 'Da categorizzare' }}
+      {% else %}
+      <form class="txd-cat" method="post" action="/movimenti/{{ t.id }}/categoria">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/movimenti/{{ t.id }}">
+        <select name="category_id" class="catsel-d" data-tx="{{ t.id }}" data-search aria-label="categoria del movimento">
+          {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if c.id == t.category_id }}>{{ c.label }}</option>{% endfor %}
+        </select>
+        <noscript><button>Salva categoria</button></noscript>
+      </form>
+      {% endif %}
+      <span class="muted small txd-catsrc">· {{ t.catsrc_label }}{% if t.rule_text %}: {{ t.rule_text }}{% endif %}</span>
+      <span class="small pos txd-catok" hidden role="status"></span></dd></div>
     <div><dt>Tipo</dt><dd>{{ t.kind_label }}</dd></div>
     <div><dt>Origine</dt><dd>{{ t.source_label }}{% if t.batch_file %} <span class="muted small">· {{ t.batch_file }}</span>{% endif %}</dd></div>
   </dl>

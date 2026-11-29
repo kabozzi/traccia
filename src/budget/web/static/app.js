@@ -77,7 +77,9 @@
     closeList();
     a.inp.blur();
   }
-  document.querySelectorAll("select[data-search]").forEach(sel => {
+  // trasforma un <select data-search> in campo con ricerca (anche per i contenuti caricati dopo, es. il dettaglio)
+  function makeCombo(sel) {
+    if (sel.classList.contains("combo-native")) return;
     const wrap = document.createElement("span");
     wrap.className = "combo";
     const inp = document.createElement("input");
@@ -108,7 +110,8 @@
       inp.value = sel.selectedOptions[0] ? sel.selectedOptions[0].text : "";   // niente scelta = resta com'era
       if (active && active.inp === inp) closeList();
     }, 120));
-  });
+  }
+  document.querySelectorAll("select[data-search]").forEach(makeCombo);
   window.addEventListener("resize", closeList);
 
   // Filtri di Movimenti: chiusi su telefono (il riepilogo mostra quelli attivi), sempre aperti su schermo grande
@@ -166,6 +169,20 @@
     txbody.innerHTML = await r.text();
     const back = txbody.querySelector('input[name="back"]');
     if (back) back.value = location.pathname + location.search + "#tx-" + id;
+    txbody.querySelectorAll("select[data-search]").forEach(makeCombo);
+    const dsel = txbody.querySelector("select.catsel-d");
+    dsel?.addEventListener("change", async () => {
+      const ok = txbody.querySelector(".txd-catok");
+      const rowSel = document.querySelector(`select.catsel[data-tx="${dsel.dataset.tx}"]`);
+      if (rowSel) {            // stessa logica dell'elenco: salva, aggiorna la riga, propone la regola
+        rowSel.value = dsel.value; rowSel.dispatchEvent(new Event("change", { bubbles: true }));
+      } else {
+        try { await post(`/movimenti/${dsel.dataset.tx}/categoria`, { category_id: dsel.value }); }
+        catch (err) { if (ok) { ok.textContent = "Errore: " + err.message; ok.hidden = false; } return; }
+      }
+      if (ok) { ok.textContent = "✓ Categoria salvata"; ok.hidden = false; }
+      const src = txbody.querySelector(".txd-catsrc"); if (src) src.textContent = "· scelta tua";
+    });
     txpanel.hidden = false; body.classList.add("tx-open"); syncScrim();
     txFrom = from; document.getElementById("txclose")?.focus();
     return true;
@@ -359,7 +376,7 @@
             `«${row.querySelector(".desc")?.textContent.trim() || "movimento"}» → ${sel.selectedOptions[0]?.text || ""}`;
           toast.hidden = false;
           clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; lastHidden = null; }, 8000);
-          if (!res.proposal) focusRow(nxt);
+          if (!res.proposal && !document.body.classList.contains("tx-open")) focusRow(nxt);
         }
         if (res.proposal && box) {
           pending = res.proposal;

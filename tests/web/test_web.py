@@ -680,3 +680,18 @@ def test_transaction_detail_panel_page_and_note(client):
     assert "Nota:" not in client.get("/movimenti?month=2026-03").text
     assert client.post(f"/movimenti/{tx_id}/nota", data={"note": "x"}).status_code == 403   # senza CSRF
     assert client.get("/movimenti/999999").status_code == 404
+
+
+def test_change_category_from_detail(client):
+    tok = login(client)
+    _import(client, tok)
+    mov = client.get("/movimenti?month=2026-03").text
+    tx_id = re.search(r'data-txd="(\d+)">Negozio Sconosciuto', mov).group(1)
+    frag = client.get(f"/movimenti/{tx_id}?frag=1").text
+    assert f'class="catsel-d" data-tx="{tx_id}" data-search' in frag and "Salva categoria" in frag
+    cat = re.search(r'<option value="(\d+)" >Acquisti › Online</option>', frag) or re.search(r'<option value="(\d+)"[^>]*>Acquisti › Online', frag)
+    r = client.post(f"/movimenti/{tx_id}/categoria", data={"csrf": tok, "category_id": cat.group(1),
+                                                            "back": f"/movimenti/{tx_id}"}, follow_redirects=True)
+    assert "Categoria salvata." in r.text and "scelta tua" in r.text
+    assert f'id="tx-{tx_id}"' not in client.get("/da-rivedere").text          # non più da rivedere
+    assert client.post(f"/movimenti/{tx_id}/categoria", data={"category_id": cat.group(1)}).status_code == 403
