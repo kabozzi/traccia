@@ -194,11 +194,39 @@
     e.preventDefault();
     if (!(await openTx(a.dataset.txd, a))) location.href = a.href;   // se non riesce, apre la pagina di dettaglio
   });
-  document.querySelectorAll("table.tx tbody tr").forEach(tr => tr.addEventListener("click", e => {
-    if (e.target.closest("a, button, input, select, textarea, .combo, details")) return;   // non sui controlli della riga
-    const a = tr.querySelector("a[data-txd]");
-    if (a) a.click();
-  }));
+  document.addEventListener("click", e => {
+    const tr = e.target.closest?.("table.tx tbody tr");
+    if (!tr || e.target.closest("a, button, input, select, textarea, .combo, details")) return;   // non sui controlli
+    tr.querySelector("a[data-txd]")?.click();
+  });
+
+  // «Mostra altri»: aggiunge le righe successive senza ricaricare la pagina
+  document.addEventListener("click", async e => {
+    const m = e.target.closest?.("#more");
+    if (!m) return;
+    e.preventDefault();
+    if (m.dataset.busy) return;
+    m.dataset.busy = "1";
+    const label = m.textContent;
+    m.textContent = "Carico…";
+    const tbody = document.querySelector("table.tx tbody");
+    // in «Da rivedere» le righe sistemate spariscono: si riparte da quelle ancora visibili
+    const review = !!document.querySelector("table.tx[data-review]");
+    const offset = review ? [...tbody.rows].filter(r => !r.hidden && r.classList.contains("review")).length : m.dataset.offset;
+    try {
+      const r = await fetch(`${m.dataset.base}&offset=${offset}&frag=rows`, { credentials: "same-origin" });
+      if (!r.ok || r.redirected) { location.href = m.href; return; }
+      const html = await r.text();
+      const known = new Set([...tbody.rows].map(x => x.id));
+      const tmp = document.createElement("tbody"); tmp.innerHTML = html;
+      [...tmp.rows].forEach(row => { if (!known.has(row.id)) tbody.appendChild(row); });
+      const next = r.headers.get("X-Next-Offset"), shown = r.headers.get("X-Shown");
+      const sh = document.getElementById("shown"); if (sh && shown) sh.textContent = shown;
+      if (next) { m.dataset.offset = next; m.href = `${m.dataset.base}&offset=${next}`; m.textContent = label; }
+      else m.parentElement.remove();
+    } catch { location.href = m.href; }
+    finally { delete m.dataset.busy; }
+  });
 
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
@@ -226,11 +254,26 @@
       fetch(a.href, { credentials: "same-origin", headers: { "X-Prefetch": "1" } }).catch(() => { delete a.dataset.warm; });
     };
     const idle = window.requestIdleCallback || (f => setTimeout(f, 1200));
-    idle(() => tabs.forEach((a, i) => setTimeout(() => warm(a), 200 + i * 250)));
+    const warmAll = () => tabs.forEach((a, i) => setTimeout(() => warm(a), 200 + i * 250));
+    idle(warmAll);
+    document.addEventListener("visibilitychange", () => {   // l'app torna in primo piano: schede di nuovo pronte
+      if (document.visibilityState === "visible") { tabs.forEach(a => delete a.dataset.warm); idle(warmAll); }
+    });
     tabs.forEach(a => a.addEventListener("pointerdown", e => {
       if (e.pointerType === "mouse" || a.classList.contains("on")) return;
       location.href = a.href;          // non aspetta il rilascio del dito
     }));
+  }
+
+  // TEMPORANEO (verifica del precaricamento su iPhone): «memoria» se la pagina arriva da quella precaricata
+  const dbg = document.getElementById("navdbg");
+  if (dbg && tabbar && getComputedStyle(tabbar).display !== "none") {
+    const nav = performance.getEntriesByType?.("navigation")?.[0];
+    if (nav) {
+      const fromCache = nav.deliveryType === "cache" || (nav.transferSize === 0 && nav.decodedBodySize > 0);
+      dbg.textContent = fromCache ? "⚡ memoria" : `🌐 rete · ${Math.round(nav.responseEnd - nav.requestStart)} ms`;
+      dbg.hidden = false;
+    }
   }
 
   // Selettore del conto: cambia subito al cambio di selezione
@@ -455,7 +498,9 @@
   });
 
   // Annulla abbinamento PayPal: torna il nome originale e l'abbinamento non viene più proposto
-  document.querySelectorAll("[data-undo-enrich]").forEach(b => b.addEventListener("click", async () => {
+  document.addEventListener("click", async ev => {
+    const b = ev.target.closest?.("[data-undo-enrich]");
+    if (!b) return;
     if (b.dataset.ask && !confirm(b.dataset.ask)) return;
     b.disabled = true;
     try {
@@ -473,7 +518,7 @@
       }
       b.closest(".via").textContent = "Abbinamento annullato: non verrà più proposto.";
     } catch (err) { alert("Errore: " + err.message); b.disabled = false; }
-  }));
+  });
   document.getElementById("proposal-no")?.addEventListener("click", () => { box.hidden = true; pending = null; });
   document.getElementById("proposal-yes")?.addEventListener("click", async () => {
     if (!pending) return;

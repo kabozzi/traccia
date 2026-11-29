@@ -132,8 +132,8 @@ def create_app(settings: Settings) -> FastAPI:
         resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
         resp.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         resp.headers["X-Robots-Tag"] = "noindex, nofollow"
-        # nessuna pagina in memoria, tranne le schede precaricate (vedi render): solo 60 s e con indirizzo «versionato»
-        resp.headers["Cache-Control"] = "private, max-age=60" if getattr(request.state, "cacheable", False) else "no-store"
+        # nessuna pagina in memoria, tranne le schede precaricate (vedi render): 5 minuti e con indirizzo «versionato»
+        resp.headers["Cache-Control"] = "private, max-age=300" if getattr(request.state, "cacheable", False) else "no-store"
         return resp
 
     @app.exception_handler(PasswordUpgradeRequired)
@@ -377,10 +377,43 @@ def create_app(settings: Settings) -> FastAPI:
                     review_only=bool(review),
                     direction={"entrate": "in", "uscite": "out"}.get(tipo or ""))
 
+    PER_CHOICES = {"25": 25, "50": 50, "100": 100, "tutte": 1000}
+
+    def _per(request: Request, per: str | None) -> tuple[str, bool]:
+        """Righe per pagina: dal filtro (e allora si ricorda nel dispositivo) o dalla scelta precedente; di base 50."""
+        if per in PER_CHOICES:
+            return per, True
+        c_ = request.cookies.get("per_page")
+        return (c_ if c_ in PER_CHOICES else "50"), False
+
+    def _tx_page(request: Request, conn, f: dict, sort: str, desc: bool, per: str | None, offset: int,
+                 frag: str | None, more_base: str, ctx: dict):
+        """Elenco a pagine: conteggio e totale su TUTTI i filtrati, righe da offset; frag=rows = solo le righe nuove."""
+        per_key, explicit = _per(request, per)
+        n = PER_CHOICES[per_key]
+        offset = max(0, offset)
+        total_n, total_sum = q.count_transactions(conn, **f)
+        rows = q.list_transactions(conn, limit=n, offset=offset, sort=sort, desc=desc, **f)
+        shown = offset + len(rows)
+        next_offset = shown if (shown < total_n and per_key != "tutte") else None
+        if frag == "rows":
+            resp = render(request, "_txrows.html", rows=rows)
+            resp.headers["X-Next-Offset"] = str(next_offset or "")
+            resp.headers["X-Shown"] = str(shown)
+            return resp
+        resp = render(request, "transactions.html", rows=rows, f=f, sort=sort, desc=desc, total_n=total_n,
+                      total_sum=total_sum, shown=shown, next_offset=next_offset, per_key=per_key, per_n=n,
+                      more_base=more_base, categories=categories_flat(conn), **ctx)
+        if explicit:
+            resp.set_cookie("per_page", per_key, max_age=365 * 86400, httponly=True, samesite="strict",
+                            secure=bool(settings.tls_cert) or behind_proxy)
+        return resp
+
     @app.get("/movimenti", response_class=HTMLResponse, dependencies=[Depends(user)])
     def transactions(request: Request, month: str | None = None, account: str | None = None,
                      category: str | None = None, text: str | None = None, review: str | None = None,
                      tipo: str | None = None, format: str | None = None, sort: str = "data", dir: str = "desc",
+                     per: str | None = None, offset: int = 0, frag: str | None = None,
                      conn=Depends(get_conn)):
         if account is None:
             sel = selected_account(request)
@@ -399,12 +432,11 @@ def create_app(settings: Settings) -> FastAPI:
             return Response(to_xlsx(q.TX_COLUMNS, rows, "Movimenti"),
                             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
-        rows = q.list_transactions(conn, limit=1000, sort=sort, desc=desc, **f)
         title = {"in": "Entrate", "out": "Uscite"}.get(f["direction"], "Movimenti")
         if f["month"]:
             title += f" {q.month_label(f['month'])}"
         # filtri correnti (senza "format") per i pulsanti di esportazione; il conto scelto è sempre esplicito
-        raw = [(k, v) for k, v in request.query_params.multi_items() if k not in ("format", "account")]
+        raw = [(k, v) for k, v in request.query_params.multi_items() if k not in ("format", "account", "offset", "frag", "_v")]
         raw.append(("account", str(f["account_id"] or "")))
         base_q = [(k, v) for k, v in raw if k not in ("sort", "dir")]   # per i link di ordinamento
         from urllib.parse import urlencode as _ue
@@ -415,22 +447,22 @@ def create_app(settings: Settings) -> FastAPI:
             mismatch = {"id": sel, "name": next((a["name"] for a in nav_accounts() if a["id"] == sel), "")}
         from budget.core.cards import settled_card_ids
         hidden_cards = [a for a in nav_accounts() if a["id"] in settled_card_ids(conn)] if f["account_id"] is None else []
-        return render(request, "transactions.html", rows=rows, f=f, raw=raw, tipo=tipo or "", sort=sort, desc=desc,
-                      hidden_cards=hidden_cards,
-                      base_q=base_q, mismatch=mismatch, month_base=month_base, data_months=",".join(q.months_with_data(conn, f["account_id"])),
-                      this_month=date.today().strftime("%Y-%m"),
-                      total=sum(r["amount_cents"] for r in rows),
-                      accounts=conn.execute("SELECT id, name FROM accounts ORDER BY sort_order").fetchall(),
-                      categories=categories_flat(conn), title=title)
+        more_base = "/movimenti?" + _ue([(k, v) for k, v in raw if k != "per"] + [("per", _per(request, per)[0])])
+        return _tx_page(request, conn, f, sort, desc, per, offset, frag, more_base, dict(
+            raw=raw, tipo=tipo or "", hidden_cards=hidden_cards, base_q=base_q, mismatch=mismatch, month_base=month_base,
+            data_months=",".join(q.months_with_data(conn, f["account_id"])), this_month=date.today().strftime("%Y-%m"),
+            accounts=conn.execute("SELECT id, name FROM accounts ORDER BY sort_order").fetchall(), title=title))
 
     @app.get("/da-rivedere", response_class=HTMLResponse, dependencies=[Depends(user)])
-    def review(request: Request, sort: str = "data", dir: str = "desc", conn=Depends(get_conn)):
+    def review(request: Request, sort: str = "data", dir: str = "desc", per: str | None = None, offset: int = 0,
+               frag: str | None = None, conn=Depends(get_conn)):
+        from urllib.parse import urlencode as _ue
         acc_id = selected_account(request)
         sort = sort if sort in q.TX_SORTS else "data"
-        rows = q.list_transactions(conn, review_only=True, account_id=acc_id, limit=1000, sort=sort, desc=dir != "asc")
-        return render(request, "transactions.html", rows=rows, f={"review_only": True, "account_id": acc_id}, raw={},
-                      sort=sort, desc=dir != "asc", base_q=[],
-                      accounts=[], categories=categories_flat(conn), title="Da rivedere", review_page=True)
+        f = {"review_only": True, "account_id": acc_id}
+        more_base = "/da-rivedere?" + _ue([("sort", sort), ("dir", dir), ("per", _per(request, per)[0])])
+        return _tx_page(request, conn, f, sort, dir != "asc", per, offset, frag, more_base, dict(
+            raw={}, base_q=[], accounts=[], title="Da rivedere", review_page=True))
 
     @app.post("/movimenti/{tx_id}/categoria", dependencies=[Depends(user), Depends(check_csrf)])
     async def change_category(tx_id: int, request: Request, conn=Depends(get_conn)):

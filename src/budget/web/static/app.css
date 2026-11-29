@@ -903,3 +903,10 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
   .shell > main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
   .tabbar { position: fixed; bottom: max(8px, calc(env(safe-area-inset-bottom) - 12px)); }
 }
+
+/* «Mostra altri» in fondo all'elenco movimenti */
+.more { display: flex; justify-content: center; margin: var(--s3) 0; }
+.more a { border-color: var(--border-strong); background: var(--surface-1); }
+/* TEMPORANEO: indicatore memoria/rete per verificare il precaricamento */
+.navdbg { font-size: 11px; color: var(--text-3); margin-left: auto; margin-right: 8px; }
+.navdbg[hidden] { display: none; }

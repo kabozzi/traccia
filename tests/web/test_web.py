@@ -764,7 +764,7 @@ def test_tab_prefetch_cache_is_versioned_short_and_safe(client):
     assert home.headers["cache-control"] == "no-store"                     # senza versione: niente memoria
     v = re.search(r'href="/movimenti\?_v=([0-9a-f]{12})"', home.text).group(1)
     r = client.get(f"/movimenti?_v={v}", headers={"X-Prefetch": "1"})
-    assert r.headers["cache-control"] == "private, max-age=60"             # scheda versionata: 60 secondi
+    assert r.headers["cache-control"] == "private, max-age=300"            # scheda versionata: 5 minuti
     assert client.get("/movimenti?_v=000000000000").headers["cache-control"] == "no-store"   # versione vecchia
     assert client.get(f"/regole?_v={v}").headers["cache-control"] == "no-store"            # solo le 5 schede
     # il precaricamento non consuma il messaggio di conferma
@@ -789,3 +789,21 @@ def test_movements_page_is_light(client):
     assert page.count('<select class="catsel"') == 0                       # nessun menu per riga
     assert page.count("<option value=") < 200                              # elenco categorie + filtro, non uno per riga
     assert 'name="month" value=""' in client.get("/movimenti?month=").text   # «Tutti i mesi» resta disponibile
+
+
+def test_movements_pagination(client):
+    import re as _re
+    tok = login(client)
+    _import(client, tok)
+    page = client.get("/movimenti?month=&per=25").text
+    n = page.count('<tr id="tx-')
+    assert 5 < n < 25 and 'id="more"' not in page                            # tutti in una pagina: niente «Mostra altri»
+    assert ('<span id="rowcount">%d</span>' % n) in page and 'id="shown"' not in page
+    # il frammento contiene solo le righe successive e dice da dove continuare
+    r = client.get("/movimenti?month=&per=25&offset=5&frag=rows")
+    assert r.status_code == 200 and r.text.count('<tr id="tx-') == n - 5 and "<html" not in r.text
+    assert r.headers["x-next-offset"] == "" and r.headers["x-shown"] == str(n)
+    # la scelta esplicita resta salvata sul dispositivo
+    r = client.get("/movimenti?month=&per=100")
+    assert "per_page=100" in r.headers.get("set-cookie", "")
+    assert _re.search(r'value="100"\s+selected', client.get("/movimenti?month=").text)

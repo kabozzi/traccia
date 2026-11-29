@@ -1,0 +1,22 @@
+{# righe dell'elenco movimenti: usate dalla pagina e da «Mostra altri» (solo le righe nuove) #}
+{% for t in rows %}
+<tr id="tx-{{ t.id }}" class="{{ 'review' if t.needs_review }} {{ 'xfer' if t.kind == 'transfer' }}">
+  <td class="c-date">{{ t.booking_date|date_it }}</td>
+  <td class="c-acc">{{ t.account }}</td>
+  <td class="c-desc"><div class="desc"><a class="txlink" href="/movimenti/{{ t.id }}" data-txd="{{ t.id }}">{{ t.description_clean or t.bank_category }}</a></div>
+      <div class="raw" title="{{ t.description_raw }}">{{ t.bank_category or '' }}{% if t.location %} · {{ t.location }}{% endif %}</div>
+      {% if t.note %}<div class="txnote">Nota: {{ t.note }}</div>{% endif %}
+      {% if t.enriched_by %}<div class="via">nome da {{ t.enriched_by|capitalize }} · originale: <span class="orig">{{ (t.description_raw or '')[:80] }}</span>
+        <button type="button" class="linkbtn" data-undo-enrich="{{ t.id }}"
+          data-ask="Annullare l'abbinamento con {{ t.enriched_by|capitalize }}? L'addebito torna con il nome originale e questo abbinamento non verrà più proposto.">Annulla abbinamento</button></div>{% endif %}</td>
+  <td class="c-cat">
+  {% if t.source == 'system' %}<span class="muted">{{ t.category_path }} (automatico)</span>
+  {% else %}
+    {# un pulsante leggero per riga: il campo con ricerca si crea al tocco (il menu delle categorie è uno solo, sotto) #}
+    <a class="catbtn" href="/movimenti/{{ t.id }}" data-tx="{{ t.id }}" data-cat="{{ t.category_id or '' }}" role="button"
+       aria-label="Categoria: {{ t.category_path or 'Da categorizzare' }}. Tocca per cambiarla">{{ t.category_path or 'Da categorizzare' }}</a>
+  {% endif %}
+  </td>
+  <td class="num c-amt {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</td>
+</tr>
+{% endfor %}

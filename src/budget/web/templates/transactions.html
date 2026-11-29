@@ -40,12 +40,15 @@
     <option value="{{ k }}" {{ 'selected' if sort == k }}>Ordina: {{ l }}</option>{% endfor %}</select>
   <select name="dir" class="sortsel" aria-label="Direzione">
     <option value="desc" {{ 'selected' if desc }}>decrescente</option><option value="asc" {{ 'selected' if not desc }}>crescente</option></select>
+  <select name="per" aria-label="Righe per pagina">
+    {% for k, l in [('25', '25 righe'), ('50', '50 righe'), ('100', '100 righe'), ('tutte', 'Tutte le righe')] %}
+    <option value="{{ k }}" {{ 'selected' if per_key == k }}>{{ l }}</option>{% endfor %}</select>
   <label class="chk"><input type="checkbox" name="review" value="1" {{ 'checked' if f.review_only }}> da rivedere</label>
   <button>Filtra</button>
 </form>
 </details>
 {% endif %}
-<p class="muted"><span id="rowcount">{{ rows|length }}</span> movimenti{% if total is defined and f.direction %} · totale <strong class="{{ 'pos' if total > 0 }}">{{ total|eur }}</strong>{% endif %}{% if rows|length >= 1000 %} (mostrati i primi 1000: usa i filtri o l'export){% endif %}</p>
+<p class="muted"><span id="rowcount">{{ total_n }}</span> movimenti{% if f.direction %} · totale <strong class="{{ 'pos' if total_sum > 0 }}">{{ total_sum|eur }}</strong>{% endif %}{% if total_n > shown %} · mostrati <span id="shown">{{ shown }}</span>{% endif %}{% if per_key == 'tutte' and total_n > per_n %} (al massimo {{ per_n }}: usa i filtri o l'export){% endif %}</p>
 {% set one_acc = f.account_id is not none %}
 <table class="data tx{{ ' oneacc' if one_acc }}" {% if review_page %}data-review="1"{% endif %}>
 {% macro sortth(key, label, cls='') %}
@@ -56,28 +59,10 @@
 {% endmacro %}
 <thead><tr>{{ sortth('data', 'Data') }}{{ sortth('conto', 'Conto', 'c-acc') }}{{ sortth('descrizione', 'Descrizione') }}{{ sortth('categoria', 'Categoria') }}{{ sortth('importo', 'Importo', 'num') }}</tr></thead>
 <tbody>
-{% for t in rows %}
-<tr id="tx-{{ t.id }}" class="{{ 'review' if t.needs_review }} {{ 'xfer' if t.kind == 'transfer' }}">
-  <td class="c-date">{{ t.booking_date|date_it }}</td>
-  <td class="c-acc">{{ t.account }}</td>
-  <td class="c-desc"><div class="desc"><a class="txlink" href="/movimenti/{{ t.id }}" data-txd="{{ t.id }}">{{ t.description_clean or t.bank_category }}</a></div>
-      <div class="raw" title="{{ t.description_raw }}">{{ t.bank_category or '' }}{% if t.location %} · {{ t.location }}{% endif %}</div>
-      {% if t.note %}<div class="txnote">Nota: {{ t.note }}</div>{% endif %}
-      {% if t.enriched_by %}<div class="via">nome da {{ t.enriched_by|capitalize }} · originale: <span class="orig">{{ (t.description_raw or '')[:80] }}</span>
-        <button type="button" class="linkbtn" data-undo-enrich="{{ t.id }}"
-          data-ask="Annullare l'abbinamento con {{ t.enriched_by|capitalize }}? L'addebito torna con il nome originale e questo abbinamento non verrà più proposto.">Annulla abbinamento</button></div>{% endif %}</td>
-  <td class="c-cat">
-  {% if t.source == 'system' %}<span class="muted">{{ t.category_path }} (automatico)</span>
-  {% else %}
-    {# un pulsante leggero per riga: il campo con ricerca si crea al tocco (il menu delle categorie è uno solo, sotto) #}
-    <a class="catbtn" href="/movimenti/{{ t.id }}" data-tx="{{ t.id }}" data-cat="{{ t.category_id or '' }}" role="button"
-       aria-label="Categoria: {{ t.category_path or 'Da categorizzare' }}. Tocca per cambiarla">{{ t.category_path or 'Da categorizzare' }}</a>
-  {% endif %}
-  </td>
-  <td class="num c-amt {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</td>
-</tr>
-{% endfor %}
+{% include "_txrows.html" %}
 </tbody></table>
+{% if next_offset is not none %}<div class="more"><a class="ghost" id="more" href="{{ more_base }}&offset={{ next_offset }}"
+  data-base="{{ more_base }}" data-offset="{{ next_offset }}">Mostra altri {{ per_n }}</a></div>{% endif %}
 <aside class="txpanel" id="txpanel" aria-label="Dettaglio movimento" hidden>
   <div class="sethead"><strong>Dettaglio</strong><button type="button" class="iconbtn" id="txclose" aria-label="Chiudi il dettaglio"><svg class="ic" aria-hidden="true" focusable="false"><use href="/static/icons.svg?v={{ static_v }}#i-close"></use></svg></button></div>
   <div id="txbody"></div>

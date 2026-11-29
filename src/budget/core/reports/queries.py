@@ -114,10 +114,7 @@ TX_COLUMNS = [
 ]
 
 
-def list_transactions(conn: sqlite3.Connection, *, month: str | None = None, account_id: int | None = None,
-                      category_id: int | None = None, q: str | None = None, review_only: bool = False,
-                      direction: str | None = None, limit: int | None = 500,
-                      sort: str = "data", desc: bool = True) -> list[dict]:
+def _tx_where(month=None, account_id=None, category_id=None, q=None, review_only=False, direction=None):
     where, params = ["1=1"], []
     if month:
         start, end = month_bounds(month)
@@ -148,18 +145,37 @@ def list_transactions(conn: sqlite3.Connection, *, month: str | None = None, acc
         where.append("t.amount_cents > 0 AND t.kind NOT IN ('transfer','adjustment')")
     elif direction == "out":
         where.append("t.amount_cents < 0 AND t.kind != 'transfer'")
+    return " AND ".join(where), params
+
+
+_TX_FROM = (" FROM transactions t JOIN accounts a ON a.id = t.account_id"
+            " LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN categories p ON p.id = c.parent_id")
+
+
+def list_transactions(conn: sqlite3.Connection, *, month: str | None = None, account_id: int | None = None,
+                      category_id: int | None = None, q: str | None = None, review_only: bool = False,
+                      direction: str | None = None, limit: int | None = 500, offset: int = 0,
+                      sort: str = "data", desc: bool = True) -> list[dict]:
+    where, params = _tx_where(month, account_id, category_id, q, review_only, direction)
     sql = (
         "SELECT t.*, a.name account, c.name category_name, c.slug category_slug,"
         " (SELECT e.provider FROM enrichments e WHERE e.matched_tx_id = t.id LIMIT 1) enriched_by,"
         " CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END category_path"
-        " FROM transactions t JOIN accounts a ON a.id = t.account_id"
-        " LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN categories p ON p.id = c.parent_id"
-        f" WHERE {' AND '.join(where)} ORDER BY "
+        + _TX_FROM + f" WHERE {where} ORDER BY "
         + TX_SORTS.get(sort, TX_SORTS["data"]).format(d="DESC" if desc else "ASC")
     )
     if limit:
-        sql += f" LIMIT {int(limit)}"
+        sql += f" LIMIT {int(limit)} OFFSET {max(0, int(offset))}"
     return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+
+def count_transactions(conn: sqlite3.Connection, *, month: str | None = None, account_id: int | None = None,
+                       category_id: int | None = None, q: str | None = None, review_only: bool = False,
+                       direction: str | None = None) -> tuple[int, int]:
+    """Numero e somma di TUTTI i movimenti filtrati (non solo quelli mostrati nella pagina)."""
+    where, params = _tx_where(month, account_id, category_id, q, review_only, direction)
+    r = conn.execute("SELECT COUNT(*), COALESCE(SUM(t.amount_cents),0)" + _TX_FROM + f" WHERE {where}", params).fetchone()
+    return r[0], r[1]
 
 
 def category_tree(conn: sqlite3.Connection, include_inactive: bool = False) -> list[dict]:
