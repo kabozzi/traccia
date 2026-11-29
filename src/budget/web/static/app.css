@@ -687,13 +687,12 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
   background: linear-gradient(170deg, rgba(255,255,255,.12) 0%, rgba(255,255,255,.03) 50%, rgba(255,255,255,.07) 100%);
   border-color: rgba(255,255,255,.2); box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 8px 24px rgba(0,0,0,.5); } }
 /* scritte sul vetro trasparente: un alone leggero le tiene leggibili sopra qualunque contenuto */
-.tabbar .tab, .accbtn, .gearbtn { text-shadow: 0 0 8px rgba(255,255,255,.9), 0 0 2px rgba(255,255,255,.9); }
-.tabbar svg.ic, .gearbtn svg.ic { filter: drop-shadow(0 0 3px rgba(255,255,255,.9)); }
-:root[data-theme="dark"] .tabbar .tab, :root[data-theme="dark"] .accbtn, :root[data-theme="dark"] .gearbtn { text-shadow: 0 0 8px rgba(0,0,0,.9); }
-:root[data-theme="dark"] .tabbar svg.ic, :root[data-theme="dark"] .gearbtn svg.ic { filter: drop-shadow(0 0 3px rgba(0,0,0,.9)); }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .tabbar .tab, :root:not([data-theme="light"]) .accbtn, :root:not([data-theme="light"]) .gearbtn { text-shadow: 0 0 8px rgba(0,0,0,.9); }
-  :root:not([data-theme="light"]) .tabbar svg.ic, :root:not([data-theme="light"]) .gearbtn svg.ic { filter: drop-shadow(0 0 3px rgba(0,0,0,.9)); } }
+.tabbar .tab { text-shadow: 0 0 3px rgba(255,255,255,.9); }
+:root[data-theme="dark"] .tabbar .tab { text-shadow: 0 0 3px rgba(0,0,0,.9); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tabbar .tab { text-shadow: 0 0 3px rgba(0,0,0,.9); } }
+/* pastiglie in alto: stanno sullo sfondo della pagina, niente vetro né aloni (sembravano sfocate) */
+.accbtn.glass, .gearbtn.glass { background: var(--surface-1); -webkit-backdrop-filter: none; backdrop-filter: none;
+  border: 1px solid var(--border); box-shadow: 0 1px 2px rgba(16,24,40,.08), 0 2px 8px rgba(16,24,40,.06); }
 
 /* menu sopra il contenuto: vetro più coprente, perché il testo dietro non disturbi la lettura */
 .accmenu.glass { background: rgba(255,255,255,.86); -webkit-backdrop-filter: blur(28px) saturate(1.8); backdrop-filter: blur(28px) saturate(1.8); }
@@ -885,4 +884,15 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
 @media (display-mode: standalone) and (max-width: 760px) {
   html, body { overscroll-behavior: none; }
   .mtop { padding-top: calc(env(safe-area-inset-top) + 14px); }
+}
+
+/* iPhone: struttura da app nativa. La pagina non scorre: scorre solo il contenuto in mezzo, le barre restano ferme.
+   Così iOS non sposta la barra a schede in base alla lunghezza della pagina e non sfuma la barra in alto. */
+@media (max-width: 760px) {
+  html, body { height: 100%; overflow: hidden; }
+  body { display: flex; flex-direction: column; height: 100dvh; }
+  .mtop { position: relative; flex: none; }
+  .shell { flex: 1; min-height: 0; display: flex; align-items: stretch; }
+  .shell > main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+  .tabbar { position: fixed; bottom: max(8px, calc(env(safe-area-inset-bottom) - 12px)); }
 }

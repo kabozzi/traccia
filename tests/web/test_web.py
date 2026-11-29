@@ -747,3 +747,10 @@ def test_standalone_app_fixes(client):
     page = client.get("/login").text
     assert 'name="apple-mobile-web-app-status-bar-style" content="default"' in page
     assert 'content="#f6f6f4" media="(prefers-color-scheme: light)"' in page
+
+
+def test_iphone_app_like_scrolling(client):
+    css = client.get("/static/app.css").text
+    block = css[css.rindex("@media (max-width: 760px) {"):]
+    assert "html, body { height: 100%; overflow: hidden; }" in block and "overflow-y: auto" in block
+    assert ".accbtn.glass, .gearbtn.glass { background: var(--surface-1);" in css      # niente aloni in alto

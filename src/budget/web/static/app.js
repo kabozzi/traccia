@@ -314,7 +314,8 @@
       tipNear(t, t.dataset.tip); tipped = t;
     } else hideTip();               // secondo tocco: prosegue (link)
   }, true);
-  window.addEventListener("scroll", () => { if (pointer !== "mouse") hideTip(); }, { passive: true });
+  // anche lo scorrimento del contenuto interno (su iPhone scorre <main>, non la pagina)
+  document.addEventListener("scroll", () => { if (pointer !== "mouse") hideTip(); }, { passive: true, capture: true });
   document.addEventListener("focusin", e => {
     if (pointer === "mouse" && e.target.matches?.(":focus-visible")) { const t = tipOf(e.target); if (t) tipNear(e.target, t.dataset.tip); }
   });
