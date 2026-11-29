@@ -502,7 +502,7 @@ def test_movements_filter_summary_and_single_account_column(client):
 def test_menu_icons_are_local_and_all_defined(client):
     login(client)
     page = client.get("/").text
-    used = set(re.findall(r'href="/static/icons\.svg#(i-[a-z-]+)"', page))
+    used = set(re.findall(r'href="/static/icons\.svg\?v=[0-9a-f]+#(i-[a-z-]+)"', page))
     assert len(used) >= 15
     sprite = client.get("/static/icons.svg")
     assert sprite.status_code == 200 and "svg" in sprite.headers["content-type"]
@@ -695,3 +695,17 @@ def test_change_category_from_detail(client):
     assert "Categoria salvata." in r.text and "scelta tua" in r.text
     assert f'id="tx-{tx_id}"' not in client.get("/da-rivedere").text          # non più da rivedere
     assert client.post(f"/movimenti/{tx_id}/categoria", data={"category_id": cat.group(1)}).status_code == 403
+
+
+
+def test_installable_app_manifest_and_versioned_assets(client):
+    r = client.get("/manifest.webmanifest")                      # pubblico: solo nome, colori e icone
+    assert r.status_code == 200 and "manifest+json" in r.headers["content-type"]
+    m = r.json()
+    assert m["name"] == "traccia" and m["display"] == "standalone" and m["start_url"] == "/"
+    for icon in m["icons"]:
+        assert client.get(icon["src"]).status_code == 200
+    page = client.get("/login").text
+    assert 'rel="manifest" href="/manifest.webmanifest"' in page
+    v = re.search(r'href="/static/app\.css\?v=([0-9a-f]{10})"', page).group(1)
+    assert f'src="/static/app.js?v={v}"' in page

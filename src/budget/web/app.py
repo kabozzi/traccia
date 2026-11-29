@@ -92,6 +92,14 @@ def create_app(settings: Settings) -> FastAPI:
     templates.env.filters["dt_local"] = local_dt
     templates.env.globals["month_label"] = q.month_label
     templates.env.globals["shift_month"] = q.shift_month
+    # versione dei file statici: cambia a ogni pubblicazione, così browser e app installate scaricano i file nuovi
+    import hashlib as _hl
+    _h = _hl.sha256()
+    for _f in ("app.css", "app.js", "icons.svg", "traccia-icon.svg"):
+        _p = HERE / "static" / _f
+        if _p.exists():
+            _h.update(_p.read_bytes())
+    templates.env.globals["static_v"] = _h.hexdigest()[:10]
     max_upload = int(settings.section("import").get("max_upload_mb", 10)) * 1024 * 1024
     settings.ensure_dirs()
     with connect(settings.db_path) as c0:
@@ -949,6 +957,20 @@ def create_app(settings: Settings) -> FastAPI:
     from budget.adapters.inbox.http_api import build_router, endpoint_enabled
     if endpoint_enabled(settings):
         app.include_router(build_router(settings))
+
+    @app.get("/manifest.webmanifest")
+    def manifest():
+        """Per installare traccia come app (Safari: «Aggiungi al Dock» / «Aggiungi alla schermata Home»).
+        Pubblico: contiene solo nome, colori e icone."""
+        icons = [{"src": f"/static/{n}", "sizes": s_, "type": "image/png", **({"purpose": p_} if p_ else {})}
+                 for n, s_, p_ in (("icon-192.png", "192x192", None), ("icon-512.png", "512x512", None),
+                                   ("icon-maskable-192.png", "192x192", "maskable"),
+                                   ("icon-maskable-512.png", "512x512", "maskable"))]
+        icons.append({"src": "/static/traccia-icon.svg", "sizes": "any", "type": "image/svg+xml"})
+        data = {"name": "traccia", "short_name": "traccia", "description": "Movimenti · Budget · Analisi",
+                "lang": "it", "start_url": "/", "scope": "/", "display": "standalone",
+                "background_color": "#1f2937", "theme_color": "#1f2937", "icons": icons}
+        return JSONResponse(data, media_type="application/manifest+json")
 
     @app.get("/healthz")
     def health():

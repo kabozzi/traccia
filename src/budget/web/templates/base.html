@@ -8,13 +8,18 @@
 <title>{% block title %}traccia{% endblock %}</title>
 <link rel="icon" href="/static/traccia-icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#1f2937">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="traccia">
-<link rel="stylesheet" href="/static/app.css">
-<script src="/static/app.js" defer></script>
+<link rel="stylesheet" href="/static/app.css?v={{ static_v }}">
+<script src="/static/app.js?v={{ static_v }}" defer></script>
 </head>
 <body>
 {% set chrome = not path.startswith('/login') %}
-{% macro icon(name) %}<svg class="ic" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-{{ name }}"></use></svg>{% endmacro %}
+{% macro icon(name) %}<svg class="ic" aria-hidden="true" focusable="false"><use href="/static/icons.svg?v={{ static_v }}#i-{{ name }}"></use></svg>{% endmacro %}
 {% if chrome %}
 <header class="top">
   <button type="button" class="iconbtn" id="sidebtn" aria-controls="side" aria-expanded="true" aria-label="Mostra o nascondi il menu">{{ icon('menu') }}</button>
