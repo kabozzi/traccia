@@ -173,7 +173,7 @@
     const dsel = txbody.querySelector("select.catsel-d");
     dsel?.addEventListener("change", async () => {
       const ok = txbody.querySelector(".txd-catok");
-      const rowSel = document.querySelector(`select.catsel[data-tx="${dsel.dataset.tx}"]`);
+      const rowSel = window.tracciaCatToSelect ? window.tracciaCatToSelect(dsel.dataset.tx) : null;
       if (rowSel) {            // stessa logica dell'elenco: salva, aggiorna la riga, propone la regola
         rowSel.value = dsel.value; rowSel.dispatchEvent(new Event("change", { bubbles: true }));
       } else {
@@ -383,9 +383,35 @@
   const toast = document.getElementById("undo-toast"), counter = document.getElementById("rowcount");
   let pending = null, lastHidden = null, toastTimer = null;
   const setCount = d => { if (counter) counter.textContent = String(Math.max(0, parseInt(counter.textContent, 10) + d)); };
-  const focusRow = row => { const i = row?.querySelector(".combo-input, select.catsel"); if (i) { i.scrollIntoView({ block: "center" }); i.focus({ preventScroll: true }); } };
+  const focusRow = row => {
+    const b = row?.querySelector("a.catbtn");
+    if (b) { b.scrollIntoView({ block: "center" }); b.click(); return; }   // crea il campo e ci mette il cursore
+    const i = row?.querySelector(".combo-input, select.catsel"); if (i) { i.scrollIntoView({ block: "center" }); i.focus({ preventScroll: true }); } };
   const nextRow = row => { let n = row.nextElementSibling; while (n && n.hidden) n = n.nextElementSibling; return n; };
-  document.querySelectorAll("select.catsel").forEach(sel => {
+  // categoria della riga: pulsante leggero → al tocco diventa il campo con ricerca (menu condiviso #catopts)
+  const catopts = document.getElementById("catopts");
+  const catLabel = id => catopts?.content.querySelector(`option[value="${id}"]`)?.textContent || "";
+  function catToSelect(b, focus) {
+    const sel = document.createElement("select");
+    sel.className = "catsel"; sel.dataset.tx = b.dataset.tx; sel.setAttribute("aria-label", "categoria");
+    sel.append(catopts.content.cloneNode(true));
+    sel.value = b.dataset.cat;
+    b.replaceWith(sel); bindCat(sel); makeCombo(sel);
+    if (focus) sel.parentNode.querySelector(".combo-input")?.focus();
+    return sel;
+  }
+  window.tracciaCatToSelect = (id) => {     // usato dal dettaglio: trasforma la riga senza spostare il cursore
+    const b = document.querySelector(`a.catbtn[data-tx="${id}"]`);
+    return b && catopts ? catToSelect(b, false) : document.querySelector(`select.catsel[data-tx="${id}"]`);
+  };
+  document.addEventListener("click", e => {
+    const b = e.target.closest?.("a.catbtn");
+    if (!b || !catopts || e.metaKey || e.ctrlKey) return;
+    e.preventDefault(); e.stopPropagation();
+    catToSelect(b, true);
+  }, true);
+  document.querySelectorAll("select.catsel").forEach(bindCat);
+  function bindCat(sel) {
     sel.addEventListener("change", async () => {
       sel.disabled = true;
       try {
@@ -416,7 +442,7 @@
       } catch (err) { alert("Errore: " + err.message); }
       finally { sel.disabled = false; }
     });
-  });
+  }
   document.getElementById("undo-btn")?.addEventListener("click", async () => {
     const row = lastHidden;
     if (!row) return;
@@ -437,6 +463,8 @@
       if (!res) return;
       const row = document.getElementById("tx-" + b.dataset.undoEnrich);
       const d = row.querySelector(".desc"); if (d) d.textContent = res.description;
+      const cb = row.querySelector("a.catbtn");
+      if (cb && res.category_id != null) { cb.dataset.cat = res.category_id; cb.textContent = catLabel(res.category_id) || cb.textContent; }
       const sel = row.querySelector("select.catsel");
       if (sel && res.category_id != null) {
         sel.value = String(res.category_id);

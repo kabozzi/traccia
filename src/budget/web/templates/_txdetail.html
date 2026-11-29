@@ -47,6 +47,6 @@
     <label for="note-{{ t.id }}"><h3>Nota</h3></label>
     <textarea id="note-{{ t.id }}" name="note" rows="3" maxlength="500" placeholder="Aggiungi una nota (es. regalo per…, rimborsato da…)">{{ t.note or '' }}</textarea>
     <div class="row"><button class="primary">Salva nota</button>
-      {% if t.merchant or t.counterparty %}<a class="ghost" href="/movimenti?text={{ (t.merchant or t.counterparty)|urlencode }}&account={{ t.account_id }}">Movimenti simili</a>{% endif %}</div>
+      {% if t.merchant or t.counterparty %}<a class="ghost" href="/movimenti?text={{ (t.merchant or t.counterparty)|urlencode }}&account={{ t.account_id }}&month=">Movimenti simili</a>{% endif %}</div>
   </form>
 </div>

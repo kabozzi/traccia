@@ -372,6 +372,8 @@ def create_app(settings: Settings) -> FastAPI:
         if account is None:
             sel = selected_account(request)
             account = str(sel) if sel else ""
+        if month is None and format is None:   # senza mese: il più recente (non «tutti»: pagina leggera); «Tutti i mesi» = month=
+            month = q.latest_month(conn, int(account) if account and account.isdigit() else None)
         f = _tx_filters(month, account, category, text, review, tipo)
         sort = sort if sort in q.TX_SORTS else "data"
         desc = dir != "asc"

@@ -69,9 +69,9 @@
   <td class="c-cat">
   {% if t.source == 'system' %}<span class="muted">{{ t.category_path }} (automatico)</span>
   {% else %}
-    <select class="catsel" data-tx="{{ t.id }}" data-search aria-label="categoria">
-      {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if c.id == t.category_id }}>{{ c.label }}</option>{% endfor %}
-    </select>
+    {# un pulsante leggero per riga: il campo con ricerca si crea al tocco (il menu delle categorie è uno solo, sotto) #}
+    <a class="catbtn" href="/movimenti/{{ t.id }}" data-tx="{{ t.id }}" data-cat="{{ t.category_id or '' }}" role="button"
+       aria-label="Categoria: {{ t.category_path or 'Da categorizzare' }}. Tocca per cambiarla">{{ t.category_path or 'Da categorizzare' }}</a>
   {% endif %}
   </td>
   <td class="num c-amt {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</td>
@@ -82,6 +82,7 @@
   <div class="sethead"><strong>Dettaglio</strong><button type="button" class="iconbtn" id="txclose" aria-label="Chiudi il dettaglio"><svg class="ic" aria-hidden="true" focusable="false"><use href="/static/icons.svg?v={{ static_v }}#i-close"></use></svg></button></div>
   <div id="txbody"></div>
 </aside>
+<template id="catopts">{% for c in categories %}<option value="{{ c.id }}">{{ c.label }}</option>{% endfor %}</template>
 <div id="undo-toast" class="toast" hidden role="status"><span id="undo-text"></span> <button type="button" class="linkbtn" id="undo-btn">Annulla</button></div>
 <div id="proposal" class="proposal" hidden>
   <p id="proposal-text"></p>

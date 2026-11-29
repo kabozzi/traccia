@@ -440,6 +440,10 @@ tr.saved td { transition: background .6s; background: color-mix(in srgb, var(--o
 .tx td.c-cat { padding-top: 3px; padding-bottom: 3px; }
 .tx select { max-width: 260px; }
 .tx .combo { width: 100%; max-width: 260px; }
+/* categoria della riga come testo-pulsante (il campo con ricerca compare al tocco) */
+.tx a.catbtn { display: inline-flex; align-items: center; height: 30px; max-width: 260px; padding: 0 6px; border: 1px solid transparent;
+  border-radius: var(--r); color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx tr:hover a.catbtn, .tx a.catbtn:focus-visible { border-color: var(--border-strong); background: var(--surface-1); text-decoration: none; }
 /* la categoria sembra testo finché non la tocchi */
 .tx .combo-input, .tx select.catsel { border-color: transparent; background-color: transparent; padding-left: 6px; height: 30px; }
 .tx tr:hover .combo-input, .tx .combo-input:focus, .tx tr:hover select.catsel { border-color: var(--border-strong); background-color: var(--surface-1); }
@@ -846,6 +850,8 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
   table.data.tx .c-cat { grid-column: 1 / -1; grid-row: 3; padding-top: 6px; }
   table.data.tx .c-cat select, .tx .combo, .combo { width: 100%; max-width: none; }
   table.data.tx .combo-input { border-color: var(--border); background: var(--surface-2); }
+  table.data.tx a.catbtn { display: flex; width: 100%; max-width: none; height: 40px; padding: 0 10px; border-color: var(--border);
+    background: var(--surface-2); font-size: 16px; }
   table.data.tx .raw { white-space: normal; }
 
   /* banca: conti come righe impilate */

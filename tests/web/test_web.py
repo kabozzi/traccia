@@ -778,3 +778,13 @@ def test_tab_prefetch_cache_is_versioned_short_and_safe(client):
     assert v2 != v
     out = client.post("/logout", data={"csrf": tok}, follow_redirects=False)
     assert out.headers.get("clear-site-data") == '"cache"'
+
+
+def test_movements_page_is_light(client):
+    tok = login(client)
+    _import(client, tok)
+    page = client.get("/movimenti").text
+    assert 'name="month" value="2026-03"' in page                          # senza mese: il più recente, non «tutti»
+    assert page.count('<template id="catopts">') == 1 and 'class="catbtn"' in page
+    assert page.count("<option value=") < 120                              # un solo elenco di categorie, non uno per riga
+    assert 'name="month" value=""' in client.get("/movimenti?month=").text   # «Tutti i mesi» resta disponibile
