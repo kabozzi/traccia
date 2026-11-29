@@ -256,8 +256,27 @@
     const idle = window.requestIdleCallback || (f => setTimeout(f, 1200));
     const warmAll = () => tabs.forEach((a, i) => setTimeout(() => warm(a), 200 + i * 250));
     idle(warmAll);
-    document.addEventListener("visibilitychange", () => {   // l'app torna in primo piano: schede di nuovo pronte
-      if (document.visibilityState === "visible") { tabs.forEach(a => delete a.dataset.warm); idle(warmAll); }
+    // dati cambiati (modifica fatta qui senza ricaricare, o movimenti nuovi dalla banca): le schede puntano
+    // alla nuova versione e vengono precaricate di nuovo, così non si vede mai la copia vecchia
+    const setVersion = v => {
+      if (!v) return;
+      tabs.forEach(a => {
+        const u = new URL(a.href, location.href);
+        if (u.searchParams.get("_v") === v) return;
+        u.searchParams.set("_v", v); a.href = u.pathname + u.search; delete a.dataset.warm;
+      });
+      idle(warmAll);
+    };
+    const checkVersion = () => fetch("/versione", { credentials: "same-origin", headers: { "X-Requested-With": "fetch" } })
+      .then(r => r.ok ? r.json() : null).then(j => j && setVersion(j.v)).catch(() => {});
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => nativeFetch(input, init).then(r => {
+      const m = ((init && init.method) || (input instanceof Request ? input.method : "GET")).toUpperCase();
+      if (m !== "GET" && r.ok) checkVersion();          // dopo ogni modifica (categoria, nota, abbinamento…)
+      return r;
+    });
+    document.addEventListener("visibilitychange", () => {   // l'app torna in primo piano: versione e schede aggiornate
+      if (document.visibilityState === "visible") { tabs.forEach(a => delete a.dataset.warm); checkVersion(); }
     });
     tabs.forEach(a => a.addEventListener("pointerdown", e => {
       if (e.pointerType === "mouse" || a.classList.contains("on")) return;

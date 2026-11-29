@@ -234,6 +234,28 @@ def create_app(settings: Settings) -> FastAPI:
         bank = next((a for a in accs if a["kind"] == "bank"), accs[0] if accs else None)
         return bank["id"] if bank else None
 
+    def data_version(request: Request, sel) -> str:
+        """Versione delle schede precaricate: cambia con i dati, il conto scelto, il tema e la sessione."""
+        import hashlib as _hl
+        c = connect(settings.db_path)
+        try:   # firma del CONTENUTO dei dati (non la data del file: SQLite lo riscrive anche senza modifiche)
+            sig = c.execute(
+                "SELECT (SELECT COUNT(*) || ':' || IFNULL(MAX(updated_at),'') || ':' || IFNULL(SUM(amount_cents),0) FROM transactions),"
+                " (SELECT COUNT(*) || ':' || IFNULL(MAX(id),0) || ':' || IFNULL(SUM(amount_cents),0) FROM balances),"
+                " (SELECT COUNT(*) || ':' || IFNULL(SUM(amount_cents),0) FROM budgets),"
+                " (SELECT IFNULL(MAX(updated_at),'') || ':' || COUNT(*) FROM recurring),"
+                " (SELECT IFNULL(MAX(id),0) FROM sync_runs),"
+                " (SELECT IFNULL(MAX(updated_at),'') || ':' || COUNT(*) FROM categories),"
+                " (SELECT IFNULL(MAX(updated_at),'') || ':' || COUNT(*) FROM rules),"
+                " (SELECT IFNULL(MAX(updated_at),'') FROM accounts),"
+                " (SELECT COUNT(note) || ':' || IFNULL(SUM(LENGTH(note)),0) || ':' || IFNULL(SUM(category_id),0)"
+                "  || ':' || IFNULL(SUM(needs_review),0) FROM transactions),"
+                " (SELECT IFNULL(MAX(id),0) FROM audit_log)").fetchone()
+        finally:
+            c.close()
+        return _hl.sha256(f"{request.state.auth_session_id}|{sel}|{request.cookies.get('theme')}|{tuple(sig)}"
+                            .encode()).hexdigest()[:12]
+
     def render(request: Request, name: str, **ctx) -> HTMLResponse:
         prefetch = request.headers.get("x-prefetch") == "1"
         # il precaricamento non consuma i messaggi («Nota salvata»…): restano per la prossima pagina vera
@@ -249,26 +271,7 @@ def create_app(settings: Settings) -> FastAPI:
                 base["review_n"] = q.review_count(c, sel)
             finally:
                 c.close()
-            # «versione» delle schede precaricate: cambia con i dati, il conto, il tema e la sessione
-            import hashlib as _hl
-            c = connect(settings.db_path)
-            try:   # firma del CONTENUTO dei dati (non la data del file: SQLite lo riscrive anche senza modifiche)
-                sig = c.execute(
-                    "SELECT (SELECT COUNT(*) || ':' || IFNULL(MAX(updated_at),'') || ':' || IFNULL(SUM(amount_cents),0) FROM transactions),"
-                    " (SELECT COUNT(*) || ':' || IFNULL(MAX(id),0) || ':' || IFNULL(SUM(amount_cents),0) FROM balances),"
-                    " (SELECT COUNT(*) || ':' || IFNULL(SUM(amount_cents),0) FROM budgets),"
-                    " (SELECT IFNULL(MAX(updated_at),'') || ':' || COUNT(*) FROM recurring),"
-                    " (SELECT IFNULL(MAX(id),0) FROM sync_runs),"
-                    " (SELECT IFNULL(MAX(updated_at),'') || ':' || COUNT(*) FROM categories),"
-                    " (SELECT IFNULL(MAX(updated_at),'') || ':' || COUNT(*) FROM rules),"
-                    " (SELECT IFNULL(MAX(updated_at),'') FROM accounts),"
-                    " (SELECT COUNT(note) || ':' || IFNULL(SUM(LENGTH(note)),0) || ':' || IFNULL(SUM(category_id),0)"
-                    "  || ':' || IFNULL(SUM(needs_review),0) FROM transactions),"
-                    " (SELECT IFNULL(MAX(id),0) FROM audit_log)").fetchone()
-            finally:
-                c.close()
-            data_v = _hl.sha256(f"{request.state.auth_session_id}|{sel}|{request.cookies.get('theme')}|{tuple(sig)}"
-                                .encode()).hexdigest()[:12]
+            data_v = data_version(request, sel)
             base["data_v"] = data_v
             if (request.method == "GET" and request.query_params.get("_v") == data_v
                     and request.url.path in ("/", "/movimenti", "/contanti", "/budget", "/report")
@@ -1044,6 +1047,11 @@ def create_app(settings: Settings) -> FastAPI:
     from budget.adapters.inbox.http_api import build_router, endpoint_enabled
     if endpoint_enabled(settings):
         app.include_router(build_router(settings))
+
+    @app.get("/versione", dependencies=[Depends(user)])
+    def version(request: Request):
+        """Versione attuale dei dati: l'app la confronta con quella delle schede precaricate (iPhone)."""
+        return JSONResponse({"v": data_version(request, selected_account(request))})
 
     @app.get("/manifest.webmanifest")
     def manifest():

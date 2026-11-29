@@ -807,3 +807,17 @@ def test_movements_pagination(client):
     r = client.get("/movimenti?month=&per=100")
     assert "per_page=100" in r.headers.get("set-cookie", "")
     assert _re.search(r'value="100"\s+selected', client.get("/movimenti?month=").text)
+
+
+def test_data_version_changes_after_edit(client):
+    assert client.get("/versione", follow_redirects=False).status_code in (303, 401)   # solo dopo l'accesso
+    tok = login(client)
+    _import(client, tok)
+    mov = client.get("/movimenti?month=2026-03").text
+    tx_id = re.search(r'data-txd="(\d+)">Supermercato Esselunga', mov).group(1)
+    v1 = client.get("/versione").json()["v"]
+    assert f"_v={v1}" in client.get("/").text                                  # stessa versione dei link delle schede
+    assert client.get("/versione").headers["cache-control"] == "no-store"
+    client.post(f"/movimenti/{tx_id}/nota", data={"csrf": tok, "note": "cena"}, follow_redirects=False)
+    v2 = client.get("/versione").json()["v"]
+    assert v2 != v1 and f"_v={v2}" in client.get("/").text
