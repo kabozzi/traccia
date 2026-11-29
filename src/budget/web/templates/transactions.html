@@ -59,8 +59,9 @@
 <tr id="tx-{{ t.id }}" class="{{ 'review' if t.needs_review }} {{ 'xfer' if t.kind == 'transfer' }}">
   <td class="c-date">{{ t.booking_date|date_it }}</td>
   <td class="c-acc">{{ t.account }}</td>
-  <td class="c-desc"><div class="desc">{{ t.description_clean or t.bank_category }}</div>
+  <td class="c-desc"><div class="desc"><a class="txlink" href="/movimenti/{{ t.id }}" data-txd="{{ t.id }}">{{ t.description_clean or t.bank_category }}</a></div>
       <div class="raw" title="{{ t.description_raw }}">{{ t.bank_category or '' }}{% if t.location %} · {{ t.location }}{% endif %}</div>
+      {% if t.note %}<div class="txnote">Nota: {{ t.note }}</div>{% endif %}
       {% if t.enriched_by %}<div class="via">nome da {{ t.enriched_by|capitalize }} · originale: <span class="orig">{{ (t.description_raw or '')[:80] }}</span>
         <button type="button" class="linkbtn" data-undo-enrich="{{ t.id }}"
           data-ask="Annullare l'abbinamento con {{ t.enriched_by|capitalize }}? L'addebito torna con il nome originale e questo abbinamento non verrà più proposto.">Annulla abbinamento</button></div>{% endif %}</td>
@@ -76,6 +77,10 @@
 </tr>
 {% endfor %}
 </tbody></table>
+<aside class="txpanel" id="txpanel" aria-label="Dettaglio movimento" hidden>
+  <div class="sethead"><strong>Dettaglio</strong><button type="button" class="iconbtn" id="txclose" aria-label="Chiudi il dettaglio"><svg class="ic" aria-hidden="true" focusable="false"><use href="/static/icons.svg#i-close"></use></svg></button></div>
+  <div id="txbody"></div>
+</aside>
 <div id="undo-toast" class="toast" hidden role="status"><span id="undo-text"></span> <button type="button" class="linkbtn" id="undo-btn">Annulla</button></div>
 <div id="proposal" class="proposal" hidden>
   <p id="proposal-text"></p>

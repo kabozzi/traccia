@@ -657,3 +657,26 @@ def test_estimated_card_debit_tile(client):
     home = client.get("/").text
     if expected:   # se oggi è prima (o poco dopo) del giorno abituale: stima visibile
         assert "Carta in addebito · stima" in home and "media ultimi estratti" in home and "&category=" in home
+
+
+def test_transaction_detail_panel_page_and_note(client):
+    tok = login(client)
+    _import(client, tok)
+    mov = client.get("/movimenti?month=2026-03").text
+    tx_id = re.search(r'data-txd="(\d+)">Supermercato Esselunga', mov).group(1)
+    frag = client.get(f"/movimenti/{tx_id}?frag=1").text
+    assert "<html" not in frag and 'class="txd"' in frag and "Descrizione completa della banca" in frag
+    assert "Data contabile" in frag and "Causale" in frag and "export Excel della banca" in frag and "movimenti.xlsx" in frag
+    assert "IT60X0542811101000000123456" not in frag                          # IBAN mai in chiaro
+    page = client.get(f"/movimenti/{tx_id}").text
+    assert "<h1>Movimento</h1>" in page and 'class="txd"' in page
+    r = client.post(f"/movimenti/{tx_id}/nota", data={"csrf": tok, "note": "  spesa   per la cena  ",
+                                                      "back": "/movimenti?month=2026-03#tx-" + tx_id}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/movimenti?month=2026-03#tx-" + tx_id
+    assert "Nota: spesa per la cena" in client.get("/movimenti?month=2026-03").text
+    assert "spesa per la cena</textarea>" in client.get(f"/movimenti/{tx_id}?frag=1").text
+    r = client.post(f"/movimenti/{tx_id}/nota", data={"csrf": tok, "note": "", "back": "//altro.example"}, follow_redirects=False)
+    assert r.headers["location"] == f"/movimenti/{tx_id}"                    # niente reindirizzamenti esterni
+    assert "Nota:" not in client.get("/movimenti?month=2026-03").text
+    assert client.post(f"/movimenti/{tx_id}/nota", data={"note": "x"}).status_code == 403   # senza CSRF
+    assert client.get("/movimenti/999999").status_code == 404

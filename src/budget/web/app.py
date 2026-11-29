@@ -380,6 +380,57 @@ def create_app(settings: Settings) -> FastAPI:
             return JSONResponse({"error": str(exc)}, status_code=400)
         return {"ok": True, "kind": tx["kind"], "proposal": prop.as_dict() if prop else None}
 
+    SOURCE_LABELS = {"enablebanking": "banca, sincronizzazione automatica", "mps_xlsx": "export Excel della banca",
+                     "mps_csv": "export CSV della banca", "web": "contanti, inserito dall'app", "imessage": "contanti, da iMessage",
+                     "inbox": "contanti, da Comandi rapidi", "api": "contanti, da Comandi rapidi",
+                     "reconcile": "riconciliazione contanti", "system": "creato dall'app"}
+    CATSRC_LABELS = {"user": "scelta tua", "rule": "regola", "system": "automatica", "llm": "proposta automatica",
+                     "none": "non ancora categorizzato"}
+    KIND_LABELS = {"expense": "spesa", "income": "entrata", "transfer": "trasferimento (non conta come spesa)",
+                   "adjustment": "rettifica"}
+
+    def _tx_detail(conn, tx_id: int) -> dict | None:
+        t = conn.execute(
+            "SELECT t.*, a.name account, a.kind account_kind,"
+            " CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END category_path"
+            " FROM transactions t JOIN accounts a ON a.id=t.account_id"
+            " LEFT JOIN categories c ON c.id=t.category_id LEFT JOIN categories p ON p.id=c.parent_id WHERE t.id=?",
+            (tx_id,)).fetchone()
+        if not t:
+            return None
+        d = dict(t)
+        r = conn.execute("SELECT field, match_type, pattern FROM rules WHERE id=?", (t["rule_id"],)).fetchone() if t["rule_id"] else None
+        pat = (r["pattern"][:40] + "…") if r and len(r["pattern"]) > 40 else (r["pattern"] if r else "")
+        d["rule_text"] = (f"{FIELD_LABELS.get(r['field'], r['field'])} {MATCH_LABELS.get(r['match_type'], r['match_type'])}"
+                          f" «{pat}»") if r else None
+        d["source_label"] = SOURCE_LABELS.get(t["source"], t["source"])
+        d["catsrc_label"] = CATSRC_LABELS.get(t["category_source"], t["category_source"])
+        d["kind_label"] = KIND_LABELS.get(t["kind"], t["kind"])
+        b = conn.execute("SELECT filename FROM import_batches WHERE id=?", (t["import_batch_id"],)).fetchone() if t["import_batch_id"] else None
+        d["batch_file"] = b["filename"] if b else None
+        d["enrich"] = conn.execute("SELECT provider, merchant, description FROM enrichments WHERE matched_tx_id=? LIMIT 1",
+                                   (tx_id,)).fetchone()
+        return d
+
+    @app.get("/movimenti/{tx_id}", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def tx_detail(request: Request, tx_id: int, frag: int = 0, conn=Depends(get_conn)):
+        d = _tx_detail(conn, tx_id)
+        if not d:
+            raise HTTPException(404, "movimento non trovato")
+        return render(request, "_txdetail.html" if frag else "tx_detail.html", t=d)
+
+    @app.post("/movimenti/{tx_id}/nota", dependencies=[Depends(user), Depends(check_csrf)])
+    def tx_note(request: Request, tx_id: int, note: str = Form(""), back: str = Form(""), conn=Depends(get_conn)):
+        text = " ".join(note.split())[:500] or None
+        with transaction(conn):
+            n = conn.execute("UPDATE transactions SET note=?, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?",
+                             (text, tx_id)).rowcount
+        if not n:
+            raise HTTPException(404, "movimento non trovato")
+        flash(request, "Nota salvata." if text else "Nota cancellata.")
+        target = back if back.startswith("/") and not back.startswith("//") else f"/movimenti/{tx_id}"
+        return RedirectResponse(target, status_code=303)
+
     @app.post("/movimenti/{tx_id}/annulla-abbinamento", dependencies=[Depends(user), Depends(check_csrf)])
     def undo_enrichment(tx_id: int, conn=Depends(get_conn)):
         from budget.core.banking.enrich import undo

@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="head"><h1>Movimento</h1><a class="ghost" href="/movimenti?account={{ t.account_id }}&month={{ t.booking_date[:7] }}">← Movimenti</a></div>
+<div class="card txd-page">{% include "_txdetail.html" %}</div>
+{% endblock %}

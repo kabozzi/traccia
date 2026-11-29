@@ -126,7 +126,7 @@
   const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
                   set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* modalità privata */ } } };
   const syncScrim = () => {
-    const over = body.classList.contains("side-open") || body.classList.contains("settings-open");
+    const over = body.classList.contains("side-open") || body.classList.contains("settings-open") || body.classList.contains("tx-open");
     if (scrim) scrim.hidden = !over;
     document.documentElement.classList.toggle("noscroll", over);
   };
@@ -150,9 +150,42 @@
   };
   setbtn?.addEventListener("click", () => setSettings(settings.hidden));
   document.getElementById("setclose")?.addEventListener("click", () => { setSettings(false); setbtn?.focus(); });
-  scrim?.addEventListener("click", () => { body.classList.remove("side-open"); setSettings(false); sideState(); });
+  scrim?.addEventListener("click", () => { body.classList.remove("side-open"); setSettings(false); closeTx(); sideState(); });
+  // Dettaglio del movimento: pannello caricato al clic (senza JavaScript il link apre la pagina di dettaglio)
+  const txpanel = document.getElementById("txpanel"), txbody = document.getElementById("txbody");
+  let txFrom = null;
+  function closeTx() {
+    if (!txpanel || txpanel.hidden) return;
+    txpanel.hidden = true; body.classList.remove("tx-open"); syncScrim();
+    txFrom?.focus(); txFrom = null;
+  }
+  async function openTx(id, from) {
+    if (!txpanel) return false;
+    const r = await fetch(`/movimenti/${id}?frag=1`, { credentials: "same-origin" });
+    if (!r.ok || r.redirected) return false;
+    txbody.innerHTML = await r.text();
+    const back = txbody.querySelector('input[name="back"]');
+    if (back) back.value = location.pathname + location.search + "#tx-" + id;
+    txpanel.hidden = false; body.classList.add("tx-open"); syncScrim();
+    txFrom = from; document.getElementById("txclose")?.focus();
+    return true;
+  }
+  document.getElementById("txclose")?.addEventListener("click", closeTx);
+  document.addEventListener("click", async e => {
+    const a = e.target.closest?.("a[data-txd]");
+    if (!a || !txpanel || e.metaKey || e.ctrlKey) return;
+    e.preventDefault();
+    if (!(await openTx(a.dataset.txd, a))) location.href = a.href;   // se non riesce, apre la pagina di dettaglio
+  });
+  document.querySelectorAll("table.tx tbody tr").forEach(tr => tr.addEventListener("click", e => {
+    if (e.target.closest("a, button, input, select, textarea, .combo, details")) return;   // non sui controlli della riga
+    const a = tr.querySelector("a[data-txd]");
+    if (a) a.click();
+  }));
+
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
+    closeTx();
     if (settings && !settings.hidden) { setSettings(false); setbtn?.focus(); }
     if (body.classList.contains("side-open")) { body.classList.remove("side-open"); sideState(); syncScrim(); }
   });

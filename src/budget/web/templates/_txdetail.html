@@ -1,0 +1,41 @@
+{# Dettaglio di un movimento: usato nel pannello (frammento caricato al clic) e nella pagina /movimenti/<id> #}
+<div class="txd" data-tx="{{ t.id }}">
+  <div class="txd-head">
+    <div class="txd-amt num {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</div>
+    <h2 class="txd-title">{{ t.description_clean or t.bank_category or 'Movimento' }}</h2>
+    <p class="muted small">{{ t.account }} · {{ t.booking_date|date_it }}{% if t.status == 'pending' %} · <span class="warn">in attesa</span>{% endif %}</p>
+  </div>
+
+  <dl class="txd-facts">
+    <div><dt>Data contabile</dt><dd>{{ t.booking_date|date_it }}</dd></div>
+    <div><dt>Data valuta</dt><dd>{{ (t.value_date|date_it) or '—' }}</dd></div>
+    {% if t.operation_at %}<div><dt>Operazione</dt><dd>{{ t.operation_at[:10]|date_it }}{% if t.operation_at|length > 10 %} alle {{ t.operation_at[11:16] }}{% endif %}</dd></div>{% endif %}
+    <div><dt>Conto</dt><dd>{{ t.account }}</dd></div>
+    <div><dt>Causale</dt><dd>{{ t.bank_category or '—' }}</dd></div>
+    {% if t.merchant %}<div><dt>Esercente</dt><dd>{{ t.merchant }}</dd></div>{% endif %}
+    {% if t.counterparty %}<div><dt>Controparte</dt><dd>{{ t.counterparty }}</dd></div>{% endif %}
+    {% if t.location %}<div><dt>Località</dt><dd>{{ t.location }}</dd></div>{% endif %}
+    <div><dt>Categoria</dt><dd>{{ t.category_path or 'Da categorizzare' }}
+      <span class="muted small">· {{ t.catsrc_label }}{% if t.rule_text %}: {{ t.rule_text }}{% endif %}</span></dd></div>
+    <div><dt>Tipo</dt><dd>{{ t.kind_label }}</dd></div>
+    <div><dt>Origine</dt><dd>{{ t.source_label }}{% if t.batch_file %} <span class="muted small">· {{ t.batch_file }}</span>{% endif %}</dd></div>
+  </dl>
+
+  {% if t.enrich %}
+  <section class="txd-sec"><h3>Da {{ t.enrich.provider|capitalize }}</h3>
+    <p>{{ t.enrich.merchant or '' }}{% if t.enrich.description %} <span class="muted small">· {{ t.enrich.description }}</span>{% endif %}</p></section>
+  {% endif %}
+
+  <section class="txd-sec"><h3>Descrizione completa della banca</h3>
+    <p class="txd-raw">{{ t.description_raw or '—' }}</p>
+    <p class="muted small">IBAN e numeri di carta sono mascherati.</p></section>
+
+  <form class="txd-sec txd-note" method="post" action="/movimenti/{{ t.id }}/nota">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="back" value="/movimenti/{{ t.id }}">
+    <label for="note-{{ t.id }}"><h3>Nota</h3></label>
+    <textarea id="note-{{ t.id }}" name="note" rows="3" maxlength="500" placeholder="Aggiungi una nota (es. regalo per…, rimborsato da…)">{{ t.note or '' }}</textarea>
+    <div class="row"><button class="primary">Salva nota</button>
+      {% if t.merchant or t.counterparty %}<a class="ghost" href="/movimenti?text={{ (t.merchant or t.counterparty)|urlencode }}&account={{ t.account_id }}">Movimenti simili</a>{% endif %}</div>
+  </form>
+</div>
