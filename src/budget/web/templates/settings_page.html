@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Impostazioni</h1>
+{% for g, items in SETTINGS_NAV %}
+<p class="slabel">{{ g }}</p>
+<div class="sgroup">
+  {% for href, label, ic, color in items %}
+  <a href="{{ href }}"><span class="sico sico-{{ ic }}">{{ icon(ic) }}</span><span>{{ label }}</span><span class="go" aria-hidden="true">›</span></a>
+  {% endfor %}
+</div>
+{% endfor %}
+<p class="slabel">Aspetto</p>
+<form class="sgroup srow-theme" method="post" action="/tema">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/impostazioni">
+  <span>Tema</span>
+  <div class="seg3 seg3-page" role="group" aria-label="Tema">
+    {% for v, l in [('light', 'Chiaro'), ('dark', 'Scuro'), ('system', 'Sistema')] %}
+    <button name="theme" value="{{ v }}" aria-pressed="{{ 'true' if theme == v else 'false' }}">{{ l }}</button>{% endfor %}
+  </div>
+</form>
+<form class="sgroup" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="sexit">Esci</button></form>
+{% endblock %}

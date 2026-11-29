@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_monthnav.html" import monthnav %}
 {% block content %}
-<div class="head"><h1>Report{% for a in nav_accounts if a.id == current_account %} · {{ a.name }}{% endfor %}</h1>
+<div class="head"><h1>Report<span class="h1acc">{% for a in nav_accounts if a.id == current_account %} · {{ a.name }}{% endfor %}</span></h1>
   <div class="row headctl">
     <form method="get" class="row"><input type="hidden" name="month" value="{{ month }}">
       <select name="months" aria-label="periodo" class="autosubmit">{% for n in (3, 6, 12, 24) %}<option value="{{ n }}" {{ 'selected' if months == n }}>ultimi {{ n }} mesi fino a</option>{% endfor %}</select>

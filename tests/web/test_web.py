@@ -191,7 +191,7 @@ def test_account_selector_filters_views(client):
     _import(client, tok)
     client.post("/contanti", data={"csrf": tok, "action": "add", "text": "3,30 caffè ieri"})
     home = client.get("/?month=2026-03").text
-    assert 'id="account_id"' in home and "Panoramica · MPS" in home and "Disponibile MPS" in home and "contabile" in home
+    assert 'id="account_id"' in home and "Panoramica<span class=\"h1acc\"> · MPS" in home and "Disponibile MPS" in home and "contabile" in home
     # MPS: la spesa in contanti non compare
     assert "Caffè" not in client.get("/movimenti").text
     cash_id = re.search(r'<option value="(\d+)"[^>]*>Contanti</option>', home).group(1)
@@ -199,7 +199,7 @@ def test_account_selector_filters_views(client):
     assert r.headers["location"] == "/movimenti"
     tx = client.get("/movimenti").text
     assert "Caffè" in tx and "Supermercato Esselunga" not in tx
-    assert "Panoramica · Contanti" in client.get("/").text
+    assert "Panoramica<span class=\"h1acc\"> · Contanti" in client.get("/").text
     client.post("/conto", data={"csrf": tok, "account_id": "all", "back": "/"})
     assert "Disponibile totale" in client.get("/").text
     # valori non validi ignorati, back non valido -> /
@@ -471,7 +471,7 @@ def test_no_inline_style_script_or_handlers_on_any_page(client):
     client.post("/importa/conferma", data={"csrf": tok})
     client.post("/contanti", data={"csrf": tok, "action": "add", "text": "3,30 caffè ieri"})
     pages = ["/", "/?month=2026-03", "/movimenti", "/movimenti?month=2026-03&tipo=uscite", "/da-rivedere",
-             "/budget", "/budget/imposta", "/ricorrenze", "/report?month=2026-03", "/contanti", "/banca", "/importa", "/categorie",
+             "/budget", "/budget/imposta", "/impostazioni", "/ricorrenze", "/report?month=2026-03", "/contanti", "/banca", "/importa", "/categorie",
              "/regole", "/sicurezza"]
     for url in pages:
         r = client.get(url)
@@ -627,7 +627,7 @@ def test_card_account_pages(client):
     c.close()
     client.post("/conto", data={"csrf": tok, "account_id": str(card), "back": "/"})
     home = client.get("/").text
-    assert "Panoramica · Carta MPS" in home and "Da addebitare" in home and "-25,00 €" in home
+    assert "Panoramica<span class=\"h1acc\"> · Carta MPS" in home and "Da addebitare" in home and "-25,00 €" in home
     client.post("/conto", data={"csrf": tok, "account_id": "all", "back": "/"})
     assert "Carta in addebito" in client.get("/").text
     mov = client.get("/movimenti?account=").text
@@ -709,3 +709,24 @@ def test_installable_app_manifest_and_versioned_assets(client):
     assert 'rel="manifest" href="/manifest.webmanifest"' in page
     v = re.search(r'href="/static/app\.css\?v=([0-9a-f]{10})"', page).group(1)
     assert f'src="/static/app.js?v={v}"' in page
+
+
+
+def test_iphone_shell_tabbar_account_menu_and_settings_page(client):
+    tok = login(client)
+    _import(client, tok)
+    home = client.get("/?month=2026-03").text
+    bar = home[home.index('class="tabbar glass"'):home.index("</nav>", home.index('class="tabbar glass"'))]
+    assert re.findall(r'<a href="([^"]+)" class="tab', bar) == ["/", "/movimenti", "/contanti", "/budget", "/report"]
+    assert 'class="badge" aria-label="3 da rivedere"' in bar                     # pallino su Movimenti
+    menu = home[home.index('id="accmenu"'):home.index("</form>", home.index('id="accmenu"'))]
+    assert 'role="menuitemradio" aria-checked="true">MPS</button>' in menu and 'value="all"' in menu and 'name="csrf"' in menu
+    assert 'href="/impostazioni"' in home and "viewport-fit=cover" in home
+    page = client.get("/impostazioni").text
+    for href in ("/budget/imposta", "/ricorrenze", "/banca", "/importa", "/categorie", "/regole", "/sicurezza"):
+        assert f'<a href="{href}">' in page
+    assert 'action="/tema"' in page and 'action="/logout"' in page and "style=" not in page
+    assert '<a class="mback" href="/impostazioni">' in client.get("/regole").text          # «‹ Impostazioni» su iPhone
+    assert 'class="reviewbanner"' in client.get("/movimenti").text
+    r = client.post("/conto", data={"csrf": tok, "account_id": "all", "back": "/"}, follow_redirects=True)
+    assert 'aria-checked="true">Tutti i conti</button>' in r.text

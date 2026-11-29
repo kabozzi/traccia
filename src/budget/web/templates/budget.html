@@ -2,7 +2,7 @@
 {% from "_monthnav.html" import monthnav %}
 {% block content %}
 <div class="head">
-  <h1>Budget · {{ month_label(month) }}{% for a in nav_accounts if a.id == current_account %} · {{ a.name }}{% endfor %}</h1>
+  <h1>Budget · {{ month_label(month) }}<span class="h1acc">{% for a in nav_accounts if a.id == current_account %} · {{ a.name }}{% endfor %}</span></h1>
   <div class="row headctl"><a class="ghost" href="/budget/imposta?month={{ month }}">Imposta budget</a>
   {{ monthnav("/budget?month=", month, data_months, this_month) }}</div>
 </div>

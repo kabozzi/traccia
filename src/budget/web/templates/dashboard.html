@@ -2,7 +2,7 @@
 {% from "_monthnav.html" import monthnav %}
 {% block content %}
 <div class="head">
-  <h1>Panoramica · {{ account.name if account else 'tutti i conti' }}</h1>
+  <h1>Panoramica<span class="h1acc"> · {{ account.name if account else 'tutti i conti' }}</span></h1>
   {{ monthnav("/?month=", month, data_months, this_month) }}
 </div>
 

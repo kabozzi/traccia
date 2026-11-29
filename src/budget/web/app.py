@@ -92,6 +92,20 @@ def create_app(settings: Settings) -> FastAPI:
     templates.env.filters["dt_local"] = local_dt
     templates.env.globals["month_label"] = q.month_label
     templates.env.globals["shift_month"] = q.shift_month
+    # voci di navigazione definite una volta sola: menu del Mac, barra a schede dell'iPhone, impostazioni
+    templates.env.globals["MAIN_NAV"] = [("/", "Panoramica", "dashboard"), ("/movimenti", "Movimenti", "receipt-long"),
+                                         ("/contanti", "Contanti", "payments"), ("/budget", "Budget", "savings"),
+                                         ("/da-rivedere", "Da rivedere", "fact-check"), ("/report", "Report", "bar-chart")]
+    templates.env.globals["TAB_NAV"] = [("/", "Panoramica", "dashboard"), ("/movimenti", "Movimenti", "receipt-long"),
+                                        ("/contanti", "Contanti", "payments"), ("/budget", "Budget", "savings"),
+                                        ("/report", "Report", "bar-chart")]
+    templates.env.globals["SETTINGS_NAV"] = [
+        ("Pianificazione", [("/budget/imposta", "Imposta budget", "tune", "#315cff"),
+                            ("/ricorrenze", "Ricorrenze", "event-repeat", "#0e7c7e")]),
+        ("Dati", [("/banca", "Banca", "account-balance", "#1f2937"), ("/importa", "Importa", "upload-file", "#64748b"),
+                  ("/categorie", "Categorie", "category", "#b45309"), ("/regole", "Regole", "rule", "#7c3aed")]),
+        ("Account", [("/sicurezza", "Sicurezza", "shield", "#15803d")]),
+    ]
     # versione dei file statici: cambia a ogni pubblicazione, così browser e app installate scaricano i file nuovi
     import hashlib as _hl
     _h = _hl.sha256()
@@ -225,7 +239,13 @@ def create_app(settings: Settings) -> FastAPI:
         base = {"csrf": csrf_token(request), "path": request.url.path,
                 "theme": theme if theme in ("light", "dark") else "system"}
         if getattr(request.state, "auth_session_id", None):   # solo per chi ha superato password e 2FA
-            base.update(nav_accounts=nav_accounts(), current_account=selected_account(request))
+            sel = selected_account(request)
+            base.update(nav_accounts=nav_accounts(), current_account=sel)
+            c = connect(settings.db_path)
+            try:   # numero «da rivedere» per il pallino sulla scheda Movimenti (iPhone)
+                base["review_n"] = q.review_count(c, sel)
+            finally:
+                c.close()
         return templates.TemplateResponse(request, name, {**base, **ctx})
 
     def flash(request: Request, msg: str, kind: str = "ok") -> None:
@@ -240,6 +260,11 @@ def create_app(settings: Settings) -> FastAPI:
         return out
 
     # ------------------------------------------------------------- login
+
+    @app.get("/impostazioni", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def settings_page(request: Request):
+        """Impostazioni come pagina (su iPhone); sul Mac restano anche nel pannello laterale."""
+        return render(request, "settings_page.html")
 
     @app.post("/tema", dependencies=[Depends(user), Depends(check_csrf)])
     def set_theme(request: Request, theme: str = Form(...), back: str = Form("/")):

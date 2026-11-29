@@ -2,7 +2,7 @@
 <html lang="it"{% if theme in ('light', 'dark') %} data-theme="{{ theme }}"{% endif %}>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="csrf-token" content="{{ csrf }}">
 <title>{% block title %}traccia{% endblock %}</title>
@@ -39,27 +39,52 @@
   <span class="topspacer"></span>
   <button type="button" class="iconbtn" id="setbtn" aria-controls="settings" aria-expanded="false" aria-label="Impostazioni" title="Impostazioni">{{ icon('settings') }}</button>
 </header>
+{# iPhone: barra in alto con conto (⋯) e impostazioni, barra a schede in basso — visibili solo su schermi stretti #}
+{% set back_path = path if path in ('/', '/movimenti', '/da-rivedere', '/budget', '/budget/imposta', '/ricorrenze', '/report') else '/' %}
+<header class="mtop">
+  {% if nav_accounts %}
+  <div class="accwrap">
+    <button type="button" class="accbtn glass" id="accbtn" aria-haspopup="menu" aria-expanded="false" aria-controls="accmenu">
+      <span class="dots" aria-hidden="true">⋯</span>
+      <span class="accname">{% for a in nav_accounts if a.id == current_account %}{{ a.name }}{% else %}Tutti i conti{% endfor %}</span>
+      <span class="chev" aria-hidden="true">▾</span></button>
+    <form class="accmenu glass" id="accmenu" method="post" action="/conto" role="menu" aria-label="Scegli il conto" hidden>
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back_path }}">
+      {% for a in nav_accounts %}<button name="account_id" value="{{ a.id }}" role="menuitemradio" aria-checked="{{ 'true' if current_account == a.id else 'false' }}">{{ a.name }}</button>{% endfor %}
+      <hr><button name="account_id" value="all" role="menuitemradio" aria-checked="{{ 'true' if current_account is none else 'false' }}">Tutti i conti</button>
+    </form>
+  </div>
+  {% endif %}
+  <a class="gearbtn glass{{ ' on' if path == '/impostazioni' }}" href="/impostazioni" aria-label="Impostazioni">{{ icon('settings') }}</a>
+</header>
 <div class="shell">
 <aside class="side" id="side" aria-label="Menu principale">
   <nav class="sidenav">
-    {% for href, label, ic in [('/', 'Panoramica', 'dashboard'), ('/movimenti', 'Movimenti', 'receipt-long'), ('/contanti', 'Contanti', 'payments'), ('/budget', 'Budget', 'savings'), ('/da-rivedere', 'Da rivedere', 'fact-check'), ('/report', 'Report', 'bar-chart')] %}
+    {% for href, label, ic in MAIN_NAV %}
     <a href="{{ href }}" class="{{ 'on' if path == href }}"{% if path == href %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a>{% endfor %}
   </nav>
 </aside>
 {% endif %}
 <main>
+{% set settings_paths = [] %}{% for g, items in SETTINGS_NAV %}{% for it in items %}{% set _ = settings_paths.append(it[0]) %}{% endfor %}{% endfor %}
+{% if chrome and (path in settings_paths or path.startswith('/sicurezza')) %}<a class="mback" href="/impostazioni">‹ Impostazioni</a>{% endif %}
 {% if flash %}<div class="flash {{ flash.kind }}">{{ flash.msg }}</div>{% endif %}
 {% block content %}{% endblock %}
 </main>
 {% if chrome %}
+<nav class="tabbar glass" aria-label="Sezioni">
+  {% for href, label, ic in TAB_NAV %}
+  {% set on = path == href or (href == '/movimenti' and path == '/da-rivedere') or (href == '/budget' and path == '/budget') %}
+  <a href="{{ href }}" class="tab{{ ' on' if on }}"{% if on %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span>{% if href == '/movimenti' and review_n %}<span class="badge" aria-label="{{ review_n }} da rivedere">{{ review_n if review_n < 100 else '99+' }}</span>{% endif %}</a>{% endfor %}
+</nav>
 </div>
 <aside class="settings" id="settings" aria-label="Impostazioni" hidden>
   <div class="sethead"><strong>Impostazioni</strong>
     <button type="button" class="iconbtn" id="setclose" aria-label="Chiudi le impostazioni">{{ icon('close') }}</button></div>
   <nav class="sidenav">
-    {% for href, label, ic in [('/budget/imposta', 'Imposta budget', 'tune'), ('/ricorrenze', 'Ricorrenze', 'event-repeat'), ('/banca', 'Banca', 'account-balance'), ('/importa', 'Importa', 'upload-file'), ('/categorie', 'Categorie', 'category'), ('/regole', 'Regole', 'rule'), ('/sicurezza', 'Sicurezza', 'shield')] %}
+    {% for g, items in SETTINGS_NAV %}{% for href, label, ic, _c in items %}
     {% set on = path == href or (href == '/sicurezza' and path.startswith('/sicurezza')) %}
-    <a href="{{ href }}" class="{{ 'on' if on }}"{% if on %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a>{% endfor %}
+    <a href="{{ href }}" class="{{ 'on' if on }}"{% if on %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a>{% endfor %}{% endfor %}
   </nav>
   <form class="themepick" method="post" action="/tema">
     <input type="hidden" name="csrf" value="{{ csrf }}">

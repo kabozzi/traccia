@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_monthnav.html" import monthnav %}
 {% block content %}
-<div class="head"><h1>{{ title }}{% for a in nav_accounts if a.id == f.account_id %} · {{ a.name }}{% endfor %}{% if f.account_id is none and nav_accounts %} · tutti i conti{% endif %}</h1>
+<div class="head"><h1>{{ title }}<span class="h1acc">{% for a in nav_accounts if a.id == f.account_id %} · {{ a.name }}{% endfor %}{% if f.account_id is none and nav_accounts %} · tutti i conti{% endif %}</span></h1>
 {% if not review_page %}
   <div class="row headctl">
   {{ monthnav(month_base, f.month or '', data_months, this_month, all_href=month_base) }}
@@ -11,6 +11,7 @@
   </div></div>
 {% endif %}
 </div>
+{% if not review_page and review_n and path == '/movimenti' %}<a class="reviewbanner" href="/da-rivedere"><strong>{{ review_n }}</strong> {{ 'movimento' if review_n == 1 else 'movimenti' }} da rivedere <span aria-hidden="true">›</span></a>{% endif %}
 {% if review_page %}<p class="muted">Scegli la categoria: la riga sparisce dall'elenco (puoi annullare) e passi alla successiva. Ti proporrò una regola per i movimenti simili.</p>{% endif %}
 {% if hidden_cards and not review_page %}<p class="muted small">Qui non compaiono gli acquisti di {% for c in hidden_cards %}<a href="/movimenti?account={{ c.id }}{% if f.month %}&month={{ f.month }}{% endif %}">{{ c.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}: sul conto conta il loro addebito mensile, così le spese non sono doppie.</p>{% endif %}
 {% if mismatch and not review_page %}<p class="notice">Stai guardando un conto diverso da quello scelto in alto ({{ mismatch.name }}).

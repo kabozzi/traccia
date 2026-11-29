@@ -208,6 +208,14 @@
   });
   small.addEventListener?.("change", () => { body.classList.remove("side-open"); sideState(); syncScrim(); });
 
+  // iPhone: menu del conto (pulsante «⋯ Conto ▾» in alto)
+  const accbtn = document.getElementById("accbtn"), accmenu = document.getElementById("accmenu");
+  const setAcc = open => { if (!accmenu) return; accmenu.hidden = !open; accbtn?.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) accmenu.querySelector('button[aria-checked="true"]')?.focus(); };
+  accbtn?.addEventListener("click", e => { e.stopPropagation(); setAcc(accmenu.hidden); });
+  document.addEventListener("click", e => { if (accmenu && !accmenu.hidden && !accmenu.contains(e.target)) setAcc(false); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && accmenu && !accmenu.hidden) { setAcc(false); accbtn?.focus(); } });
+
   // Selettore del conto: cambia subito al cambio di selezione
   document.querySelectorAll("select.autosubmit").forEach(sel => sel.addEventListener("change", () => sel.form.submit()));
 
