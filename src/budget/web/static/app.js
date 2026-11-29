@@ -284,17 +284,6 @@
     }));
   }
 
-  // TEMPORANEO (verifica del precaricamento su iPhone): «memoria» se la pagina arriva da quella precaricata
-  const dbg = document.getElementById("navdbg");
-  if (dbg && tabbar && getComputedStyle(tabbar).display !== "none") {
-    const nav = performance.getEntriesByType?.("navigation")?.[0];
-    if (nav) {
-      const fromCache = nav.deliveryType === "cache" || (nav.transferSize === 0 && nav.decodedBodySize > 0);
-      dbg.textContent = fromCache ? "⚡ memoria" : `🌐 rete · ${Math.round(nav.responseEnd - nav.requestStart)} ms`;
-      dbg.hidden = false;
-    }
-  }
-
   // Selettore del conto: cambia subito al cambio di selezione
   document.querySelectorAll("select.autosubmit").forEach(sel => sel.addEventListener("change", () => sel.form.submit()));
 
