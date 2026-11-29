@@ -251,10 +251,23 @@ def create_app(settings: Settings) -> FastAPI:
                 c.close()
             # «versione» delle schede precaricate: cambia con i dati, il conto, il tema e la sessione
             import hashlib as _hl
-            import os as _os
-            mt = max((_os.stat(p_).st_mtime_ns for p_ in (settings.db_path, Path(str(settings.db_path) + "-wal"))
-                      if _os.path.exists(p_)), default=0)
-            data_v = _hl.sha256(f"{request.state.auth_session_id}|{sel}|{request.cookies.get('theme')}|{mt}"
+            c = connect(settings.db_path)
+            try:   # firma del CONTENUTO dei dati (non la data del file: SQLite lo riscrive anche senza modifiche)
+                sig = c.execute(
+                    "SELECT (SELECT COUNT(*) || ':' || IFNULL(MAX(updated_at),'') || ':' || IFNULL(SUM(amount_cents),0) FROM transactions),"
+                    " (SELECT COUNT(*) || ':' || IFNULL(MAX(id),0) || ':' || IFNULL(SUM(amount_cents),0) FROM balances),"
+                    " (SELECT COUNT(*) || ':' || IFNULL(SUM(amount_cents),0) FROM budgets),"
+                    " (SELECT IFNULL(MAX(updated_at),'') || ':' || COUNT(*) FROM recurring),"
+                    " (SELECT IFNULL(MAX(id),0) FROM sync_runs),"
+                    " (SELECT IFNULL(MAX(updated_at),'') || ':' || COUNT(*) FROM categories),"
+                    " (SELECT IFNULL(MAX(updated_at),'') || ':' || COUNT(*) FROM rules),"
+                    " (SELECT IFNULL(MAX(updated_at),'') FROM accounts),"
+                    " (SELECT COUNT(note) || ':' || IFNULL(SUM(LENGTH(note)),0) || ':' || IFNULL(SUM(category_id),0)"
+                    "  || ':' || IFNULL(SUM(needs_review),0) FROM transactions),"
+                    " (SELECT IFNULL(MAX(id),0) FROM audit_log)").fetchone()
+            finally:
+                c.close()
+            data_v = _hl.sha256(f"{request.state.auth_session_id}|{sel}|{request.cookies.get('theme')}|{tuple(sig)}"
                                 .encode()).hexdigest()[:12]
             base["data_v"] = data_v
             if (request.method == "GET" and request.query_params.get("_v") == data_v

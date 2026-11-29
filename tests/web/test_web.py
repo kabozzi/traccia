@@ -786,5 +786,6 @@ def test_movements_page_is_light(client):
     page = client.get("/movimenti").text
     assert 'name="month" value="2026-03"' in page                          # senza mese: il più recente, non «tutti»
     assert page.count('<template id="catopts">') == 1 and 'class="catbtn"' in page
-    assert page.count("<option value=") < 120                              # un solo elenco di categorie, non uno per riga
+    assert page.count('<select class="catsel"') == 0                       # nessun menu per riga
+    assert page.count("<option value=") < 200                              # elenco categorie + filtro, non uno per riga
     assert 'name="month" value=""' in client.get("/movimenti?month=").text   # «Tutti i mesi» resta disponibile
