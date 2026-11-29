@@ -717,7 +717,7 @@ def test_iphone_shell_tabbar_account_menu_and_settings_page(client):
     _import(client, tok)
     home = client.get("/?month=2026-03").text
     bar = home[home.index('class="tabbar glass"'):home.index("</nav>", home.index('class="tabbar glass"'))]
-    assert re.findall(r'<a href="([^"]+)" class="tab', bar) == ["/", "/movimenti", "/contanti", "/budget", "/report"]
+    assert re.findall(r'<a href="([^"?]+)\?_v=[0-9a-f]{12}" class="tab', bar) == ["/", "/movimenti", "/contanti", "/budget", "/report"]
     assert 'class="badge" aria-label="3 da rivedere"' in bar                     # pallino su Movimenti
     menu = home[home.index('id="accmenu"'):home.index("</form>", home.index('id="accmenu"'))]
     assert 'role="menuitemradio" aria-checked="true">MPS</button>' in menu and 'value="all"' in menu and 'name="csrf"' in menu
@@ -743,7 +743,7 @@ def test_persistent_bars_and_glass(client):
 def test_standalone_app_fixes(client):
     css = client.get("/static/app.css").text
     block = css[css.index("@media (display-mode: standalone) and (max-width: 760px) {"):]
-    assert "overscroll-behavior: none" in block and "env(safe-area-inset-top) + 14px" in block
+    assert "overscroll-behavior: none" in block and "env(safe-area-inset-top) + 26px" in block
     page = client.get("/login").text
     assert 'name="apple-mobile-web-app-status-bar-style" content="default"' in page
     assert 'content="#f6f6f4" media="(prefers-color-scheme: light)"' in page
@@ -754,3 +754,27 @@ def test_iphone_app_like_scrolling(client):
     block = css[css.rindex("@media (max-width: 760px) {"):]
     assert "html, body { height: 100%; overflow: hidden; }" in block and "overflow-y: auto" in block
     assert ".accbtn.glass, .gearbtn.glass { background: var(--surface-1);" in css      # niente aloni in alto
+
+
+
+def test_tab_prefetch_cache_is_versioned_short_and_safe(client):
+    tok = login(client)
+    _import(client, tok)
+    home = client.get("/")
+    assert home.headers["cache-control"] == "no-store"                     # senza versione: niente memoria
+    v = re.search(r'href="/movimenti\?_v=([0-9a-f]{12})"', home.text).group(1)
+    r = client.get(f"/movimenti?_v={v}", headers={"X-Prefetch": "1"})
+    assert r.headers["cache-control"] == "private, max-age=60"             # scheda versionata: 60 secondi
+    assert client.get("/movimenti?_v=000000000000").headers["cache-control"] == "no-store"   # versione vecchia
+    assert client.get(f"/regole?_v={v}").headers["cache-control"] == "no-store"            # solo le 5 schede
+    # il precaricamento non consuma il messaggio di conferma
+    tx_id = re.search(r'data-txd="(\d+)"', client.get("/movimenti?month=2026-03").text).group(1)
+    client.post(f"/movimenti/{tx_id}/nota", data={"csrf": tok, "note": "prova", "back": "/"}, follow_redirects=False)
+    pre = client.get("/", headers={"X-Prefetch": "1"}).text
+    assert "Nota salvata." not in pre
+    assert "Nota salvata." in client.get("/").text
+    # dopo una modifica la versione cambia: la pagina precaricata non viene riusata
+    v2 = re.search(r'href="/movimenti\?_v=([0-9a-f]{12})"', client.get("/").text).group(1)
+    assert v2 != v
+    out = client.post("/logout", data={"csrf": tok}, follow_redirects=False)
+    assert out.headers.get("clear-site-data") == '"cache"'

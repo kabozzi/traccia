@@ -883,7 +883,8 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
    a schede nelle pagine corte; barra in alto staccata dalla zona dell'orologio (che iOS sfuma da sé) */
 @media (display-mode: standalone) and (max-width: 760px) {
   html, body { overscroll-behavior: none; }
-  .mtop { padding-top: calc(env(safe-area-inset-top) + 14px); }
+  /* più distanza dalla zona dell'orologio: iOS la sfuma e la sfumatura toccava le pastiglie */
+  .mtop { padding-top: calc(env(safe-area-inset-top) + 26px); }
 }
 
 /* iPhone: struttura da app nativa. La pagina non scorre: scorre solo il contenuto in mezzo, le barre restano ferme.

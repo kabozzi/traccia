@@ -216,6 +216,23 @@
   document.addEventListener("click", e => { if (accmenu && !accmenu.hidden && !accmenu.contains(e.target)) setAcc(false); });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && accmenu && !accmenu.hidden) { setAcc(false); accbtn?.focus(); } });
 
+  // iPhone: schede precaricate in sottofondo (cambio scheda immediato) e avvio al primo tocco del dito
+  const tabbar = document.querySelector(".tabbar");
+  if (tabbar && getComputedStyle(tabbar).display !== "none") {
+    const tabs = [...tabbar.querySelectorAll("a.tab")];
+    const warm = a => {
+      if (a.dataset.warm || a.classList.contains("on")) return;
+      a.dataset.warm = "1";
+      fetch(a.href, { credentials: "same-origin", headers: { "X-Prefetch": "1" } }).catch(() => { delete a.dataset.warm; });
+    };
+    const idle = window.requestIdleCallback || (f => setTimeout(f, 1200));
+    idle(() => tabs.forEach((a, i) => setTimeout(() => warm(a), 200 + i * 250)));
+    tabs.forEach(a => a.addEventListener("pointerdown", e => {
+      if (e.pointerType === "mouse" || a.classList.contains("on")) return;
+      location.href = a.href;          // non aspetta il rilascio del dito
+    }));
+  }
+
   // Selettore del conto: cambia subito al cambio di selezione
   document.querySelectorAll("select.autosubmit").forEach(sel => sel.addEventListener("change", () => sel.form.submit()));
 

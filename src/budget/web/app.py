@@ -132,7 +132,8 @@ def create_app(settings: Settings) -> FastAPI:
         resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
         resp.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         resp.headers["X-Robots-Tag"] = "noindex, nofollow"
-        resp.headers["Cache-Control"] = "no-store"
+        # nessuna pagina in memoria, tranne le schede precaricate (vedi render): solo 60 s e con indirizzo «versionato»
+        resp.headers["Cache-Control"] = "private, max-age=60" if getattr(request.state, "cacheable", False) else "no-store"
         return resp
 
     @app.exception_handler(PasswordUpgradeRequired)
@@ -234,7 +235,9 @@ def create_app(settings: Settings) -> FastAPI:
         return bank["id"] if bank else None
 
     def render(request: Request, name: str, **ctx) -> HTMLResponse:
-        ctx.setdefault("flash", request.session.pop("flash", None))
+        prefetch = request.headers.get("x-prefetch") == "1"
+        # il precaricamento non consuma i messaggi («Nota salvata»…): restano per la prossima pagina vera
+        ctx.setdefault("flash", None if prefetch else request.session.pop("flash", None))
         theme = request.cookies.get("theme")
         base = {"csrf": csrf_token(request), "path": request.url.path,
                 "theme": theme if theme in ("light", "dark") else "system"}
@@ -246,6 +249,18 @@ def create_app(settings: Settings) -> FastAPI:
                 base["review_n"] = q.review_count(c, sel)
             finally:
                 c.close()
+            # «versione» delle schede precaricate: cambia con i dati, il conto, il tema e la sessione
+            import hashlib as _hl
+            import os as _os
+            mt = max((_os.stat(p_).st_mtime_ns for p_ in (settings.db_path, Path(str(settings.db_path) + "-wal"))
+                      if _os.path.exists(p_)), default=0)
+            data_v = _hl.sha256(f"{request.state.auth_session_id}|{sel}|{request.cookies.get('theme')}|{mt}"
+                                .encode()).hexdigest()[:12]
+            base["data_v"] = data_v
+            if (request.method == "GET" and request.query_params.get("_v") == data_v
+                    and request.url.path in ("/", "/movimenti", "/contanti", "/budget", "/report")
+                    and not ctx.get("flash")):
+                request.state.cacheable = True
         return templates.TemplateResponse(request, name, {**base, **ctx})
 
     def flash(request: Request, msg: str, kind: str = "ok") -> None:

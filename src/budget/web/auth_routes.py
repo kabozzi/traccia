@@ -217,7 +217,9 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
         finally:
             conn.close()
         request.session.clear()
-        return RedirectResponse("/login", status_code=303)
+        resp = RedirectResponse("/login", status_code=303)
+        resp.headers["Clear-Site-Data"] = '"cache"'   # via le pagine precaricate dalla memoria del browser
+        return resp
 
     # ------------------------------------------------------------------ pagina Sicurezza
     @app.get("/sicurezza", response_class=HTMLResponse, dependencies=[Depends(c.user)])

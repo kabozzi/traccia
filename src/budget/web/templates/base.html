@@ -76,7 +76,7 @@
 <nav class="tabbar glass" aria-label="Sezioni">
   {% for href, label, ic in TAB_NAV %}
   {% set on = path == href or (href == '/movimenti' and path == '/da-rivedere') or (href == '/budget' and path == '/budget') %}
-  <a href="{{ href }}" class="tab{{ ' on' if on }}"{% if on %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span>{% if href == '/movimenti' and review_n %}<span class="badge" aria-label="{{ review_n }} da rivedere">{{ review_n if review_n < 100 else '99+' }}</span>{% endif %}</a>{% endfor %}
+  <a href="{{ href }}?_v={{ data_v }}" class="tab{{ ' on' if on }}"{% if on %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span>{% if href == '/movimenti' and review_n %}<span class="badge" aria-label="{{ review_n }} da rivedere">{{ review_n if review_n < 100 else '99+' }}</span>{% endif %}</a>{% endfor %}
 </nav>
 </div>
 <aside class="settings" id="settings" aria-label="Impostazioni" hidden>
