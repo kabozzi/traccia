@@ -737,4 +737,4 @@ def test_persistent_bars_and_glass(client):
     assert "@view-transition { navigation: auto; }" in css and ".tabbar { view-transition-name: tabbar; }" in css
     assert ".tab.on { view-transition-name: tabon; }" in css
     assert "view-transition-name: mtop" not in css            # altrimenti il menu del conto non sfoca la pagina
-    assert "backdrop-filter: blur(16px) saturate(2.2)" in css and ".accmenu.glass {" in css
+    assert "backdrop-filter: blur(5px) saturate(2)" in css and ".accmenu.glass {" in css

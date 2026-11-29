@@ -675,21 +675,25 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
 
 /* cornice iPhone (barra in alto con conto e impostazioni, barra a schede in vetro): nascosta su schermi grandi */
 .mtop, .tabbar, .mback, .reviewbanner { display: none; }
-/* vetro (in stile Liquid Glass): molto trasparente, sfocatura e saturazione forti, riflesso sul bordo superiore */
-.glass { background: linear-gradient(160deg, rgba(255,255,255,.42) 0%, rgba(255,255,255,.16) 55%, rgba(255,255,255,.26) 100%);
-  -webkit-backdrop-filter: blur(16px) saturate(2.2) brightness(1.04); backdrop-filter: blur(16px) saturate(2.2) brightness(1.04);
-  border: 1px solid rgba(255,255,255,.75);
-  box-shadow: inset 0 1.5px 1px rgba(255,255,255,.95), inset 0 -1px 1px rgba(15,23,42,.06),
-              inset 0 0 18px rgba(255,255,255,.25), 0 10px 30px rgba(15,23,42,.18), 0 1px 3px rgba(15,23,42,.12); }
-:root[data-theme="dark"] .glass { background: linear-gradient(160deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.05) 55%, rgba(255,255,255,.10) 100%);
-  border-color: rgba(255,255,255,.22);
-  box-shadow: inset 0 1.5px 1px rgba(255,255,255,.28), inset 0 -1px 1px rgba(0,0,0,.3), inset 0 0 18px rgba(255,255,255,.05),
-              0 10px 30px rgba(0,0,0,.55); }
+/* vetro (in stile Liquid Glass «chiaro»): quasi trasparente, sfocatura leggera e colori ravvivati, bordo e riflesso
+   netti di 1px (niente bagliori interni, che rendevano i bordi sfocati) */
+.glass { background: linear-gradient(170deg, rgba(255,255,255,.24) 0%, rgba(255,255,255,.06) 50%, rgba(255,255,255,.14) 100%);
+  -webkit-backdrop-filter: blur(5px) saturate(2) contrast(1.05); backdrop-filter: blur(5px) saturate(2) contrast(1.05);
+  border: 1px solid rgba(255,255,255,.65);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(15,23,42,.05), 0 8px 24px rgba(15,23,42,.16); }
+:root[data-theme="dark"] .glass { background: linear-gradient(170deg, rgba(255,255,255,.12) 0%, rgba(255,255,255,.03) 50%, rgba(255,255,255,.07) 100%);
+  border-color: rgba(255,255,255,.2); box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 8px 24px rgba(0,0,0,.5); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .glass {
-  background: linear-gradient(160deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.05) 55%, rgba(255,255,255,.10) 100%);
-  border-color: rgba(255,255,255,.22);
-  box-shadow: inset 0 1.5px 1px rgba(255,255,255,.28), inset 0 -1px 1px rgba(0,0,0,.3), inset 0 0 18px rgba(255,255,255,.05),
-              0 10px 30px rgba(0,0,0,.55); } }
+  background: linear-gradient(170deg, rgba(255,255,255,.12) 0%, rgba(255,255,255,.03) 50%, rgba(255,255,255,.07) 100%);
+  border-color: rgba(255,255,255,.2); box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 8px 24px rgba(0,0,0,.5); } }
+/* scritte sul vetro trasparente: un alone leggero le tiene leggibili sopra qualunque contenuto */
+.tabbar .tab, .accbtn, .gearbtn { text-shadow: 0 0 8px rgba(255,255,255,.9), 0 0 2px rgba(255,255,255,.9); }
+.tabbar svg.ic, .gearbtn svg.ic { filter: drop-shadow(0 0 3px rgba(255,255,255,.9)); }
+:root[data-theme="dark"] .tabbar .tab, :root[data-theme="dark"] .accbtn, :root[data-theme="dark"] .gearbtn { text-shadow: 0 0 8px rgba(0,0,0,.9); }
+:root[data-theme="dark"] .tabbar svg.ic, :root[data-theme="dark"] .gearbtn svg.ic { filter: drop-shadow(0 0 3px rgba(0,0,0,.9)); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .tabbar .tab, :root:not([data-theme="light"]) .accbtn, :root:not([data-theme="light"]) .gearbtn { text-shadow: 0 0 8px rgba(0,0,0,.9); }
+  :root:not([data-theme="light"]) .tabbar svg.ic, :root:not([data-theme="light"]) .gearbtn svg.ic { filter: drop-shadow(0 0 3px rgba(0,0,0,.9)); } }
 
 /* menu sopra il contenuto: vetro più coprente, perché il testo dietro non disturbi la lettura */
 .accmenu.glass { background: rgba(255,255,255,.86); -webkit-backdrop-filter: blur(28px) saturate(1.8); backdrop-filter: blur(28px) saturate(1.8); }
@@ -750,7 +754,7 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
   .top, .side, #setbtn { display: none !important; }
   .mtop { display: flex; position: sticky; top: 0; z-index: 40; align-items: center; justify-content: space-between; gap: 10px;
     padding: calc(env(safe-area-inset-top) + 8px) 12px 8px;
-    background: linear-gradient(to bottom, var(--page) 60%, color-mix(in srgb, var(--page) 0%, transparent)); }
+    background: transparent; }
   .accwrap { position: relative; min-width: 0; }
   .accbtn { height: 40px; min-height: 0; padding: 0 12px 0 6px; border-radius: 999px; gap: 8px; color: var(--text-1);
     font-weight: 650; font-size: 16px; max-width: calc(100vw - 90px); }
@@ -772,7 +776,7 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
   .gearbtn.on { color: var(--accent); }
   .gearbtn svg.ic { width: 22px; height: 22px; }
   .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; position: fixed; z-index: 45;
-    left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 10px); height: 64px; padding: 0 6px; border-radius: 32px; }
+    left: 12px; right: 12px; bottom: max(8px, calc(env(safe-area-inset-bottom) - 12px)); height: 62px; padding: 0 6px; border-radius: 31px; }
   .tab { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border-radius: 26px;
     font-size: 10.5px; font-weight: 600; color: var(--text-2); }
   .tab:hover { text-decoration: none; }
