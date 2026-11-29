@@ -675,13 +675,42 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
 
 /* cornice iPhone (barra in alto con conto e impostazioni, barra a schede in vetro): nascosta su schermi grandi */
 .mtop, .tabbar, .mback, .reviewbanner { display: none; }
-.glass { background: color-mix(in srgb, var(--surface-1) 58%, transparent); -webkit-backdrop-filter: blur(22px) saturate(1.8);
-  backdrop-filter: blur(22px) saturate(1.8); border: 1px solid color-mix(in srgb, #fff 55%, transparent);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.6), 0 6px 22px rgba(15,23,42,.14); }
-:root[data-theme="dark"] .glass { background: color-mix(in srgb, #2a2f3a 58%, transparent); border-color: rgba(255,255,255,.14);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 8px 26px rgba(0,0,0,.5); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .glass { background: color-mix(in srgb, #2a2f3a 58%, transparent);
-  border-color: rgba(255,255,255,.14); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 8px 26px rgba(0,0,0,.5); } }
+/* vetro (in stile Liquid Glass): molto trasparente, sfocatura e saturazione forti, riflesso sul bordo superiore */
+.glass { background: linear-gradient(160deg, rgba(255,255,255,.42) 0%, rgba(255,255,255,.16) 55%, rgba(255,255,255,.26) 100%);
+  -webkit-backdrop-filter: blur(16px) saturate(2.2) brightness(1.04); backdrop-filter: blur(16px) saturate(2.2) brightness(1.04);
+  border: 1px solid rgba(255,255,255,.75);
+  box-shadow: inset 0 1.5px 1px rgba(255,255,255,.95), inset 0 -1px 1px rgba(15,23,42,.06),
+              inset 0 0 18px rgba(255,255,255,.25), 0 10px 30px rgba(15,23,42,.18), 0 1px 3px rgba(15,23,42,.12); }
+:root[data-theme="dark"] .glass { background: linear-gradient(160deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.05) 55%, rgba(255,255,255,.10) 100%);
+  border-color: rgba(255,255,255,.22);
+  box-shadow: inset 0 1.5px 1px rgba(255,255,255,.28), inset 0 -1px 1px rgba(0,0,0,.3), inset 0 0 18px rgba(255,255,255,.05),
+              0 10px 30px rgba(0,0,0,.55); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .glass {
+  background: linear-gradient(160deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.05) 55%, rgba(255,255,255,.10) 100%);
+  border-color: rgba(255,255,255,.22);
+  box-shadow: inset 0 1.5px 1px rgba(255,255,255,.28), inset 0 -1px 1px rgba(0,0,0,.3), inset 0 0 18px rgba(255,255,255,.05),
+              0 10px 30px rgba(0,0,0,.55); } }
+
+/* menu sopra il contenuto: vetro più coprente, perché il testo dietro non disturbi la lettura */
+.accmenu.glass { background: rgba(255,255,255,.86); -webkit-backdrop-filter: blur(28px) saturate(1.8); backdrop-filter: blur(28px) saturate(1.8); }
+:root[data-theme="dark"] .accmenu.glass { background: rgba(38,42,52,.8); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .accmenu.glass { background: rgba(38,42,52,.8); } }
+
+/* barre sempre presenti: cambiando pagina restano ferme e cambia solo il contenuto (transizioni di vista,
+   Safari 18.2+ / Chrome); l'evidenziazione della scheda attiva scivola alla nuova scheda. Altrove: caricamento normale. */
+@view-transition { navigation: auto; }
+.tabbar { view-transition-name: tabbar; }
+.tab.on { view-transition-name: tabon; }
+/* la barra in alto dell'iPhone NON ha un nome di transizione: diventerebbe uno «sfondo isolato» e il menu del conto,
+   che sta dentro, non riuscirebbe più a sfocare la pagina sotto */
+.top { view-transition-name: topbar; }
+.side { view-transition-name: sidebar; }
+::view-transition-group(tabon) { animation-duration: .28s; animation-timing-function: cubic-bezier(.3,.7,.2,1); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .16s; }
+::view-transition-old(tabbar), ::view-transition-new(tabbar),
+::view-transition-old(topbar), ::view-transition-new(topbar), ::view-transition-old(sidebar), ::view-transition-new(sidebar) { animation: none; }
+@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
+
 /* pagina Impostazioni (iPhone; sul Mac c'è anche il pannello) */
 .slabel { font-size: 12.5px; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; margin: 18px 0 6px 14px; }
 .sgroup { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow-card);

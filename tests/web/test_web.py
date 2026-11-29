@@ -730,3 +730,11 @@ def test_iphone_shell_tabbar_account_menu_and_settings_page(client):
     assert 'class="reviewbanner"' in client.get("/movimenti").text
     r = client.post("/conto", data={"csrf": tok, "account_id": "all", "back": "/"}, follow_redirects=True)
     assert 'aria-checked="true">Tutti i conti</button>' in r.text
+
+
+def test_persistent_bars_and_glass(client):
+    css = client.get("/static/app.css").text
+    assert "@view-transition { navigation: auto; }" in css and ".tabbar { view-transition-name: tabbar; }" in css
+    assert ".tab.on { view-transition-name: tabon; }" in css
+    assert "view-transition-name: mtop" not in css            # altrimenti il menu del conto non sfoca la pagina
+    assert "backdrop-filter: blur(16px) saturate(2.2)" in css and ".accmenu.glass {" in css
