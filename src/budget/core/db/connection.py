@@ -9,6 +9,14 @@ from pathlib import Path
 from typing import Iterator
 
 
+def norm_text(value) -> str:
+    """Testo per la ricerca: minuscolo e senza accenti («Caffè» → «caffe»)."""
+    import unicodedata
+    if value is None:
+        return ""
+    return "".join(ch for ch in unicodedata.normalize("NFD", str(value)) if not unicodedata.combining(ch)).lower()
+
+
 def connect(path: str | Path) -> sqlite3.Connection:
     p = str(path)
     if p != ":memory:":
@@ -16,6 +24,7 @@ def connect(path: str | Path) -> sqlite3.Connection:
         new = not Path(p).exists()
     conn = sqlite3.connect(p, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.create_function("norm", 1, norm_text, deterministic=True)   # ricerca senza accenti
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 5000")
     if p != ":memory:":

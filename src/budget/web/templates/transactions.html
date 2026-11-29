@@ -33,7 +33,7 @@
   <select name="tipo"><option value="">Entrate e uscite</option>
     <option value="entrate" {{ 'selected' if tipo == 'entrate' }}>Solo entrate</option>
     <option value="uscite" {{ 'selected' if tipo == 'uscite' }}>Solo uscite</option></select>
-  <input type="search" name="text" placeholder="Cerca…" value="{{ f.q or '' }}">
+  <input type="search" name="text" placeholder="Cerca (anche note e causale)…" value="{{ f.q or '' }}">
   <select name="sort" class="sortsel" aria-label="Ordina per">
     {% for k, l in [('data','Data'),('importo','Importo'),('descrizione','Descrizione'),('categoria','Categoria'),('conto','Conto')] %}
     <option value="{{ k }}" {{ 'selected' if sort == k }}>Ordina: {{ l }}</option>{% endfor %}</select>

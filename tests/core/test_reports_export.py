@@ -47,3 +47,26 @@ def test_export_csv_and_xlsx(conn, xlsx_bytes):
 def test_csv_formula_injection_neutralized():
     data = to_csv([("x", "X")], [{"x": "=HYPERLINK(\"http://evil\")"}]).decode("utf-8-sig")
     assert "'=HYPERLINK" in data
+
+
+def test_search_words_any_order_accents_notes_causale(conn):
+    from budget.core.db.connection import transaction
+    from budget.core.reports.queries import list_transactions
+    from budget.core.transactions import insert_tx
+    with transaction(conn):
+        a = insert_tx(conn, account_id=1, booking_date="2026-11-10", amount_cents=-350, description_clean="Caffè Centrale",
+                      description_raw="Pag.pos Esercente : Caffè Centrale Loc.Milano", merchant="Caffè Centrale",
+                      bank_category="Pagam. Mastercard/Maestro", location="Milano", line_key="s1", dedup_key="s1",
+                      kind="expense", source="test")
+        insert_tx(conn, account_id=1, booking_date="2026-11-11", amount_cents=-4549, description_clean="Mps",
+                  description_raw="ADDEBITO SDD ESTRATTO CONTO DEL 20261031", bank_category="Addebito Carta Monte dei Paschi",
+                  line_key="s2", dedup_key="s2", kind="expense", source="test")
+        conn.execute("UPDATE transactions SET note='regalo per Anna' WHERE id=?", (a,))
+    ids = lambda q: {r["description_clean"] for r in list_transactions(conn, q=q)}
+    assert ids("caffe") == {"Caffè Centrale"}                    # senza accenti
+    assert ids("milano centrale") == {"Caffè Centrale"}          # più parole, in qualunque ordine
+    assert ids("regalo") == {"Caffè Centrale"}                   # nota
+    assert ids("addebito carta") == {"Mps"}                      # causale
+    assert ids("estratto") == {"Mps"}                            # descrizione completa della banca
+    assert ids("caffe estratto") == set()                        # tutte le parole devono esserci
+    assert ids("100%") == set()                                  # caratteri speciali: nessun errore

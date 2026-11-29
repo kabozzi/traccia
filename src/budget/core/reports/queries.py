@@ -132,9 +132,15 @@ def list_transactions(conn: sqlite3.Connection, *, month: str | None = None, acc
         where.append("(t.category_id = ? OR c.parent_id = ?)")
         params += [category_id, category_id]
     if q:
-        where.append("(t.description_clean LIKE ? OR t.description_raw LIKE ? OR t.merchant LIKE ?"
-                     " OR t.counterparty LIKE ?)")
-        params += [f"%{q}%"] * 4
+        # ogni parola deve comparire (in qualunque ordine) in descrizione, descrizione completa della banca,
+        # esercente, controparte, nota, causale o località; senza distinguere maiuscole e accenti
+        from budget.core.db.connection import norm_text
+        hay = ("norm(COALESCE(t.description_clean,'') || ' ' || COALESCE(t.description_raw,'') || ' ' ||"
+               " COALESCE(t.merchant,'') || ' ' || COALESCE(t.counterparty,'') || ' ' || COALESCE(t.note,'') || ' ' ||"
+               " COALESCE(t.bank_category,'') || ' ' || COALESCE(t.location,''))")
+        for word in norm_text(q).split()[:8]:
+            where.append(f"instr({hay}, ?) > 0")
+            params.append(word)
     if review_only:
         where.append("t.needs_review = 1")
     # stesse regole dei totali della panoramica: trasferimenti esclusi, rettifiche positive non sono entrate
