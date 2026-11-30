@@ -117,7 +117,7 @@ def test_import_dashboard_and_export(client):
 def test_recategorize_and_rule_proposal(client):
     tok = login(client)
     _import(client, tok)
-    page = client.get("/da-rivedere").text
+    page = client.get("/da-rivedere?vista=movimenti").text
     tx_id = int(re.search(r'id="tx-(\d+)"', page).group(1))
     cats = client.get("/regole").text
     hobby = re.search(r'<option value="(\d+)">Tempo libero › Hobby</option>', cats).group(1)
@@ -392,15 +392,15 @@ def test_import_preview_lists_new_and_duplicate_rows(client):
 def test_review_flow_and_back_to_review(client):
     tok = login(client)
     _import(client, tok)
-    page = client.get("/da-rivedere").text
+    page = client.get("/da-rivedere?vista=movimenti").text
     assert 'data-review="1"' in page and 'id="undo-toast"' in page
     tx_id = int(re.search(r'id="tx-(\d+)" class="review', page).group(1))
     cat = re.search(r'<option value="(\d+)"', page).group(1)
     r = client.post(f"/movimenti/{tx_id}/categoria", json={"category_id": int(cat)}, headers={"X-CSRF-Token": tok})
     assert r.status_code == 200
-    assert f'id="tx-{tx_id}"' not in client.get("/da-rivedere").text
+    assert f'id="tx-{tx_id}"' not in client.get("/da-rivedere?vista=movimenti").text
     r = client.post(f"/movimenti/{tx_id}/da-rivedere", json={}, headers={"X-CSRF-Token": tok})
-    assert r.json()["ok"] and f'id="tx-{tx_id}"' in client.get("/da-rivedere").text
+    assert r.json()["ok"] and f'id="tx-{tx_id}"' in client.get("/da-rivedere?vista=movimenti").text
     assert client.post(f"/movimenti/{tx_id}/da-rivedere", json={}).status_code == 403   # senza CSRF
     r = client.post(f"/movimenti/{tx_id}/annulla-abbinamento", json={}, headers={"X-CSRF-Token": tok})
     assert r.status_code == 400 and "nessun abbinamento" in r.json()["error"]
@@ -700,7 +700,7 @@ def test_change_category_from_detail(client):
     r = client.post(f"/movimenti/{tx_id}/categoria", data={"csrf": tok, "category_id": cat.group(1),
                                                             "back": f"/movimenti/{tx_id}"}, follow_redirects=True)
     assert "Categoria salvata." in r.text and "scelta tua" in r.text
-    assert f'id="tx-{tx_id}"' not in client.get("/da-rivedere").text          # non più da rivedere
+    assert f'id="tx-{tx_id}"' not in client.get("/da-rivedere?vista=movimenti").text          # non più da rivedere
     assert client.post(f"/movimenti/{tx_id}/categoria", data={"category_id": cat.group(1)}).status_code == 403
 
 
@@ -851,3 +851,47 @@ def test_name_store_behind_company(client):
     assert "ora si chiama «Ferramenta Rossi Snc»" in r.text
     assert client.post(f"/movimenti/{tx_id}/negozio", data={"csrf": tok, "store": " "}, follow_redirects=True).text.count("Nome non salvato") == 1
     assert client.post(f"/movimenti/{tx_id}/negozio", data={"store": "x"}).status_code == 403     # senza CSRF
+
+
+def test_review_by_merchant_save_confirm_and_bulk(client):
+    tok = login(client)
+    _import(client, tok)
+    page = client.get("/da-rivedere").text
+    assert "Per esercente" in page and "NEGOZIO SCONOSCIUTO XYZ" in page and "Cerca su Google" in page
+    assert "Conferma tutte quelle sopra" not in page                          # nessuna proposta AI per ora
+    cat_id = re.search(r'<option value="(\d+)"[^>]*>Spesa alimentare › Supermercato</option>', page).group(1)
+    r = client.post("/esercenti/salva", data={"csrf": tok, "key": "NEGOZIO SCONOSCIUTO XYZ", "category_id": cat_id,
+                                              "brand": "Mercatino Finto"}, follow_redirects=True)
+    assert "«Mercatino Finto»: 1 movimento categorizzato" in r.text and "NEGOZIO SCONOSCIUTO XYZ</strong>" not in r.text
+    assert 'data-txd' in client.get("/movimenti?month=2026-03").text and ">Mercatino Finto<" in client.get("/movimenti?month=2026-03").text
+    assert client.post("/esercenti/salva", data={"key": "X", "category_id": cat_id}).status_code == 403    # senza CSRF
+    r = client.post("/esercenti/salva", data={"csrf": tok, "key": "X", "category_id": ""}, follow_redirects=True)
+    assert "Scegli una categoria" in r.text
+
+
+def test_review_ai_proposals_never_applied_until_confirmed(client):
+    from budget.core.categorize.engine import save_ai_proposal
+    from budget.core.db.connection import connect, transaction as _tr
+    tok = login(client)
+    _import(client, tok)
+    page = client.get("/da-rivedere").text
+    sup = int(re.search(r'<option value="(\d+)"[^>]*>Spesa alimentare › Supermercato</option>', page).group(1))
+    c = connect(client.app.state.settings.db_path)
+    with _tr(c):
+        save_ai_proposal(c, "NEGOZIO SCONOSCIUTO XYZ", brand="Bottega Finta", activity="alimentari", category_id=sup,
+                         ai_category="Spesa alimentare › Supermercato", confidence=0.95, reason="motivo finto",
+                         sources_json='["https://esempio.invalid/fonte", "javascript:alert(1)"]', grounded=True)
+        save_ai_proposal(c, "PAYPAL EUROPE SARL ET CIE SCA", brand="PayPal", activity="pagamenti", category_id=sup,
+                         ai_category="Spesa", confidence=0.6, reason="incerto", sources_json="[]", grounded=False)
+    c.close()
+    page = client.get("/da-rivedere").text
+    assert page.index("Bottega Finta") < page.index("PayPal")                 # confidenza decrescente
+    assert "95%" in page and "con ricerca web" in page and 'href="https://esempio.invalid/fonte"' in page
+    assert "javascript:alert" not in page                                     # solo link https
+    assert 'data-confirm="Confermare tutte le 1 proposte' in page             # solo quella sopra 0,9
+    mov = client.get("/movimenti?month=2026-03").text
+    assert ">Bottega Finta<" not in mov                                       # proposta: non applicata
+    r = client.post("/esercenti/conferma-sicure", data={"csrf": tok}, follow_redirects=True)
+    assert "Confermate 1 proposte" in r.text
+    assert ">Bottega Finta<" in client.get("/movimenti?month=2026-03").text
+    assert "PayPal" in client.get("/da-rivedere").text                        # sotto 0,9: resta da rivedere

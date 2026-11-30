@@ -911,3 +911,21 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
 /* «Mostra altri» in fondo all'elenco movimenti */
 .more { display: flex; justify-content: center; margin: var(--s3) 0; }
 .more a { border-color: var(--border-strong); background: var(--surface-1); }
+
+/* Da rivedere per esercente */
+.rvtabs { display: flex; gap: var(--s2); margin: 0 0 var(--s2); }
+.rvtabs a { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); text-decoration: none; }
+.rvtabs a.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.rvtabs a.on .muted { color: rgba(255,255,255,.8); }
+.rvlist { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); align-items: start; }
+.rvcard h2 { font-size: 16px; margin: 0 0 2px; overflow-wrap: anywhere; }
+.rvcard p { margin: 4px 0; }
+.rvraw { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.rvprop { border-left: 3px solid var(--accent); padding: 4px 0 4px 10px; margin: var(--s2) 0; }
+.rvactions { display: grid; gap: var(--s2); margin-top: var(--s2); }
+.rvchange label { display: block; color: var(--text-2); margin-top: 4px; }
+.rvchange select, .rvchange input, .rvchange .combo, .rvchange .combo-input { width: 100%; margin: 2px 0 6px; }
+.rvchange .combo { display: block; }
+.rvchange .combo .combo-input { margin: 0; }
+.rvbulk { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s3); }
+.rvbulk p { margin: 0; }

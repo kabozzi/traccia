@@ -135,7 +135,7 @@ def _tx_where(month=None, account_id=None, category_id=None, q=None, review_only
         hay = ("norm(COALESCE(t.description_clean,'') || ' ' || COALESCE(t.description_raw,'') || ' ' ||"
                " COALESCE((SELECT mr.brand FROM merchant_rules mr WHERE mr.merchant_key=t.merchant_key),'') || ' ' ||"
                " COALESCE(t.merchant,'') || ' ' || COALESCE(t.counterparty,'') || ' ' || COALESCE(t.note,'') || ' ' ||"
-               " COALESCE(t.bank_category,'') || ' ' || COALESCE(t.location,''))")
+               " COALESCE(t.bank_category,'') || ' ' || COALESCE(t.location,'') || ' ' || COALESCE(t.merchant_key,''))")
         for word in norm_text(q).split()[:8]:
             where.append(f"instr({hay}, ?) > 0")
             params.append(word)
@@ -307,3 +307,45 @@ TX_SORTS = {
     "categoria": "lower(COALESCE(p.name || ' › ' || c.name, c.name, '')) {d}, t.booking_date DESC",
     "importo": "t.amount_cents {d}, t.booking_date DESC",
 }
+
+
+# ------------------------------------------------------------------ revisione per esercente
+
+def merchant_review_groups(conn: sqlite3.Connection, account_id: int | None = None, limit: int = 40,
+                           offset: int = 0) -> tuple[list[dict], int]:
+    """Esercenti con movimenti da rivedere: una scheda per chiave. Prima le proposte (confidenza
+    decrescente), poi gli esercenti senza proposta (più movimenti prima)."""
+    acc = " AND t.account_id = ?" if account_id else ""
+    params = (account_id,) if account_id else ()
+    base = (" FROM transactions t WHERE t.needs_review=1 AND t.source != 'system' AND t.merchant_key IS NOT NULL" + acc)
+    total = conn.execute("SELECT COUNT(DISTINCT t.merchant_key)" + base, params).fetchone()[0]
+    rows = conn.execute(
+        "SELECT g.*, mr.brand, mr.activity, mr.category_id prop_category_id, mr.source prop_source, mr.status prop_status,"
+        " mr.confidence, mr.reason, mr.sources_json, mr.ai_category, mr.grounded,"
+        " CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END prop_category"
+        " FROM (SELECT t.merchant_key key, COUNT(*) n, SUM(t.amount_cents) total, MIN(t.booking_date) first,"
+        "  MAX(t.booking_date) last, MAX(t.op_kind) op_kind, MAX(t.location) city, MAX(t.id) sample_id" + base +
+        "  GROUP BY t.merchant_key) g"
+        " LEFT JOIN merchant_rules mr ON mr.merchant_key = g.key"
+        " LEFT JOIN categories c ON c.id = mr.category_id LEFT JOIN categories p ON p.id = c.parent_id"
+        " ORDER BY (mr.status = 'da_rivedere' AND mr.category_id IS NOT NULL) DESC, mr.confidence DESC, g.n DESC, g.key"
+        " LIMIT ? OFFSET ?", params + (limit, offset)).fetchall()
+    out = []
+    import json as _json
+    for r in rows:
+        d = dict(r)
+        s = conn.execute("SELECT description_clean, description_raw, bank_category FROM transactions WHERE id=?",
+                         (d["sample_id"],)).fetchone()
+        d["sample"] = dict(s)
+        try:
+            d["sources"] = [u for u in _json.loads(d["sources_json"] or "[]") if isinstance(u, str) and u.startswith("https://")][:5]
+        except ValueError:
+            d["sources"] = []
+        out.append(d)
+    return out, total
+
+
+def confident_proposals(conn: sqlite3.Connection, threshold: float) -> list[sqlite3.Row]:
+    """Proposte AI in attesa con categoria valida e confidenza >= soglia."""
+    return conn.execute("SELECT * FROM merchant_rules WHERE status='da_rivedere' AND category_id IS NOT NULL"
+                        " AND confidence >= ? ORDER BY confidence DESC", (threshold,)).fetchall()

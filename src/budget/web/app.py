@@ -459,14 +459,80 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/da-rivedere", response_class=HTMLResponse, dependencies=[Depends(user)])
     def review(request: Request, sort: str = "data", dir: str = "desc", per: str | None = None, offset: int = 0,
-               frag: str | None = None, conn=Depends(get_conn)):
+               frag: str | None = None, vista: str = "esercenti", conn=Depends(get_conn)):
         from urllib.parse import urlencode as _ue
         acc_id = selected_account(request)
+        if vista != "movimenti" and frag is None:
+            return _review_merchants(request, conn, acc_id, max(0, offset))
         sort = sort if sort in q.TX_SORTS else "data"
         f = {"review_only": True, "account_id": acc_id}
-        more_base = "/da-rivedere?" + _ue([("sort", sort), ("dir", dir), ("per", _per(request, per)[0])])
+        more_base = "/da-rivedere?" + _ue([("vista", "movimenti"), ("sort", sort), ("dir", dir), ("per", _per(request, per)[0])])
         return _tx_page(request, conn, f, sort, dir != "asc", per, offset, frag, more_base, dict(
             raw={}, base_q=[], accounts=[], title="Da rivedere", review_page=True))
+
+    REVIEW_PAGE = 40
+    CONFIDENT = 0.9
+
+    def _review_merchants(request: Request, conn, acc_id, offset: int):
+        import urllib.parse as _up
+        groups, total = q.merchant_review_groups(conn, acc_id, REVIEW_PAGE, offset)
+        for g in groups:
+            g["search_url"] = "https://www.google.com/search?q=" + _up.quote_plus(" ".join(x for x in (g["key"], g["city"] or "") if x))
+            g["mov_url"] = "/movimenti?" + _up.urlencode({"month": "", "text": g["key"], "review": "1"})
+        n_conf = len(q.confident_proposals(conn, CONFIDENT))
+        tx_total = conn.execute("SELECT COUNT(*) FROM transactions WHERE needs_review=1" + (" AND account_id=?" if acc_id else ""),
+                                (acc_id,) if acc_id else ()).fetchone()[0]
+        no_key = conn.execute("SELECT COUNT(*) FROM transactions WHERE needs_review=1 AND merchant_key IS NULL AND source != 'system'"
+                              + (" AND account_id=?" if acc_id else ""), (acc_id,) if acc_id else ()).fetchone()[0]
+        return render(request, "review_merchants.html", groups=groups, total=total, offset=offset, page=REVIEW_PAGE,
+                      tx_total=tx_total, no_key=no_key, n_confident=n_conf, confident=CONFIDENT,
+                      categories=[c for c in categories_flat(conn) if not c["is_parent"]], title="Da rivedere",
+                      current_account_id=acc_id)
+
+    def _back(back: str, default: str = "/da-rivedere") -> str:
+        return back if back.startswith("/") and not back.startswith("//") else default
+
+    @app.post("/esercenti/salva", dependencies=[Depends(user), Depends(check_csrf)])
+    def merchant_save(request: Request, key: str = Form(...), category_id: str = Form(""), brand: str = Form(""),
+                      back: str = Form(""), conn=Depends(get_conn)):
+        from budget.core.categorize.engine import merchant_rule, save_merchant_rule
+        if not category_id.isdigit():
+            flash(request, "Scegli una categoria.", "err")
+            return RedirectResponse(_back(back), status_code=303)
+        brand = " ".join(brand.split())[:80] or None
+        with transaction(conn):
+            prop = merchant_rule(conn, key, confirmed_only=False)
+            res = save_merchant_rule(conn, key, category_id=int(category_id), brand=brand,
+                                     activity=prop["activity"] if prop is not None else None,
+                                     reason=("corretta da te" if prop is not None and prop["source"] == "ai" else None))
+        flash(request, f"«{brand or key}»: {res.applied} {'movimento categorizzato' if res.applied == 1 else 'movimenti categorizzati'}"
+              + (f" ({res.skipped_user} scelti a mano lasciati com'erano)" if res.skipped_user else "") + ". Vale anche per i prossimi.")
+        return RedirectResponse(_back(back), status_code=303)
+
+    @app.post("/esercenti/conferma", dependencies=[Depends(user), Depends(check_csrf)])
+    def merchant_confirm(request: Request, key: str = Form(...), back: str = Form(""), conn=Depends(get_conn)):
+        from budget.core.categorize.engine import merchant_rule, save_merchant_rule
+        with transaction(conn):
+            prop = merchant_rule(conn, key, confirmed_only=False)
+            if prop is None or not prop["category_id"]:
+                flash(request, "Nessuna proposta valida da confermare: scegli la categoria.", "err")
+                return RedirectResponse(_back(back), status_code=303)
+            res = save_merchant_rule(conn, key, category_id=prop["category_id"], brand=prop["brand"], activity=prop["activity"])
+        flash(request, f"Confermato «{prop['brand'] or key}»: {res.applied} movimenti categorizzati.")
+        return RedirectResponse(_back(back), status_code=303)
+
+    @app.post("/esercenti/conferma-sicure", dependencies=[Depends(user), Depends(check_csrf)])
+    def merchant_confirm_confident(request: Request, back: str = Form(""), conn=Depends(get_conn)):
+        from budget.core.categorize.engine import save_merchant_rule
+        keys = moved = 0
+        with transaction(conn):
+            for p in q.confident_proposals(conn, CONFIDENT):
+                moved += save_merchant_rule(conn, p["merchant_key"], category_id=p["category_id"], brand=p["brand"],
+                                            activity=p["activity"]).applied
+                keys += 1
+        flash(request, f"Confermate {keys} proposte con confidenza almeno {CONFIDENT:.1f}".replace(".", ",")
+              + f": {moved} movimenti categorizzati.")
+        return RedirectResponse(_back(back), status_code=303)
 
     @app.post("/movimenti/{tx_id}/categoria", dependencies=[Depends(user), Depends(check_csrf)])
     async def change_category(tx_id: int, request: Request, conn=Depends(get_conn)):

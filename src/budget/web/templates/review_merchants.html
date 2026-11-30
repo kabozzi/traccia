@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block content %}
+{% set kinds = {'carta': 'pagamento con carta', 'sdd': 'addebito diretto', 'bonifico_in': 'bonifico ricevuto',
+                'bonifico_out': 'bonifico inviato', 'altro': 'altro'} %}
+<div class="head"><h1>{{ title }}<span class="h1acc">{% for a in nav_accounts if a.id == current_account_id %} · {{ a.name }}{% endfor %}{% if current_account_id is none and nav_accounts %} · tutti i conti{% endif %}</span></h1></div>
+
+<nav class="rvtabs" aria-label="Vista">
+  <a class="on" href="/da-rivedere" aria-current="page">Per esercente <span class="muted">({{ total }})</span></a>
+  <a href="/da-rivedere?vista=movimenti">Per movimento <span class="muted">({{ tx_total }})</span></a>
+</nav>
+<p class="muted">Una scheda per esercente: decidi una volta e vale per tutti i suoi movimenti, anche i prossimi.
+  Le categorie che hai scelto a mano su un singolo movimento non vengono toccate.
+  {% if no_key %}<br>{{ no_key }} movimenti senza esercente riconoscibile sono nella vista <a href="/da-rivedere?vista=movimenti">per movimento</a>.{% endif %}</p>
+
+{% if n_confident %}
+<form class="rvbulk card" method="post" action="/esercenti/conferma-sicure">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/da-rivedere">
+  <p><strong>{{ n_confident }}</strong> {{ 'proposta' if n_confident == 1 else 'proposte' }} con confidenza almeno {{ '%.1f'|format(confident)|replace('.', ',') }}.</p>
+  <button class="primary" data-confirm="Confermare tutte le {{ n_confident }} proposte con confidenza almeno {{ '%.1f'|format(confident)|replace('.', ',') }}? Le categorie verranno applicate a tutti i movimenti di quegli esercenti.">Conferma tutte quelle sopra {{ '%.1f'|format(confident)|replace('.', ',') }}</button>
+</form>
+{% endif %}
+
+{% if not groups %}<div class="card"><p>Nessun esercente da rivedere. 🎉</p></div>{% endif %}
+
+<div class="rvlist">
+{% for g in groups %}
+{% set has_prop = g.prop_status == 'da_rivedere' %}
+<article class="card rvcard" id="es-{{ loop.index0 + offset }}">
+  <header class="rvhead">
+    <h2>{{ (g.brand if has_prop or g.prop_source == 'manuale' else none) or g.key }}</h2>
+    <p class="muted small">{{ g.n }} {{ 'movimento' if g.n == 1 else 'movimenti' }} · {{ g.total|eur }}
+      · {{ g.first|date_it }}{% if g.last != g.first %} – {{ g.last|date_it }}{% endif %}
+      {% if g.city %} · {{ g.city }}{% endif %}{% if g.op_kind in kinds %} · {{ kinds[g.op_kind] }}{% endif %}</p>
+  </header>
+  {% set person = g.op_kind in ('bonifico_in', 'bonifico_out') %}
+  <p class="small">{{ 'Controparte' if person else 'Esercente' }} (dalla banca): <strong>{{ g.key }}</strong></p>
+  <p class="rvraw small">{{ (g.sample.description_raw or g.sample.description_clean or '')[:180] }}</p>
+
+  {% if has_prop %}
+  <div class="rvprop">
+    <p><span class="pill {{ 'ok' if (g.confidence or 0) >= 0.7 else 'warn' }}">{{ ((g.confidence or 0) * 100)|round|int }}%</span>
+      Proposta{% if g.grounded %} con ricerca web{% endif %}: <strong>{{ g.brand or g.key }}</strong>{% if g.activity %} — {{ g.activity }}{% endif %}</p>
+    <p>→ {% if g.prop_category %}<strong>{{ g.prop_category }}</strong>{% else %}<span class="warn">categoria proposta non valida{% if g.ai_category %}: «{{ g.ai_category }}»{% endif %}</span>{% endif %}</p>
+    {% if g.reason %}<p class="muted small">{{ g.reason }}</p>{% endif %}
+    {% if g.sources %}<p class="small">Fonti: {% for u in g.sources %}<a href="{{ u }}" target="_blank" rel="noopener noreferrer">{{ loop.index }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  </div>
+  {% endif %}
+
+  <div class="rvactions">
+    {% if has_prop and g.prop_category_id %}
+    <form method="post" action="/esercenti/conferma">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ g.key }}">
+      <input type="hidden" name="back" value="/da-rivedere{% if offset %}?offset={{ offset }}{% endif %}">
+      <button class="primary">Conferma</button>
+    </form>
+    {% endif %}
+    <form class="rvchange" method="post" action="/esercenti/salva">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ g.key }}">
+      <input type="hidden" name="back" value="/da-rivedere{% if offset %}?offset={{ offset }}{% endif %}">
+      <label class="small" for="cat-{{ loop.index }}">{{ 'Cambia categoria' if has_prop else 'Categoria' }}</label>
+      <select id="cat-{{ loop.index }}" name="category_id" data-search aria-label="categoria per {{ g.key }}">
+        <option value="">— scegli —</option>
+        {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if c.id == g.prop_category_id }}>{{ c.label }}</option>{% endfor %}
+      </select>
+      <label class="small" for="brand-{{ loop.index }}">{{ 'Nome da mostrare' if person else 'Nome del negozio' }} (facoltativo)</label>
+      <input id="brand-{{ loop.index }}" name="brand" maxlength="80" value="{{ g.brand or '' }}" placeholder="{{ 'es. Affitto box' if person else 'es. Esselunga' }}" autocomplete="off">
+      <button class="{{ 'ghost' if has_prop and g.prop_category_id else 'primary' }}">Salva per tutti i movimenti</button>
+    </form>
+  </div>
+  <p class="small rvlinks">{% if not person %}<a href="{{ g.search_url }}" target="_blank" rel="noopener noreferrer">Cerca su Google ↗</a>
+    · {% endif %}<a href="{{ g.mov_url }}">Vedi i movimenti</a></p>
+</article>
+{% endfor %}
+</div>
+
+{% if offset + page < total %}<div class="more"><a class="ghost" href="/da-rivedere?offset={{ offset + page }}">Altri esercenti ({{ total - offset - page }})</a></div>{% endif %}
+{% if offset %}<div class="more"><a class="ghost" href="/da-rivedere">Torna all'inizio</a></div>{% endif %}
+{% endblock %}
