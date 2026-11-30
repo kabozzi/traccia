@@ -1,0 +1,145 @@
+# Categorie del budget: modificabile.
+# Dopo una modifica:  budget categorie sync --dry-run   (anteprima)   poi   budget categorie sync
+#
+# Regole della sincronizzazione:
+#  - le categorie nuove vengono AGGIUNTE; le descrizioni («aiuto») vengono aggiornate;
+#  - niente viene mai cancellato o rinominato (budget, regole e movimenti sono collegati alle categorie):
+#    per rinominare o disattivare usa la pagina Categorie dell'app;
+#  - «aiuto» dice all'AI cosa rientra nella categoria (non è obbligatorio).
+#  - Prelievi, giroconti, saldo carta e stipendio si riconoscono con regole, mai con l'AI.
+#
+# tipo: "uscita" oppure "entrata"
+
+[[categoria]]
+nome = "Entrate"
+tipo = "entrata"
+sottocategorie = [
+  { nome = "Stipendio", aiuto = "stipendio, emolumenti" },
+  { nome = "Rimborsi", aiuto = "rimborsi ricevuti, resi, storni" },
+  { nome = "Regali ricevuti" },
+  { nome = "Interessi" },
+  { nome = "Altre entrate" },
+]
+
+[[categoria]]
+nome = "Casa"
+tipo = "uscita"
+sottocategorie = [
+  { nome = "Affitto/Mutuo" },
+  { nome = "Condominio" },
+  { nome = "Manutenzione", aiuto = "ferramenta, bricolage, idraulico, elettricista, imprese edili" },
+  { nome = "Arredamento", aiuto = "mobili, casalinghi, tessili per la casa" },
+  { nome = "Conto cointestato" },
+]
+
+[[categoria]]
+nome = "Bollette e utenze"
+tipo = "uscita"
+sottocategorie = [
+  { nome = "Luce", aiuto = "fornitori di energia elettrica" },
+  { nome = "Gas", aiuto = "fornitori di gas" },
+  { nome = "Acqua", aiuto = "servizio idrico" },
+  { nome = "Internet e telefono", aiuto = "operatori telefonici e internet, ricariche telefoniche" },
+  { nome = "Rifiuti (TARI)" },
+]
+
+[[categoria]]
+nome = "Spesa alimentare"
+tipo = "uscita"
+sottocategorie = [
+  { nome = "Supermercato", aiuto = "supermercati, ipermercati, discount" },
+  { nome = "Negozi e mercato", aiuto = "alimentari, panetterie, macellerie, frutta e verdura, mercati" },
+]
+
+[[categoria]]
+nome = "Bar e ristoranti"
+tipo = "uscita"
+sottocategorie = [
+  { nome = "Bar e caffè", aiuto = "bar, caffetterie, pasticcerie, gelaterie" },
+  { nome = "Ristoranti", aiuto = "ristoranti, pizzerie, trattorie, sushi" },
+  { nome = "Asporto/delivery", aiuto = "consegna a domicilio, fast food, cibo da asporto" },
+]
+
+[[categoria]]
+nome = "Trasporti"
+tipo = "uscita"
+sottocategorie = [
+  { nome = "Carburante", aiuto = "distributori di benzina, gasolio, ricarica auto elettrica" },
+  { nome = "Manutenzione auto", aiuto = "officine, gommisti, carrozzerie, ricambi, autolavaggi" },
+  { nome = "Assicurazione auto" },
+  { nome = "Bollo" },
+  { nome = "Parcheggi e pedaggi", aiuto = "parcheggi, autostrade, Telepass" },
+  { nome = "Treni, bus, taxi", aiuto = "treni, autobus, metro, taxi, car sharing, monopattini" },
+]
+
+[[categoria]]
+nome = "Salute"
+tipo = "uscita"
+sottocategorie = [
+  { nome = "Farmacia", aiuto = "farmacie e parafarmacie" },
+  { nome = "Visite e analisi", aiuto = "medici, dentisti, laboratori, ottici, ospedali" },
+]
+
+[[categoria]]
+nome = "Persona"
+tipo = "uscita"
+sottocategorie = [
+  { nome = "Abbigliamento", aiuto = "abbigliamento e scarpe per adulti" },
+  { nome = "Cura personale", aiuto = "parrucchieri, estetisti, profumerie, cosmetici" },
+]
+
+[[categoria]]
+nome = "Tempo libero"
+tipo = "uscita"
+sottocategorie = [
+  { nome = "Abbonamenti digitali", aiuto = "streaming, musica, app, servizi cloud, giornali online" },
+  { nome = "Sport", aiuto = "palestre, piscine, negozi sportivi, iscrizioni" },
+  { nome = "Hobby", aiuto = "libri, giochi, musica, fai da te creativo" },
+  { nome = "Viaggi", aiuto = "hotel, voli, agenzie, case vacanza" },
+  { nome = "Eventi", aiuto = "cinema, teatro, concerti, musei, biglietterie" },
+]
+
+[[categoria]]
+nome = "Acquisti"
+tipo = "uscita"
+sottocategorie = [
+  { nome = "Elettronica", aiuto = "elettronica, informatica, elettrodomestici" },
+  { nome = "Online", aiuto = "marketplace e negozi online generici" },
+  { nome = "Regali" },
+]
+
+[[categoria]]
+nome = "Finanza"
+tipo = "uscita"
+sottocategorie = [
+  { nome = "Commissioni bancarie" },
+  { nome = "Tasse e imposte", aiuto = "tasse, imposte, multe, PagoPA, pubblica amministrazione" },
+  { nome = "Assicurazioni", aiuto = "assicurazioni non auto" },
+  { nome = "Rate e prestiti", aiuto = "finanziamenti, rate, pagamenti dilazionati" },
+  { nome = "Saldo carta di credito" },
+]
+
+[[categoria]]
+nome = "Istruzione"
+tipo = "uscita"
+sottocategorie = [
+  { nome = "Corsi", aiuto = "corsi e formazione per adulti" },
+  { nome = "Libri" },
+]
+
+[[categoria]]
+nome = "Figli e scuola"
+tipo = "uscita"
+sottocategorie = [
+  { nome = "Scuola e materiale", aiuto = "rette, mense, libri e materiale scolastico, gite" },
+  { nome = "Attività e sport", aiuto = "corsi, sport, centri estivi dei figli" },
+  { nome = "Abbigliamento e articoli", aiuto = "vestiti, scarpe, giochi e articoli per bambini" },
+]
+
+[[categoria]]
+nome = "Animali"
+tipo = "uscita"
+sottocategorie = [
+  { nome = "Cibo e accessori", aiuto = "negozi per animali, mangimi, accessori" },
+  { nome = "Veterinario", aiuto = "visite e cure veterinarie, farmaci per animali" },
+]

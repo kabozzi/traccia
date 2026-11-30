@@ -128,6 +128,33 @@ def cmd_categorize(s: Settings, a) -> int:
     return 0
 
 
+def cmd_categories_sync(s: Settings, a) -> int:
+    from budget.core.categorize.category_file import CategoryFileError, load, sync
+
+    path = Path(a.file) if a.file else s.config_dir / "categorie.toml"
+    try:
+        entries = load(path)
+    except CategoryFileError as exc:
+        print(f"Errore in {path.name}: {exc}", file=sys.stderr)
+        return 2
+    conn = open_db(s)
+    with transaction(conn, dry_run=a.dry_run):
+        rep = sync(conn, entries)
+    p = "[DRY-RUN] " if a.dry_run else ""
+    print(f"{p}Categorie aggiunte: {len(rep.added)}" + (" — " + ", ".join(rep.added) if rep.added else ""))
+    print(f"{p}Descrizioni per l'AI aggiornate: {len(rep.hints_updated)}")
+    if rep.only_in_db:
+        print(f"{p}Presenti solo nell'app (non cancellate): " + ", ".join(rep.only_in_db))
+    return 0
+
+
+def cmd_categories_export(s: Settings, a) -> int:
+    from budget.core.categorize.category_file import export
+
+    print(export(open_db(s)))
+    return 0
+
+
 def cmd_set_password(s: Settings, a) -> int:
     from budget.core.security import auth
 
@@ -700,6 +727,15 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("icloud-setup", help="crea la cartella iCloud Drive/Budget/inbox")
     sp.add_argument("--dry-run", action="store_true")
     sp.set_defaults(func=cmd_icloud_setup)
+
+    sp = sub.add_parser("categorie", help="categorie da categorie.toml")
+    cs2 = sp.add_subparsers(dest="cat_cmd", required=True)
+    c1 = cs2.add_parser("sync", help="aggiunge le categorie nuove del file e aggiorna le descrizioni (non cancella)")
+    c1.add_argument("--dry-run", action="store_true")
+    c1.add_argument("--file", help="percorso del file (predefinito: categorie.toml nella cartella di configurazione)")
+    c1.set_defaults(func=cmd_categories_sync)
+    c2 = cs2.add_parser("esporta", help="stampa le categorie del database in formato categorie.toml")
+    c2.set_defaults(func=cmd_categories_export, dry_run=False)
 
     sp = sub.add_parser("categorizza", help="categorizza gli esercenti (chiavi, regole imparate, regole per esercente)")
     sp.add_argument("--dry-run", action="store_true", help="mostra cosa verrebbe categorizzato senza salvare nulla")
