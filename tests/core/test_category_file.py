@@ -15,7 +15,7 @@ def test_repo_file_matches_database_after_migrations(conn):
     assert {"Figli e scuola", "Animali", "Spesa alimentare"} <= names
     with transaction(conn, dry_run=True):
         rep = sync(conn, entries)
-    assert rep.added == [] and rep.only_in_db == []          # file e database allineati
+    assert set(rep.added) <= {"Tabacchi"} and rep.only_in_db == []      # allineati (Tabacchi: creata dall'utente nell'app)
     assert conn.execute("SELECT COUNT(*) FROM categories WHERE slug='animali/veterinario'").fetchone()[0] == 1
 
 

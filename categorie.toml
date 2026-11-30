@@ -143,3 +143,8 @@ sottocategorie = [
   { nome = "Cibo e accessori", aiuto = "negozi per animali, mangimi, accessori" },
   { nome = "Veterinario", aiuto = "visite e cure veterinarie, farmaci per animali" },
 ]
+
+[[categoria]]
+nome = "Tabacchi"
+tipo = "uscita"
+aiuto = "tabaccherie, sigarette, sigarette elettroniche"
