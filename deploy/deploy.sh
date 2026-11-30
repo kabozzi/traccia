@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Pubblica HEAD sulla VM in modo sicuro (nota: «a && b &» manda in sottofondo anche a; tar deve restare in primo piano):
+# Pubblica HEAD sulla VM in modo sicuro (nota: «a && b &» manda in sottofondo anche a; tar deve restare in primo piano).
+# La versione nuova si prepara e si prova in ~/budget-next: il sito acceso non vede file nuovi finché i test non passano.
 #  - test in locale prima di tutto;
 #  - sulla VM i test girano staccati dalla connessione (nohup), a priorità bassa (nice) e uno alla volta (flock):
 #    se la sessione dal Mac cade, non restano processi doppi che rallentano il sito;
@@ -20,8 +21,8 @@ busy=$(ssh_vm 'pgrep -fc "[.]venv/bin/pytest" || true')
 [ "${busy//[^0-9]/}" = "0" ] || { echo "sulla VM c'è già un giro di test in corso: non ne avvio un altro"; exit 1; }
 
 git archive --format=tar HEAD | "$G" compute ssh budget-vm --zone us-central1-a \
-  --project "$PID" --tunnel-through-iap --quiet --command "cd ~/budget && tar -x -C ~/budget || exit 1; echo $REV > /tmp/deploy.rev; rm -f /tmp/deploy.state; \
-  nohup flock -n /tmp/deploy.lock sh -c 'cd ~/budget && nice -n 19 .venv/bin/pytest -q -p no:cacheprovider > /tmp/pt.log 2>&1 && $INIT systemctl --user restart budget-web.service && echo OK > /tmp/deploy.state || echo FAIL > /tmp/deploy.state' > /dev/null 2>&1 &
+  --project "$PID" --tunnel-through-iap --quiet --command "rm -rf ~/budget-next && mkdir -p ~/budget-next && tar -x -C ~/budget-next || exit 1; echo $REV > /tmp/deploy.rev; rm -f /tmp/deploy.state; \
+  nohup flock -n /tmp/deploy.lock sh -c 'cd \$HOME/budget-next && PYTHONPATH=\$HOME/budget-next/src nice -n 19 \$HOME/budget/.venv/bin/pytest -q -p no:cacheprovider > /tmp/pt.log 2>&1 && cp -a \$HOME/budget-next/. \$HOME/budget/ && cd \$HOME/budget && $INIT systemctl --user restart budget-web.service && echo OK > /tmp/deploy.state || echo FAIL > /tmp/deploy.state' > /dev/null 2>&1 &
   echo caricato" 2>&1 | tee /tmp/deploy-upload.log | grep -v -i 'numpy\|tcp_upload\|^WARNING\|^$\|private SSH key'  || true
 
 grep -q "tar:" /tmp/deploy-upload.log && { echo "CARICAMENTO FALLITO: sito non toccato"; exit 1; }
