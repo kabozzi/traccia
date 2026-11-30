@@ -149,6 +149,11 @@ def learn_from_history(conn: sqlite3.Connection, apply: bool = False) -> list[Le
         if merchant_rule(conn, key, confirmed_only=False) is not None:
             continue          # già decisa (da te o in attesa di una tua revisione)
         cat, n = choices[0]["c"], choices[0]["n"]
+        # prudenza: una scelta che contraddice movimenti già categorizzati dalle regole per testo
+        # potrebbe essere un caso particolare → non si impara (si riempiono solo i buchi)
+        if conn.execute("SELECT 1 FROM transactions WHERE merchant_key=? AND category_source='rule' AND needs_review=0"
+                        " AND category_id IS NOT ? LIMIT 1", (key, cat)).fetchone():
+            continue
         todo = conn.execute("SELECT COUNT(*) FROM transactions WHERE merchant_key=? AND source != 'system'"
                             " AND category_source != 'user' AND (category_id IS NOT ? OR needs_review=1)", (key, cat)).fetchone()[0]
         out.append(Learned(key, cat, n, todo))

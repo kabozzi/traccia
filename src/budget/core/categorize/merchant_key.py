@@ -90,7 +90,9 @@ def operation_kind(bank_category: str | None, description: str | None, amount_ce
         return CARD
     if re.search(r"direct debit|\bsdd\b|addebito diretto|incasso", t):
         return SDD
-    if re.search(r"bonific|giroconto|accredito|emolumenti", t):
+    if re.search(r"versamento contant", t):
+        return ATM
+    if re.search(r"bonific|giroconto|accredito|emolumenti|disposizione impartita|causale\s*:\s*(?:acc|bon)\b|\bbon\.\s", t):
         if amount_cents is not None:
             return TRANSFER_IN if amount_cents > 0 else TRANSFER_OUT
         return TRANSFER_IN if re.search(r"a (?:tuo|vostro) favore|accredito|emolumenti", t) else TRANSFER_OUT

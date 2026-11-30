@@ -150,3 +150,18 @@ def test_pipeline_dry_run_saves_nothing(conn):
     assert s.resolved == 1 and len(s.learned) == 1
     assert get_tx(conn, b)["needs_review"] == 1
     assert conn.execute("SELECT COUNT(*) FROM merchant_rules").fetchone()[0] == 0
+
+
+def test_learning_skips_choices_that_contradict_text_rules(conn):
+    # «Bar …» per testo → Bar e caffè; una volta l'hai messo in Regali: caso particolare, non si impara
+    regali = _cat(conn, "acquisti/regali")
+    with transaction(conn):
+        a, b = _pos(conn, "Bar Finto Centrale"), _pos(conn, "Bar Finto Centrale")
+        set_category(conn, a, regali)
+    assert get_tx(conn, b)["needs_review"] == 0
+    assert engine.learn_from_history(conn) == []
+
+
+def test_api_format_accredito_is_transfer():
+    d = "CAUSALE: ACC. BONIFICO. DIV - X: 1 BON. SEPA. A 2 X DEL 3 ORD: Mario Finto"
+    assert operation_kind(None, d, 5000) == TRANSFER_IN
