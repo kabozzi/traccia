@@ -521,7 +521,12 @@ def create_app(settings: Settings) -> FastAPI:
         from budget.core.categorize.merchants import company_of
         from budget.core.mcc import mcc_label
         d["company"], d["store"] = company_of(conn, d) if t["source"] != "system" else (None, None)
+        mr = conn.execute("SELECT * FROM merchant_rules WHERE merchant_key=?", (t["merchant_key"],)).fetchone() if t["merchant_key"] else None
+        d["mrule"] = dict(mr) if mr else None
+        if mr and mr["status"] == "confermata" and t["category_source"] == "rule" and not t["rule_id"]:
+            d["rule_text"] = f"esercente «{mr['brand'] or mr['merchant_key']}»" 
         d["mcc_label"] = mcc_label(t["mcc"]) if "mcc" in t.keys() else None
+        d["op_kind"] = t["op_kind"]
         if d["company"]:
             import urllib.parse as _up
             d["search_url"] = "https://www.google.com/search?q=" + _up.quote_plus(

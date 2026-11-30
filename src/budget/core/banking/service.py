@@ -29,6 +29,7 @@ from budget.core.importing.dedup import KeyGenerator
 from budget.core.importing.service import recompute_opening_balance
 from budget.core.masking import iban_hash, mask_iban, mask_secret, mask_sensitive_text
 from budget.core.ports import Message
+from budget.core.categorize.engine import categorize_tx
 from budget.core.transactions import apply_rule_outcome, get_tx, insert_tx
 
 log = logging.getLogger("budget.banking")
@@ -321,7 +322,7 @@ def import_bank_txs(conn: sqlite3.Connection, account_id: int, txs: list[BankTx]
             line_key=line_key, dedup_key=line_key, kind="expense" if t.amount_cents < 0 else "income",
             source="enablebanking", import_batch_id=batch_id, mcc=t.mcc,
         )
-        apply_rule_outcome(conn, tx_id, first_match(rules, get_tx(conn, tx_id)), withdrawn_cents=c.atm_withdrawn_cents)
+        categorize_tx(conn, tx_id, rules, withdrawn_cents=c.atm_withdrawn_cents)
         counts.new += 1
         counts.to_review += get_tx(conn, tx_id)["needs_review"]
     return counts

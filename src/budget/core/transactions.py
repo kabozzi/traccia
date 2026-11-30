@@ -18,6 +18,7 @@ TX_FIELDS = (
     "bank_category", "description_raw", "description_clean", "merchant", "counterparty", "location",
     "external_id", "line_key", "dedup_key", "kind", "transfer_group", "category_id", "category_source",
     "rule_id", "status", "needs_review", "note", "source", "import_batch_id", "alt_key", "mcc",
+    "merchant_key", "op_kind",
 )
 
 
@@ -225,6 +226,7 @@ class RuleChange:
 
 def reapply_rules(conn: sqlite3.Connection, include_rule_categorized: bool = True) -> list[RuleChange]:
     """Ricalcola le regole sui movimenti non categorizzati a mano. Non tocca le scelte dell'utente."""
+    from budget.core.categorize.engine import decide
     rules = load_rules(conn)
     sources = ("none", "rule") if include_rule_categorized else ("none",)
     rows = conn.execute(
@@ -234,7 +236,7 @@ def reapply_rules(conn: sqlite3.Connection, include_rule_categorized: bool = Tru
     changes = []
     for r in rows:
         tx = dict(r)
-        rule = first_match(rules, tx)
+        rule = decide(conn, tx, rules)     # regola dell'esercente prima di quelle per testo
         if rule is None and tx["category_source"] == "none":
             continue
         new_cat = rule.set_category_id if rule else None

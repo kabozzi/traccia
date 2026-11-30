@@ -105,6 +105,29 @@ def cmd_rules_apply(s: Settings, a) -> int:
     return 0
 
 
+def cmd_categorize(s: Settings, a) -> int:
+    from budget.core.categorize.pipeline import run_rules
+
+    conn = open_db(s)
+    p = "[DRY-RUN] " if a.dry_run else ""
+    with transaction(conn, dry_run=a.dry_run):
+        r = run_rules(conn)
+        if a.dettagli:
+            names = {c["id"]: c["slug"] for c in conn.execute("SELECT id, slug FROM categories")}
+    print(f"{p}Da rivedere prima: {r.review_before} movimenti ({r.review_keys_before} esercenti distinti)")
+    print(f"{p}Chiavi esercente ricalcolate: {r.keys_changed}")
+    print(f"{p}Regole imparate dalle tue scelte passate: {len(r.learned)}"
+          f" (movimenti interessati: {sum(l.to_apply for l in r.learned)})")
+    print(f"{p}Movimenti categorizzati dalle regole per esercente: {r.by_merchant_rules}")
+    print(f"{p}Da rivedere dopo: {r.review_after} → risolti {r.resolved}")
+    if a.dettagli:
+        for l in sorted(r.learned, key=lambda x: -x.to_apply):
+            print(f"{p}  {l.key:40} → {names.get(l.category_id)}  (scelta {l.choices} volte, applica a {l.to_apply})")
+    if a.dry_run:
+        print("[DRY-RUN] Nessuna modifica salvata.")
+    return 0
+
+
 def cmd_set_password(s: Settings, a) -> int:
     from budget.core.security import auth
 
@@ -677,6 +700,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("icloud-setup", help="crea la cartella iCloud Drive/Budget/inbox")
     sp.add_argument("--dry-run", action="store_true")
     sp.set_defaults(func=cmd_icloud_setup)
+
+    sp = sub.add_parser("categorizza", help="categorizza gli esercenti (chiavi, regole imparate, regole per esercente)")
+    sp.add_argument("--dry-run", action="store_true", help="mostra cosa verrebbe categorizzato senza salvare nulla")
+    sp.add_argument("--dettagli", action="store_true", help="elenca le regole imparate")
+    sp.set_defaults(func=cmd_categorize)
 
     sp = sub.add_parser("run-due", help="esegue i job scaduti (lanciato da launchd)")
     sp.add_argument("--dry-run", action="store_true")

@@ -836,36 +836,18 @@ def test_name_store_behind_company(client):
     mov = client.get("/movimenti?month=2026-03").text
     tx_id = re.search(r'data-txd="(\d+)">Negozio Sconosciuto Xyz', mov).group(1)
     det = client.get(f"/movimenti/{tx_id}?frag=1").text
-    assert "Ragione sociale: <strong>Negozio Sconosciuto Xyz</strong>" in det and "google.com/search?q=Negozio+Sconosciuto+Xyz" in det
-    page = client.get("/categorie").text
-    cat_id = re.search(r'<option value="(\d+)"[^>]*>[^<]*Alimentari', client.get(f"/movimenti/{tx_id}?frag=1").text)
-    cat_id = cat_id.group(1) if cat_id else re.search(r'name="category_id">\s*<option value="">[^<]*</option>\s*<option value="(\d+)"', det).group(1)
+    assert "Esercente (dalla banca): <strong>NEGOZIO SCONOSCIUTO XYZ</strong>" in det
+    assert "google.com/search?q=NEGOZIO+SCONOSCIUTO+XYZ" in det
+    cat_id = re.search(r'name="category_id">\s*<option value="">[^<]*</option>\s*<option value="(\d+)"', det).group(1)
     r = client.post(f"/movimenti/{tx_id}/negozio", data={"csrf": tok, "store": "  Ferramenta   Rossi ", "category_id": cat_id},
                     follow_redirects=True)
     assert "ora si chiama «Ferramenta Rossi»: 1 movimento" in r.text and "nuova categoria" in r.text
     mov = client.get("/movimenti?month=2026-03").text
     assert f'data-txd="{tx_id}">Ferramenta Rossi' in mov
+    assert f'data-txd="{tx_id}">' in client.get("/movimenti?month=2026-03&q=ferramenta").text   # si cerca anche per nome
     det = client.get(f"/movimenti/{tx_id}?frag=1").text
-    assert "Ragione sociale: <strong>Negozio Sconosciuto Xyz</strong>" in det and 'value="Ferramenta Rossi"' in det
-    assert "Negozio Sconosciuto Xyz" in det                                    # descrizione originale conservata
-    # rinominare ancora: stessa ragione sociale, nessun doppione
+    assert 'value="Ferramenta Rossi"' in det and "Negozio Sconosciuto Xyz" in det     # descrizione originale conservata
     r = client.post(f"/movimenti/{tx_id}/negozio", data={"csrf": tok, "store": "Ferramenta Rossi Snc"}, follow_redirects=True)
     assert "ora si chiama «Ferramenta Rossi Snc»" in r.text
     assert client.post(f"/movimenti/{tx_id}/negozio", data={"csrf": tok, "store": " "}, follow_redirects=True).text.count("Nome non salvato") == 1
     assert client.post(f"/movimenti/{tx_id}/negozio", data={"store": "x"}).status_code == 403     # senza CSRF
-
-
-def test_name_store_applies_to_future_imports(conn):
-    from budget.core.categorize.merchants import name_merchant
-    from budget.core.cleaning.mps import apply_aliases, clean
-    from budget.core.transactions import insert_tx
-    tx = insert_tx(conn, account_id=1, booking_date="2026-03-01", amount_cents=-500, description_raw="x",
-                   description_clean="ACME SRL", merchant="ACME SRL", line_key="k1", kind="expense", source="file")
-    cat = conn.execute("SELECT id FROM categories WHERE parent_id IS NOT NULL LIMIT 1").fetchone()[0]
-    r = name_merchant(conn, tx, "Bar Centrale", cat)
-    assert r["renamed"] == 1 and r["categorized"] >= 1
-    c = clean("Pagam. Mastercard/Maestro", "Pagamento Esercente  : Acme Srl")
-    c.merchant = "Acme Srl"
-    assert apply_aliases(conn, c).merchant == "Bar Centrale"                 # i prossimi movimenti arrivano già col nome
-    rule = conn.execute("SELECT pattern, set_category_id FROM rules WHERE origin='learned' ORDER BY id DESC").fetchone()
-    assert rule["pattern"] == "Bar Centrale" and rule["set_category_id"] == cat

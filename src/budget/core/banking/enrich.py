@@ -20,6 +20,7 @@ from budget.core.banking.models import BankTx
 from budget.core.categorize.rules import first_match, load_rules
 from budget.core.db.connection import now_iso
 from budget.core.masking import mask_sensitive_text
+from budget.core.categorize.engine import categorize_tx, refresh_key
 from budget.core.transactions import apply_rule_outcome, audit, get_tx
 
 MAX_LAG_DAYS = 6
@@ -94,7 +95,9 @@ def match(conn: sqlite3.Connection, provider: str) -> EnrichStats:
                      (merchant, f"{merchant} (via {provider})", now_iso(), cand["id"]))
         conn.execute("UPDATE enrichments SET matched_tx_id=?, matched_at=? WHERE id=?", (cand["id"], now_iso(), e["id"]))
         if cand["category_source"] in ("none", "rule"):
-            apply_rule_outcome(conn, cand["id"], first_match(rules, get_tx(conn, cand["id"])))
+            categorize_tx(conn, cand["id"], rules)
+        else:
+            refresh_key(conn, cand["id"])   # chiave dal nome arrivato da PayPal
         audit(conn, "transaction", cand["id"], f"enrich:{provider}", before,
               {"merchant": merchant, "enrichment_id": e["id"]})
         st.matched += 1
@@ -146,6 +149,8 @@ def undo(conn: sqlite3.Connection, tx_id: int, reject: bool = True) -> bool:
                          [(eid, tx_id) for eid in links])
     tx = get_tx(conn, tx_id)
     if tx["category_source"] in ("none", "rule"):
-        apply_rule_outcome(conn, tx_id, first_match(load_rules(conn), tx))
+        categorize_tx(conn, tx_id)
+    else:
+        refresh_key(conn, tx_id)
     audit(conn, "transaction", tx_id, "enrich_undo", {"enrichment_ids": links}, before)
     return True

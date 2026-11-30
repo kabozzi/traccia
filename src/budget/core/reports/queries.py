@@ -133,6 +133,7 @@ def _tx_where(month=None, account_id=None, category_id=None, q=None, review_only
         # esercente, controparte, nota, causale o località; senza distinguere maiuscole e accenti
         from budget.core.db.connection import norm_text
         hay = ("norm(COALESCE(t.description_clean,'') || ' ' || COALESCE(t.description_raw,'') || ' ' ||"
+               " COALESCE((SELECT mr.brand FROM merchant_rules mr WHERE mr.merchant_key=t.merchant_key),'') || ' ' ||"
                " COALESCE(t.merchant,'') || ' ' || COALESCE(t.counterparty,'') || ' ' || COALESCE(t.note,'') || ' ' ||"
                " COALESCE(t.bank_category,'') || ' ' || COALESCE(t.location,''))")
         for word in norm_text(q).split()[:8]:
@@ -159,6 +160,7 @@ def list_transactions(conn: sqlite3.Connection, *, month: str | None = None, acc
     where, params = _tx_where(month, account_id, category_id, q, review_only, direction)
     sql = (
         "SELECT t.*, a.name account, c.name category_name, c.slug category_slug,"
+        " (SELECT mr.brand FROM merchant_rules mr WHERE mr.merchant_key=t.merchant_key AND mr.status='confermata') brand,"
         " (SELECT e.provider FROM enrichments e WHERE e.matched_tx_id = t.id LIMIT 1) enriched_by,"
         " CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END category_path"
         + _TX_FROM + f" WHERE {where} ORDER BY "

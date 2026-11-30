@@ -12,6 +12,7 @@ from budget.core.db.connection import now_iso
 from budget.core.importing.dedup import KeyGenerator
 from budget.core.importing.mps_file import ParsedStatement
 from budget.core.masking import iban_hash, mask_iban, mask_sensitive_text
+from budget.core.categorize.engine import categorize_tx
 from budget.core.transactions import apply_rule_outcome, get_tx, insert_tx
 
 
@@ -140,8 +141,7 @@ def import_statement(conn: sqlite3.Connection, st: ParsedStatement, account_name
             kind="expense" if ln.amount_cents < 0 else "income",
             source=st.format, import_batch_id=rep.batch_id,
         )
-        rule = first_match(rules, get_tx(conn, tx_id))
-        apply_rule_outcome(conn, tx_id, rule, withdrawn_cents=c.atm_withdrawn_cents)
+        categorize_tx(conn, tx_id, rules, withdrawn_cents=c.atm_withdrawn_cents)
         tx = get_tx(conn, tx_id)
         rep.rows_new += 1
         rep.new_tx_ids.append(tx_id)

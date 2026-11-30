@@ -202,7 +202,8 @@ def ingest_entry(conn: sqlite3.Connection, entry: CashEntry, today: date | None 
         conn.execute("UPDATE transactions SET category_id=?, category_source='user', needs_review=0 WHERE id=?",
                      (cat_id, tx_id))
     else:
-        apply_rule_outcome(conn, tx_id, first_match(load_rules(conn), get_tx(conn, tx_id)))
+        from budget.core.categorize.engine import categorize_tx
+        categorize_tx(conn, tx_id)
         if entry.category:
             add_review(conn, "tx_category", tx_id, f"Categoria «{entry.category}» non trovata")
             conn.execute("UPDATE transactions SET needs_review=1 WHERE id=?", (tx_id,))

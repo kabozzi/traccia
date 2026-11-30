@@ -2,7 +2,7 @@
 <div class="txd" data-tx="{{ t.id }}">
   <div class="txd-head">
     <div class="txd-amt num {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</div>
-    <h2 class="txd-title">{{ t.description_clean or t.bank_category or 'Movimento' }}</h2>
+    <h2 class="txd-title">{{ (t.mrule.brand if t.mrule and t.mrule.status == 'confermata' else none) or t.description_clean or t.bank_category or 'Movimento' }}</h2>
     <p class="muted small">{{ t.account }} · {{ t.booking_date|date_it }}{% if t.status == 'pending' %} · <span class="warn">in attesa</span>{% endif %}</p>
   </div>
 
@@ -42,7 +42,7 @@
   <form class="txd-sec txd-store" method="post" action="/movimenti/{{ t.id }}/negozio">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/movimenti/{{ t.id }}">
     <h3>Negozio</h3>
-    <p class="small">Ragione sociale: <strong>{{ t.company }}</strong>{% if t.location %} · {{ t.location }}{% endif %}
+    <p class="small">Esercente (dalla banca): <strong>{{ t.company }}</strong>{% if t.location %} · {{ t.location }}{% endif %}
       · <a href="{{ t.search_url }}" target="_blank" rel="noopener noreferrer">Cerca su Google ↗</a></p>
     <label for="store-{{ t.id }}" class="small">Nome del negozio</label>
     <input id="store-{{ t.id }}" name="store" maxlength="80" value="{{ t.store or '' }}" placeholder="es. Esselunga, Bar Centrale…" autocomplete="off">

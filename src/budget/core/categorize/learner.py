@@ -77,6 +77,7 @@ def create_rule(conn: sqlite3.Connection, *, field: str, match_type: str, patter
     rule_id = cur.lastrowid
     applied = 0
     if apply_now:
+        from budget.core.categorize.engine import decide
         rule = Rule.from_row(conn.execute("SELECT * FROM rules WHERE id = ?", (rule_id,)).fetchone())
         all_rules = load_rules(conn)
         rows = conn.execute(
@@ -87,7 +88,8 @@ def create_rule(conn: sqlite3.Connection, *, field: str, match_type: str, patter
             value = tx["description_raw"] if field == "description" else tx.get(field)
             if not text_matches(match_type, pattern, value):
                 continue
-            if first_match(all_rules, tx) is not None and first_match(all_rules, tx).id == rule_id:
+            best = decide(conn, tx, all_rules)   # una regola dell'esercente confermata ha la precedenza
+            if best is not None and best.id == rule_id:
                 if tx["category_id"] != category_id or tx["rule_id"] != rule_id:
                     apply_rule_outcome(conn, tx["id"], rule)
                     applied += 1

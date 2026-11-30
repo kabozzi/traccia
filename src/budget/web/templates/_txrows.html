@@ -3,7 +3,7 @@
 <tr id="tx-{{ t.id }}" class="{{ 'review' if t.needs_review }} {{ 'xfer' if t.kind == 'transfer' }}">
   <td class="c-date">{{ t.booking_date|date_it }}</td>
   <td class="c-acc">{{ t.account }}</td>
-  <td class="c-desc"><div class="desc"><a class="txlink" href="/movimenti/{{ t.id }}" data-txd="{{ t.id }}">{{ t.description_clean or t.bank_category }}</a></div>
+  <td class="c-desc"><div class="desc"><a class="txlink" href="/movimenti/{{ t.id }}" data-txd="{{ t.id }}">{{ t.brand or t.description_clean or t.bank_category }}</a></div>
       <div class="raw" title="{{ t.description_raw }}">{{ t.bank_category or '' }}{% if t.location %} · {{ t.location }}{% endif %}</div>
       {% if t.note %}<div class="txnote">Nota: {{ t.note }}</div>{% endif %}
       {% if t.enriched_by %}<div class="via">nome da {{ t.enriched_by|capitalize }} · originale: <span class="orig">{{ (t.description_raw or '')[:80] }}</span>
