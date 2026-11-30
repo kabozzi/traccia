@@ -17,7 +17,7 @@ TX_FIELDS = (
     "account_id", "booking_date", "value_date", "operation_at", "amount_cents", "currency",
     "bank_category", "description_raw", "description_clean", "merchant", "counterparty", "location",
     "external_id", "line_key", "dedup_key", "kind", "transfer_group", "category_id", "category_source",
-    "rule_id", "status", "needs_review", "note", "source", "import_batch_id", "alt_key",
+    "rule_id", "status", "needs_review", "note", "source", "import_batch_id", "alt_key", "mcc",
 )
 
 

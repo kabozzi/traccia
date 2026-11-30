@@ -666,6 +666,10 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
   border-radius: var(--r); padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 4px; }
 .txd-note textarea { width: 100%; resize: vertical; min-height: 72px; }
 .txd-note .row { margin: var(--s2) 0 0; }
+.txd-store input, .txd-store select { width: 100%; margin: 4px 0 var(--s2); }
+.txd-store label { display: block; color: var(--text-2); }
+.txd-store .row { margin: 0 0 4px; }
+.txd-store .row button { white-space: normal; text-align: center; }
 .txd-page { max-width: 640px; }
 .txd-cat { margin: 0 0 4px; }
 .txd-cat .combo { width: 100%; max-width: 320px; }

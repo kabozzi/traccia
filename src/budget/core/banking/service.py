@@ -297,12 +297,15 @@ def import_bank_txs(conn: sqlite3.Connection, account_id: int, txs: list[BankTx]
         ext = line_key if t.external_id else None
         if conn.execute("SELECT 1 FROM transactions WHERE account_id=? AND (line_key=? OR external_id=?)",
                         (account_id, line_key, line_key)).fetchone():
+            if t.mcc:   # codice esercente arrivato dopo: completa il movimento già presente
+                conn.execute("UPDATE transactions SET mcc=? WHERE account_id=? AND (line_key=? OR external_id=?)"
+                             " AND mcc IS NULL", (t.mcc, account_id, line_key, line_key))
             counts.duplicate += 1
             continue
         twin = find_file_twin(conn, account_id, t.booking_date, t.amount_cents)
         if twin:
-            conn.execute("UPDATE transactions SET external_id=?, updated_at=? WHERE account_id=? AND line_key=?",
-                         (line_key, now_iso(), account_id, twin))
+            conn.execute("UPDATE transactions SET external_id=?, mcc=COALESCE(mcc, ?), updated_at=?"
+                         " WHERE account_id=? AND line_key=?", (line_key, t.mcc, now_iso(), account_id, twin))
             counts.linked += 1
             continue
         c = apply_aliases(conn, clean(t.bank_category or "", t.description))
@@ -316,7 +319,7 @@ def import_bank_txs(conn: sqlite3.Connection, account_id: int, txs: list[BankTx]
             description_raw=mask_sensitive_text(t.description), description_clean=mask_sensitive_text(desc_clean),
             merchant=c.merchant, counterparty=counterparty, location=c.location, external_id=ext,
             line_key=line_key, dedup_key=line_key, kind="expense" if t.amount_cents < 0 else "income",
-            source="enablebanking", import_batch_id=batch_id,
+            source="enablebanking", import_batch_id=batch_id, mcc=t.mcc,
         )
         apply_rule_outcome(conn, tx_id, first_match(rules, get_tx(conn, tx_id)), withdrawn_cents=c.atm_withdrawn_cents)
         counts.new += 1

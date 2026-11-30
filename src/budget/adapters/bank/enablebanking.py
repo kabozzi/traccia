@@ -201,4 +201,5 @@ def parse_tx(t: dict) -> BankTx:
         bank_category=btc.get("description") or None,
         counterparty=(party.get("name") if isinstance(party, dict) else None) or None,
         counterparty_iban=party_acc.get("iban") if isinstance(party_acc, dict) else None,
+        mcc=str(t["merchant_category_code"]).strip()[:4] if t.get("merchant_category_code") else None,
     )

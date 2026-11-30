@@ -48,6 +48,7 @@ class BankTx:
     bank_category: str | None = None
     counterparty: str | None = None
     counterparty_iban: str | None = None
+    mcc: str | None = None          # codice merceologico dell'esercente (pagamenti con carta), se la banca lo invia
 
 
 @dataclass

@@ -13,6 +13,7 @@
     <div><dt>Conto</dt><dd>{{ t.account }}</dd></div>
     <div><dt>Causale</dt><dd>{{ t.bank_category or '—' }}</dd></div>
     {% if t.merchant %}<div><dt>Esercente</dt><dd>{{ t.merchant }}</dd></div>{% endif %}
+    {% if t.mcc_label or t.mcc %}<div><dt>Tipo di esercente</dt><dd>{{ t.mcc_label or 'codice' }} <span class="muted small">· codice banca {{ t.mcc }}</span></dd></div>{% endif %}
     {% if t.counterparty %}<div><dt>Controparte</dt><dd>{{ t.counterparty }}</dd></div>{% endif %}
     {% if t.location %}<div><dt>Località</dt><dd>{{ t.location }}</dd></div>{% endif %}
     <div><dt>Categoria</dt><dd>
@@ -35,6 +36,26 @@
   {% if t.enrich %}
   <section class="txd-sec"><h3>Da {{ t.enrich.provider|capitalize }}</h3>
     <p>{{ t.enrich.merchant or '' }}{% if t.enrich.description %} <span class="muted small">· {{ t.enrich.description }}</span>{% endif %}</p></section>
+  {% endif %}
+
+  {% if t.company %}
+  <form class="txd-sec txd-store" method="post" action="/movimenti/{{ t.id }}/negozio">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/movimenti/{{ t.id }}">
+    <h3>Negozio</h3>
+    <p class="small">Ragione sociale: <strong>{{ t.company }}</strong>{% if t.location %} · {{ t.location }}{% endif %}
+      · <a href="{{ t.search_url }}" target="_blank" rel="noopener noreferrer">Cerca su Google ↗</a></p>
+    <label for="store-{{ t.id }}" class="small">Nome del negozio</label>
+    <input id="store-{{ t.id }}" name="store" maxlength="80" value="{{ t.store or '' }}" placeholder="es. Esselunga, Bar Centrale…" autocomplete="off">
+    {% if categories and t.source != 'system' %}
+    <label for="storecat-{{ t.id }}" class="small">Categoria per tutti i movimenti di questo negozio (facoltativa)</label>
+    <select id="storecat-{{ t.id }}" name="category_id">
+      <option value="">— lascia com'è —</option>
+      {% for c in categories %}{% if not c.is_parent %}<option value="{{ c.id }}">{{ c.label }}</option>{% endif %}{% endfor %}
+    </select>
+    {% endif %}
+    <div class="row"><button class="primary">Salva per tutti i movimenti</button></div>
+    <p class="muted small">Vale anche per i movimenti futuri. Le categorie scelte a mano non vengono toccate; la descrizione originale della banca resta qui sotto.</p>
+  </form>
   {% endif %}
 
   <section class="txd-sec"><h3>Descrizione completa della banca</h3>

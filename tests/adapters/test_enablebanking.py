@@ -79,6 +79,13 @@ def test_credit_and_pending():
                   "credit_debit_indicator": "CRDT", "status": "PDNG", "booking_date": "2026-11-01",
                   "debtor": {"name": "Ditta Finta"}})
     assert t.amount_cents == 10000 and t.status == "pending" and t.counterparty == "Ditta Finta"
+    assert t.mcc is None
+
+
+def test_merchant_category_code_kept():
+    t = parse_tx({"transaction_amount": {"amount": "-12.50", "currency": "EUR"}, "credit_debit_indicator": "DBIT",
+                  "booking_date": "2026-11-01", "merchant_category_code": "5411"})
+    assert t.mcc == "5411"
 
 
 @pytest.mark.parametrize("status,body,exc", [

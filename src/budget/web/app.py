@@ -518,6 +518,14 @@ def create_app(settings: Settings) -> FastAPI:
         d["batch_file"] = b["filename"] if b else None
         d["enrich"] = conn.execute("SELECT provider, merchant, description FROM enrichments WHERE matched_tx_id=? LIMIT 1",
                                    (tx_id,)).fetchone()
+        from budget.core.categorize.merchants import company_of
+        from budget.core.mcc import mcc_label
+        d["company"], d["store"] = company_of(conn, d) if t["source"] != "system" else (None, None)
+        d["mcc_label"] = mcc_label(t["mcc"]) if "mcc" in t.keys() else None
+        if d["company"]:
+            import urllib.parse as _up
+            d["search_url"] = "https://www.google.com/search?q=" + _up.quote_plus(
+                " ".join(x for x in (d["company"], t["location"] or "") if x))
         return d
 
     @app.get("/movimenti/{tx_id}", response_class=HTMLResponse, dependencies=[Depends(user)])
@@ -526,6 +534,26 @@ def create_app(settings: Settings) -> FastAPI:
         if not d:
             raise HTTPException(404, "movimento non trovato")
         return render(request, "_txdetail.html" if frag else "tx_detail.html", t=d, categories=categories_flat(conn))
+
+    @app.post("/movimenti/{tx_id}/negozio", dependencies=[Depends(user), Depends(check_csrf)])
+    def tx_store(request: Request, tx_id: int, store: str = Form(""), category_id: str = Form(""),
+                 back: str = Form(""), conn=Depends(get_conn)):
+        from budget.core.categorize.merchants import MerchantError, name_merchant
+        from budget.core.transactions import TxError
+
+        try:
+            with transaction(conn):
+                r = name_merchant(conn, tx_id, store, int(category_id) if category_id.isdigit() else None)
+        except (MerchantError, TxError, RuleError, ValueError) as exc:
+            flash(request, f"Nome non salvato: {exc}", "err")
+        else:
+            n = r["renamed"]
+            msg = f"«{r['company']}» ora si chiama «{r['store']}»: {n} {'movimento' if n == 1 else 'movimenti'}"
+            if r["categorized"]:
+                msg += f", {r['categorized']} con la nuova categoria (anche i prossimi)"
+            flash(request, msg + ".")
+        target = back if back.startswith("/") and not back.startswith("//") else f"/movimenti/{tx_id}"
+        return RedirectResponse(target, status_code=303)
 
     @app.post("/movimenti/{tx_id}/nota", dependencies=[Depends(user), Depends(check_csrf)])
     def tx_note(request: Request, tx_id: int, note: str = Form(""), back: str = Form(""), conn=Depends(get_conn)):
