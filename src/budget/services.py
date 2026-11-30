@@ -97,6 +97,8 @@ def build_jobs(conn: sqlite3.Connection, settings: Settings) -> list[Job]:
     hh, mm = map(int, str(settings.section("jobs").get("backup_at", "03:00")).split(":"))
     jobs.append(Job("backup", lambda dry: run_backup(conn, settings, dry), daily_at=time(hh, mm)))
     jobs.extend(bank_jobs(conn, settings))
+    from budget.core.categorize.pipeline import run_job as _categorize
+    jobs.append(Job("categorize", lambda dry: _categorize(conn, settings, dry), every=timedelta(minutes=60)))
     jobs.extend(planning_jobs(conn, settings))
     jobs.extend(security_jobs_list(conn, settings))
     return jobs

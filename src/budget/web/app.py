@@ -484,7 +484,12 @@ def create_app(settings: Settings) -> FastAPI:
                                 (acc_id,) if acc_id else ()).fetchone()[0]
         no_key = conn.execute("SELECT COUNT(*) FROM transactions WHERE needs_review=1 AND merchant_key IS NULL AND source != 'system'"
                               + (" AND account_id=?" if acc_id else ""), (acc_id,) if acc_id else ()).fetchone()[0]
-        return render(request, "review_merchants.html", groups=groups, total=total, offset=offset, page=REVIEW_PAGE,
+        from budget.core.categorize import ai as _ai
+        ai_cfg = _ai.ai_settings(settings)
+        ai_info = {"enabled": ai_cfg["enabled"], "grounding": ai_cfg["grounding"], "use": _ai.usage(conn),
+                   "calls": ai_cfg["daily_calls"], "searches": ai_cfg["daily_searches"],
+                   "key": bool(settings.get("BUDGET_GEMINI_API_KEY"))}
+        return render(request, "review_merchants.html", groups=groups, total=total, offset=offset, page=REVIEW_PAGE, ai=ai_info,
                       tx_total=tx_total, no_key=no_key, n_confident=n_conf, confident=CONFIDENT,
                       categories=[c for c in categories_flat(conn) if not c["is_parent"]], title="Da rivedere",
                       current_account_id=acc_id)

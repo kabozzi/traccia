@@ -108,6 +108,8 @@ def cmd_rules_apply(s: Settings, a) -> int:
 def cmd_categorize(s: Settings, a) -> int:
     from budget.core.categorize.pipeline import run_rules
 
+    from budget.core.categorize import ai
+
     conn = open_db(s)
     p = "[DRY-RUN] " if a.dry_run else ""
     with transaction(conn, dry_run=a.dry_run):
@@ -123,6 +125,29 @@ def cmd_categorize(s: Settings, a) -> int:
     if a.dettagli:
         for l in sorted(r.learned, key=lambda x: -x.to_apply):
             print(f"{p}  {l.key:40} → {names.get(l.category_id)}  (scelta {l.choices} volte, applica a {l.to_apply})")
+    cfg = ai.ai_settings(s)
+    if a.senza_ai or not cfg["enabled"]:
+        print(f"{p}AI: " + ("saltata (--senza-ai)" if a.senza_ai else "spenta in config.toml ([ai] enabled = false)"))
+    elif not s.get("BUDGET_GEMINI_API_KEY"):
+        print(f"{p}AI: manca BUDGET_GEMINI_API_KEY in .env")
+    else:
+        try:
+            res = ai.run_ai(conn, ai.build_provider(s, cfg), cfg, dry_run=a.dry_run)
+        except ai.AIError as exc:
+            print(f"{p}AI non disponibile: {exc}. I movimenti restano da rivedere; si riprova al prossimo giro.")
+        else:
+            if a.dry_run:
+                pl = res.plan
+                print(f"[DRY-RUN] AI: {pl['chiavi_nuove']} esercenti nuovi → {pl['richieste_passaggio_1']} richieste senza ricerca;"
+                      f" ricerca web {'attiva' if pl['ricerca_web'] else 'spenta'}; oggi usate {pl['uso_oggi']['calls']} richieste,"
+                      f" {pl['uso_oggi']['searches']} ricerche. Nessuna chiamata fatta.")
+                for it in pl["esempio_dati_inviati"]:
+                    print(f"[DRY-RUN]   esempio di dati inviati: {it}")
+            else:
+                print(f"AI: {res.saved} proposte salvate ({res.pass1_keys} esercenti senza ricerca, {res.pass2_keys} con ricerca),"
+                      f" {res.calls} richieste, {res.searches} ricerche" + (f"; stop: {res.stopped}" if res.stopped else ""))
+                for e in res.errors[:5]:
+                    print(f"AI errore: {e}")
     if a.dry_run:
         print("[DRY-RUN] Nessuna modifica salvata.")
     return 0
@@ -740,6 +765,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("categorizza", help="categorizza gli esercenti (chiavi, regole imparate, regole per esercente)")
     sp.add_argument("--dry-run", action="store_true", help="mostra cosa verrebbe categorizzato senza salvare nulla")
     sp.add_argument("--dettagli", action="store_true", help="elenca le regole imparate")
+    sp.add_argument("--senza-ai", action="store_true", help="solo normalizzazione e regole")
     sp.set_defaults(func=cmd_categorize)
 
     sp = sub.add_parser("run-due", help="esegue i job scaduti (lanciato da launchd)")

@@ -39,6 +39,19 @@ sync_at = "06:00,18:00"     # sincronizzazioni al giorno (recuperate se saltate)
 consent_check_at = "09:00" # controllo scadenza consenso
 history_from = ""          # vuoto = tutto lo storico disponibile; oppure "2024-01-01"
 
+[ai]
+# Categorizzazione degli esercenti con Google Gemini (solo dal server; chiave BUDGET_GEMINI_API_KEY in .env).
+# All'AI vanno solo: chiave esercente, città, importo arrotondato, tipo di operazione. Mai IBAN, carte, nomi.
+enabled = false              # true per attivare (serve la chiave)
+model = "gemini-3.8-flash"   # modello Flash attuale; niente modelli in ritiro
+grounding = false            # ricerca Google (passaggio 2, solo per le chiavi incerte). Non gratuita: vedi i prezzi
+daily_calls = 50             # tetto di richieste al giorno
+daily_searches = 100         # tetto di ricerche Google al giorno (grounding)
+batch_size = 10              # esercenti per richiesta (passaggio 1)
+grounded_batch_size = 5      # esercenti per richiesta con ricerca web (passaggio 2)
+min_confidence = 0.7         # sotto questa soglia la proposta passa al passaggio 2 (se grounding = true)
+auto_apply_threshold = 0     # 0 = mai applicare da sola; es. 0.95 per applicare le proposte molto sicure
+
 # --- Fase 6: impostazioni per la VM Linux (sul Mac lasciare così) ---
 # [notify] alerts = ["ntfy", "email"]
 # [cash]   inbox = "http"   http_endpoint = true   trust_proxy_https = true

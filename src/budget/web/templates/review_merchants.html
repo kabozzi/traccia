@@ -12,6 +12,11 @@
   Le categorie che hai scelto a mano su un singolo movimento non vengono toccate.
   {% if no_key %}<br>{{ no_key }} movimenti senza esercente riconoscibile sono nella vista <a href="/da-rivedere?vista=movimenti">per movimento</a>.{% endif %}</p>
 
+<p class="small muted aiuse">{% if ai.enabled %}Proposte AI: attive{% if not ai.key %} <span class="warn">(manca la chiave)</span>{% endif %}
+  · oggi {{ ai.use.calls }} richieste su {{ ai.calls }}{% if ai.grounding %}, {{ ai.use.searches }} ricerche web su {{ ai.searches }}{% endif %}
+  {% if ai.use.errors %} · {{ ai.use.errors }} errori{% endif %}
+  {% else %}Proposte AI: spente (si attivano in config.toml){% if ai.use.calls %} · oggi {{ ai.use.calls }} richieste{% endif %}{% endif %}</p>
+
 {% if n_confident %}
 <form class="rvbulk card" method="post" action="/esercenti/conferma-sicure">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/da-rivedere">

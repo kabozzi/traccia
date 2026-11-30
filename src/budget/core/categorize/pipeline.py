@@ -30,10 +30,12 @@ def _review_count(conn) -> int:
     return conn.execute("SELECT COUNT(*) FROM transactions WHERE needs_review=1").fetchone()[0]
 
 
-def run_rules(conn: sqlite3.Connection) -> Summary:
-    """Livelli 1 e 2. Da chiamare dentro una transazione (con dry_run per non salvare nulla)."""
+def run_rules(conn: sqlite3.Connection, full: bool = True) -> Summary:
+    """Livelli 1 e 2. Da chiamare dentro una transazione (con dry_run per non salvare nulla).
+    full=False (job pianificato): ricalcola solo le chiavi mancanti."""
     s = Summary(review_before=_review_count(conn))
-    for r in conn.execute("SELECT id, merchant_key, op_kind FROM transactions WHERE source != 'system'").fetchall():
+    only_missing = "" if full else " AND merchant_key IS NULL AND op_kind IS NULL"
+    for r in conn.execute("SELECT id, merchant_key, op_kind FROM transactions WHERE source != 'system'" + only_missing).fetchall():
         info = engine.refresh_key(conn, r["id"])
         s.keys_changed += (info.key != r["merchant_key"]) or (info.kind != r["op_kind"])
     s.review_keys_before = conn.execute("SELECT COUNT(DISTINCT merchant_key) FROM transactions"
@@ -43,3 +45,28 @@ def run_rules(conn: sqlite3.Connection) -> Summary:
         s.by_merchant_rules += engine.apply_merchant_rule(conn, key).applied
     s.review_after = _review_count(conn)
     return s
+
+
+def run_job(conn: sqlite3.Connection, settings, dry_run: bool = False) -> str:
+    """Job pianificato: regole, poi AI se attivata. L'AI lavora fuori dalle transazioni lunghe
+    (il sito resta libero) e, se non risponde, i movimenti restano da rivedere fino al giro dopo."""
+    from budget.core.categorize import ai
+    from budget.core.db.connection import transaction
+
+    with transaction(conn, dry_run=dry_run):
+        s = run_rules(conn, full=False)
+    msg = f"regole: risolti {s.resolved}, da rivedere {s.review_after}"
+    cfg = ai.ai_settings(settings)
+    if not cfg["enabled"]:
+        return msg + " · AI spenta"
+    if not settings.get("BUDGET_GEMINI_API_KEY"):
+        return msg + " · AI: manca la chiave"
+    try:
+        r = ai.run_ai(conn, ai.build_provider(settings, cfg), cfg, dry_run=dry_run)
+    except ai.AIError as exc:
+        return msg + f" · AI non disponibile ({str(exc)[:80]}): riprovo al prossimo giro"
+    if dry_run:
+        return msg + f" · AI (prova): {r.plan.get('chiavi_nuove', 0)} esercenti nuovi da inviare"
+    return (msg + f" · AI: {r.saved} proposte ({r.pass1_keys} senza ricerca, {r.pass2_keys} con ricerca),"
+            f" {r.calls} richieste, {r.searches} ricerche" + (f" · stop: {r.stopped}" if r.stopped else "")
+            + (f" · errori: {len(r.errors)}" if r.errors else ""))
