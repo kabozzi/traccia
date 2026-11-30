@@ -19,11 +19,12 @@ REV=$(git rev-parse --short HEAD)
 busy=$(ssh_vm 'pgrep -fc "[.]venv/bin/pytest" || true')
 [ "${busy//[^0-9]/}" = "0" ] || { echo "sulla VM c'è già un giro di test in corso: non ne avvio un altro"; exit 1; }
 
-git archive --format=tar HEAD | perl -e 'alarm 120; exec @ARGV' "$G" compute ssh budget-vm --zone us-central1-a \
+git archive --format=tar HEAD | "$G" compute ssh budget-vm --zone us-central1-a \
   --project "$PID" --tunnel-through-iap --quiet --command "cd ~/budget && tar -x -C ~/budget && echo $REV > /tmp/deploy.rev && rm -f /tmp/deploy.state && \
   nohup flock -n /tmp/deploy.lock sh -c 'cd ~/budget && nice -n 19 .venv/bin/pytest -q -p no:cacheprovider > /tmp/pt.log 2>&1 && $INIT systemctl --user restart budget-web.service && echo OK > /tmp/deploy.state || echo FAIL > /tmp/deploy.state' > /dev/null 2>&1 &
-  echo caricato" 2>&1 | grep -v -i 'numpy\|tcp_upload\|^WARNING\|^$\|private SSH key'
+  echo caricato" 2>&1 | tee /tmp/deploy-upload.log | grep -v -i 'numpy\|tcp_upload\|^WARNING\|^$\|private SSH key'  || true
 
+grep -q "tar:" /tmp/deploy-upload.log && { echo "CARICAMENTO FALLITO: sito non toccato"; exit 1; }
 for i in $(seq 1 40); do   # fino a ~10 minuti
   sleep 15
   st=$(ssh_vm 'cat /tmp/deploy.state 2>/dev/null; true')
@@ -32,4 +33,4 @@ for i in $(seq 1 40); do   # fino a ~10 minuti
     *FAIL*) ssh_vm 'tail -5 /tmp/pt.log'; echo "TEST FALLITI SULLA VM: sito NON riavviato"; exit 1 ;;
   esac
 done
-echo "test sulla VM ancora in corso dopo 10 minuti: ricontrolla con  cat /tmp/deploy.state  (nessun processo doppio)"
+echo "test sulla VM ancora in corso dopo 10 minuti: ricontrolla con  cat /tmp/deploy.state  (nessun processo doppio)"; exit 1
