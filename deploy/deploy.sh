@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Pubblica HEAD sulla VM in modo sicuro:
+#  - test in locale prima di tutto;
+#  - sulla VM i test girano staccati dalla connessione (nohup), a priorità bassa (nice) e uno alla volta (flock):
+#    se la sessione dal Mac cade, non restano processi doppi che rallentano il sito;
+#  - il sito si riavvia solo se i test sulla VM passano. Uso: deploy/deploy.sh [--init]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+G=~/google-cloud-sdk/bin/gcloud
+PID=$(cat secrets/gcp_project_id)
+INIT=""; [ "${1:-}" = "--init" ] && INIT=".venv/bin/budget init &&"
+ssh_vm() { perl -e 'alarm 120; exec @ARGV' "$G" compute ssh budget-vm --zone us-central1-a --project "$PID" \
+  --tunnel-through-iap --quiet --command "$1" 2>&1 | grep -v -i 'numpy\|tcp_upload\|^WARNING\|^$\|private SSH key' || true; }
+
+.venv/bin/python -m pytest -q > /tmp/pytest-local.log 2>&1 || { tail -5 /tmp/pytest-local.log; echo "TEST LOCALI FALLITI"; exit 1; }
+echo "locale: $(tail -1 /tmp/pytest-local.log)"
+REV=$(git rev-parse --short HEAD)
+
+busy=$(ssh_vm 'pgrep -fc "[.]venv/bin/pytest" || true')
+[ "${busy//[^0-9]/}" = "0" ] || { echo "sulla VM c'è già un giro di test in corso: non ne avvio un altro"; exit 1; }
+
+git archive --format=tar HEAD | perl -e 'alarm 120; exec @ARGV' "$G" compute ssh budget-vm --zone us-central1-a \
+  --project "$PID" --tunnel-through-iap --quiet --command "cd ~/budget && tar -x -C ~/budget && echo $REV > /tmp/deploy.rev && rm -f /tmp/deploy.state && \
+  nohup flock -n /tmp/deploy.lock sh -c 'cd ~/budget && nice -n 19 .venv/bin/pytest -q -p no:cacheprovider > /tmp/pt.log 2>&1 && $INIT systemctl --user restart budget-web.service && echo OK > /tmp/deploy.state || echo FAIL > /tmp/deploy.state' > /dev/null 2>&1 &
+  echo caricato" 2>&1 | grep -v -i 'numpy\|tcp_upload\|^WARNING\|^$\|private SSH key'
+
+for i in $(seq 1 40); do   # fino a ~10 minuti
+  sleep 15
+  st=$(ssh_vm 'cat /tmp/deploy.state 2>/dev/null; true')
+  case "$st" in
+    *OK*)   sleep 4; ssh_vm 'echo "VM: $(tail -1 /tmp/pt.log)"; echo "web: $(systemctl --user is-active budget-web.service)"; curl -s -o /dev/null -w "risposta %{http_code} in %{time_total}s\n" http://127.0.0.1:8766/healthz'; exit 0 ;;
+    *FAIL*) ssh_vm 'tail -5 /tmp/pt.log'; echo "TEST FALLITI SULLA VM: sito NON riavviato"; exit 1 ;;
+  esac
+done
+echo "test sulla VM ancora in corso dopo 10 minuti: ricontrolla con  cat /tmp/deploy.state  (nessun processo doppio)"

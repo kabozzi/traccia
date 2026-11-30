@@ -31,11 +31,11 @@ def test_records_requests_and_rolling_window(conn):
     assert q.used(conn, "uid-1", T0) == 2 and q.used(conn, "uid-2", T0) == 0
     rows = conn.execute("SELECT endpoint, status, source FROM bank_requests ORDER BY id").fetchall()
     assert [tuple(r) for r in rows] == [("transactions", "ok", "auto"), ("balances", "ok", "auto")]
-    # finestra mobile: dopo 24 ore le richieste non contano più
-    assert q.used(conn, "uid-1", T0 + timedelta(hours=23, minutes=59)) == 2
-    assert q.used(conn, "uid-1", T0 + timedelta(hours=24)) == 0
+    # giorno di calendario (ora italiana): il conteggio riparte a mezzanotte, non dopo 24 ore
+    assert q.used(conn, "uid-1", T0 + timedelta(hours=16, minutes=59)) == 2          # 23:59 a Roma
+    assert q.used(conn, "uid-1", T0 + timedelta(hours=17)) == 0                       # mezzanotte a Roma
     assert q.free_at(conn, "uid-1", 3, T0) is None
-    assert q.free_at(conn, "uid-1", 2, T0) == T0 + timedelta(hours=24)
+    assert q.free_at(conn, "uid-1", 2, T0) == datetime(2026, 11, 27, 23, 0, tzinfo=timezone.utc)
 
 
 def test_rate_limit_is_recorded_with_requests_before_it(conn):
@@ -93,3 +93,14 @@ def test_prune_keeps_recent(conn):
     q.record(conn, "u", "balances", "ok", "auto", T0 - timedelta(days=1))
     assert q.prune(conn, T0) == 1
     assert conn.execute("SELECT COUNT(*) FROM bank_requests").fetchone()[0] == 1
+
+
+def test_sync_reads_balance_before_transactions(conn):
+    bank, store = FakeBank([btx("E1", TODAY.isoformat(), -500, "Esercente  : Bar Imp.in")]), MemorySessionStore()
+    cid = link(conn, bank, store).connection_id
+    with transaction(conn):
+        skip_history(conn, cid)
+    rc = q.RecordingClient(bank, conn, "auto", Clock(T0))
+    sync_connection(conn, rc, store, cid, TODAY)
+    rc.flush()
+    assert [r[0] for r in conn.execute("SELECT endpoint FROM bank_requests ORDER BY id")] == ["balances", "transactions"]

@@ -91,6 +91,7 @@ def create_app(settings: Settings) -> FastAPI:
     templates.env.filters["date_it"] = lambda d: f"{d[8:10]}/{d[5:7]}/{d[:4]}" if d else ""
     templates.env.filters["dt_local"] = local_dt
     templates.env.globals["month_label"] = q.month_label
+    templates.env.globals["today_iso"] = lambda: date.today().isoformat()
     templates.env.globals["shift_month"] = q.shift_month
     # voci di navigazione definite una volta sola: menu del Mac, barra a schede dell'iPhone, impostazioni
     templates.env.globals["MAIN_NAV"] = [("/", "Panoramica", "dashboard"), ("/movimenti", "Movimenti", "receipt-long"),
@@ -757,7 +758,9 @@ def create_app(settings: Settings) -> FastAPI:
         from budget.services import run_bank_sync
 
         try:
-            flash(request, run_bank_sync(conn, settings, build_notifiers(settings), kind="manual"))
+            psu = {"Psu-Ip-Address": client_ip(request),
+                   "Psu-User-Agent": request.headers.get("user-agent", "")[:200]}
+            flash(request, run_bank_sync(conn, settings, build_notifiers(settings), kind="manual", psu=psu))
         except Exception as exc:  # errore già registrato in sync_runs
             flash(request, f"Sincronizzazione non riuscita: {exc}", "err")
         return RedirectResponse("/banca", status_code=303)

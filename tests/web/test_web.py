@@ -152,8 +152,12 @@ def test_bank_page_link_flow_with_fake_bank(client, monkeypatch):
     monkeypatch.setattr("budget.adapters.factory.bank_configured", lambda s: True)
     from budget.core.banking.quota import RecordingClient
 
-    monkeypatch.setattr("budget.adapters.factory.build_bank_client",
-                        lambda s, conn=None, source="auto": RecordingClient(bank, conn, source) if conn is not None else bank)
+    psu_seen = []
+
+    def fake_client(s, conn=None, source="auto", psu=None):
+        psu_seen.append(psu)
+        return RecordingClient(bank, conn, source) if conn is not None else bank
+    monkeypatch.setattr("budget.adapters.factory.build_bank_client", fake_client)
     monkeypatch.setattr("budget.adapters.factory.build_session_store", lambda s: store)
     monkeypatch.setattr("budget.config.Settings.get",
                         lambda self, k, d=None: "https://localhost:8766/enablebanking/callback"
@@ -174,14 +178,17 @@ def test_bank_page_link_flow_with_fake_bank(client, monkeypatch):
     r = client.post("/banca/storico", data={"csrf": tok, "conferma": "SCARICA"}, follow_redirects=True)
     assert "Storico scaricato" in r.text and "Sincronizza ora" in r.text
     # contatore: storico = 1 pagina di movimenti + 1 lettura saldi
-    assert "<strong>2 di 6</strong> nelle ultime 24 ore" in r.text
-    for expected in ("4 di 6", "6 di 6"):
+    assert "<strong>2 di 4</strong> oggi" in r.text
+    # sincronizzazione chiesta da te: la banca sa che sei presente (IP e browser), il limite automatico non vale
+    for expected in ("4 di 4", "6 di 4"):
         r = client.post("/banca/sincronizza", data={"csrf": tok}, follow_redirects=True)
-        assert f"<strong>{expected}</strong>" in r.text
-    calls = len(bank.calls)
-    r = client.post("/banca/sincronizza", data={"csrf": tok}, follow_redirects=True)
-    assert "quota della banca probabilmente esaurita" in r.text and "riprova dopo le" in r.text
-    assert len(bank.calls) == calls          # nessuna chiamata alla banca
+        assert f"<strong>{expected}</strong>" in r.text, _re.findall(r"<strong>\d+ di \d+</strong>", r.text)
+        assert psu_seen[-1] and psu_seen[-1]["Psu-Ip-Address"] and "Psu-User-Agent" in psu_seen[-1]
+    from budget.core.db.connection import connect as _connect
+    c = _connect(client.app_settings.db_path) if hasattr(client, "app_settings") else None
+    if c is not None:   # prima il saldo, poi i movimenti
+        last = [r[0] for r in c.execute("SELECT endpoint FROM bank_requests ORDER BY id DESC LIMIT 2")]
+        assert last == ["transactions", "balances"]
 
 
 

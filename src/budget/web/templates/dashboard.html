@@ -17,7 +17,7 @@
   {% if account %}
   <div class="tile hero t-accent"><span class="lbl">{{ 'Saldo' if is_card else ('Disponibile' if account.available_cents is not none else 'Saldo') }} {{ account.name }}</span>
     <span class="big">{{ account.shown_cents|eur }}</span>
-    <span class="sub">{% if account.available_cents is not none %}contabile {{ account.balance_cents|eur }}{% if account.pending_cents %} · in attesa {{ account.pending_cents|eur(true) }}{% endif %} · banca al {{ account.available_as_of|date_it }}{% else %}{% if account.iban_masked %}{{ account.iban_masked }}{% endif %}{% if account.bank_balance_as_of %} · banca al {{ account.bank_balance_as_of|date_it }}{% endif %}{% endif %}</span></div>
+    <span class="sub">{% if account.available_cents is not none %}contabile {{ account.balance_cents|eur }}{% if account.pending_cents %} · in attesa {{ account.pending_cents|eur(true) }}{% endif %} · <span class="{{ 'warn' if account.available_as_of < today_iso() }}"{% if account.available_as_of < today_iso() %} data-tip="Saldo letto dalla banca in un giorno precedente: sincronizza per aggiornarlo."{% endif %}>banca al {{ account.available_as_of|date_it }}</span>{% else %}{% if account.iban_masked %}{{ account.iban_masked }}{% endif %}{% if account.bank_balance_as_of %} · banca al {{ account.bank_balance_as_of|date_it }}{% endif %}{% endif %}</span></div>
   {% else %}
   <div class="tile hero t-accent"><span class="lbl">Disponibile totale</span><span class="big">{{ total|eur }}</span>
     <span class="sub">{% for b in balances if not b.settles_to %}{{ b.name }} {{ b.shown_cents|eur }}{% if not loop.last %} · {% endif %}{% endfor %}</span></div>

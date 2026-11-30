@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-{% macro quotacell(qv) %}{% if qv %}<span class="{{ 'warn' if qv.exhausted else 'muted' }}" data-tip="Stima: la banca permette pochi accessi automatici al giorno per conto. Ogni lettura dei movimenti o dei saldi è una richiesta."><strong>{{ qv.used }} di {{ qv.quota }}</strong> nelle ultime 24 ore{% if qv.exhausted and qv.free_at %} · libera dalle {{ qv.free_at }}{% endif %}</span>{% if qv.last_limit %}<span class="muted small"> · ultimo blocco della banca: {{ qv.last_limit }}{% if qv.used_at_last_limit is not none %} (dopo {{ qv.used_at_last_limit }} richieste){% endif %}</span>{% endif %}{% endif %}{% endmacro %}
+{% macro quotacell(qv) %}{% if qv %}<span class="{{ 'warn' if qv.exhausted else 'muted' }}" data-tip="La banca permette 4 accessi automatici al giorno per conto (il conteggio riparte a mezzanotte). Ogni lettura dei movimenti o dei saldi è una richiesta. Le sincronizzazioni chieste da te non dovrebbero contare."><strong>{{ qv.used }} di {{ qv.quota }}</strong> oggi{% if qv.exhausted and qv.free_at %} · libera dalle {{ qv.free_at }}{% endif %}</span>{% if qv.last_limit %}<span class="muted small"> · ultimo blocco della banca: {{ qv.last_limit }}{% if qv.used_at_last_limit is not none %} (dopo {{ qv.used_at_last_limit }} richieste){% endif %}</span>{% endif %}{% endif %}{% endmacro %}
 <h1>Banca</h1>
 {% if not configured %}
 <div class="card"><p class="err">Enable Banking non è configurato: mancano BUDGET_EB_APP_ID o BUDGET_EB_KEY_FILE in .env.</p></div>

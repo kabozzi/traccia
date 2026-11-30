@@ -385,6 +385,16 @@ def sync_connection(conn: sqlite3.Connection, client: BankClient, store: Session
                           (cid, kind, res.date_from, res.date_to)).lastrowid
     try:
         for acc in accounts:
+            uid = acc["provider_account_uid"]
+            # prima il saldo: se la quota della banca finisce a metà, resta almeno il saldo aggiornato
+            # (i movimenti arrivano comunque alla sincronizzazione successiva)
+            if balances_ok is None or balances_ok(uid):
+                bals = client.balances(uid)    # fuori dalla transazione: la richiesta resta registrata
+                with transaction(conn):
+                    _store_balances(conn, bals, acc["account_id"], today)
+                    recompute_opening_balance(conn, acc["account_id"])
+            else:
+                res.messages.append("saldo non letto per non superare la quota della banca")
             keys = KeyGenerator()
             cursor = None
             while True:
@@ -397,14 +407,8 @@ def sync_connection(conn: sqlite3.Connection, client: BankClient, store: Session
                 cursor = page.continuation_key
                 if not cursor:
                     break
-            uid = acc["provider_account_uid"]
-            if balances_ok is None or balances_ok(uid):
-                bals = client.balances(uid)    # fuori dalla transazione: la richiesta resta registrata
-                with transaction(conn):
-                    _store_balances(conn, bals, acc["account_id"], today)
-                    recompute_opening_balance(conn, acc["account_id"])
-            else:
-                res.messages.append("saldo non letto per non superare la quota della banca")
+            with transaction(conn):   # saldo di apertura coerente anche con i movimenti appena arrivati
+                recompute_opening_balance(conn, acc["account_id"])
     except ConsentError as exc:
         _mark_consent_lost(conn, cid, exc)
         conn.execute("UPDATE sync_runs SET status='error', error=?, finished_at=? WHERE id=?", (str(exc)[:300], now_iso(), run_id))

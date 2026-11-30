@@ -93,15 +93,17 @@ def bank_configured(settings: Settings) -> bool:
     return bool(settings.get("BUDGET_EB_APP_ID") and settings.get("BUDGET_EB_KEY_FILE"))
 
 
-def build_bank_client(settings: Settings, conn=None, source: str = "auto"):
-    """Con conn: ogni lettura di movimenti/saldi viene registrata (contatore della quota della banca)."""
+def build_bank_client(settings: Settings, conn=None, source: str = "auto", psu: dict | None = None):
+    """Con conn: ogni lettura di movimenti/saldi viene registrata (contatore della quota della banca).
+    psu: intestazioni dell'utente presente (IP e browser) per le sincronizzazioni chieste a mano:
+    PSD2 limita a 4 al giorno solo gli accessi fatti senza l'utente."""
     from budget.adapters.bank.enablebanking import EnableBankingClient
     if not bank_configured(settings):
         raise ChannelConfigError("Enable Banking non configurato (BUDGET_EB_APP_ID / BUDGET_EB_KEY_FILE)")
     key = Path(settings.get("BUDGET_EB_KEY_FILE")).expanduser()
     if not key.is_absolute():
         key = settings.config_dir / key
-    client = EnableBankingClient(settings.get("BUDGET_EB_APP_ID"), key)
+    client = EnableBankingClient(settings.get("BUDGET_EB_APP_ID"), key, psu_headers=psu)
     if conn is not None:
         from budget.core.banking.quota import RecordingClient
         return RecordingClient(client, conn, source)

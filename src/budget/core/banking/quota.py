@@ -1,9 +1,9 @@
 """Contatore delle richieste alla banca e quota stimata per conto.
 
-PSD2 limita gli accessi ai dati del conto fatti senza l'utente presente (circa 4 nelle 24 ore per conto;
-MPS ha risposto «troppe richieste» dopo 5-6). La banca non dice quante ne restano: le contiamo noi.
-Ogni lettura di movimenti (una pagina) o di saldi è una richiesta. La quota è una stima regolabile
-([bank] daily_quota) e la finestra è mobile: «ultime 24 ore».
+PSD2 limita gli accessi ai dati del conto fatti senza l'utente presente: 4 al giorno per conto.
+MPS conta per giorno di calendario (29/11/2026: quinta richiesta del giorno rifiutata, mentre 6 richieste
+a cavallo della mezzanotte sono passate). La banca non dice quante ne restano: le contiamo noi.
+Ogni lettura di movimenti (una pagina) o di saldi è una richiesta. Quota regolabile ([bank] daily_quota).
 """
 from __future__ import annotations
 
@@ -14,7 +14,18 @@ from datetime import date, datetime, timedelta, timezone
 from budget.core.banking.models import ConsentError, RateLimitError
 
 WINDOW = timedelta(hours=24)
-DEFAULT_QUOTA = 6
+DEFAULT_QUOTA = 4
+try:
+    from zoneinfo import ZoneInfo
+    BANK_TZ = ZoneInfo("Europe/Rome")
+except Exception:   # pragma: no cover - sistema senza fusi orari
+    BANK_TZ = timezone(timedelta(hours=1))
+
+
+def day_start(now: datetime | None = None) -> datetime:
+    """Mezzanotte (ora italiana) del giorno in corso, in UTC: da qui la banca ricomincia a contare."""
+    local = _utc(now).astimezone(BANK_TZ)
+    return local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
 KEEP_DAYS = 90
 
 
@@ -38,8 +49,9 @@ def record(conn: sqlite3.Connection, uid: str, endpoint: str, status: str, sourc
 
 
 def window_times(conn: sqlite3.Connection, uid: str, now: datetime | None = None) -> list[datetime]:
-    since = _iso(_utc(now) - WINDOW)
-    rows = conn.execute("SELECT at FROM bank_requests WHERE account_uid=? AND at > ? ORDER BY at", (uid, since))
+    """Richieste di oggi (dalla mezzanotte, ora italiana)."""
+    rows = conn.execute("SELECT at FROM bank_requests WHERE account_uid=? AND at >= ? ORDER BY at",
+                        (uid, _iso(day_start(now))))
     return [_parse(r[0]) for r in rows]
 
 
@@ -48,11 +60,10 @@ def used(conn: sqlite3.Connection, uid: str, now: datetime | None = None) -> int
 
 
 def free_at(conn: sqlite3.Connection, uid: str, quota: int, now: datetime | None = None) -> datetime | None:
-    """Quando tornerà disponibile almeno una richiesta (None = già disponibile)."""
-    times = window_times(conn, uid, now)
-    if len(times) < quota:
+    """Quando tornerà disponibile almeno una richiesta (None = già disponibile): la mezzanotte successiva."""
+    if len(window_times(conn, uid, now)) < quota:
         return None
-    return times[len(times) - quota] + WINDOW
+    return (day_start(now).astimezone(BANK_TZ) + timedelta(days=1, hours=2)).replace(hour=0).astimezone(timezone.utc)
 
 
 @dataclass
@@ -62,7 +73,7 @@ class QuotaInfo:
     quota: int
     free_at: datetime | None          # UTC
     last_limit_at: datetime | None    # ultima risposta «troppe richieste» della banca (UTC)
-    used_at_last_limit: int | None    # quante richieste risultavano nelle 24 ore in quel momento
+    used_at_last_limit: int | None    # quante richieste risultavano quel giorno prima del blocco
 
     @property
     def exhausted(self) -> bool:
@@ -74,9 +85,9 @@ def info(conn: sqlite3.Connection, uid: str, quota: int, now: datetime | None = 
                         " ORDER BY at DESC LIMIT 1", (uid,)).fetchone()
     last_at = _parse(last[0]) if last else None
     before = None
-    if last_at:   # richieste accettate nelle 24 ore precedenti il blocco: indica il limite vero della banca
-        before = conn.execute("SELECT COUNT(*) FROM bank_requests WHERE account_uid=? AND at > ? AND at < ?",
-                              (uid, _iso(last_at - WINDOW), last[0])).fetchone()[0]
+    if last_at:   # richieste accettate quel giorno prima del blocco: indica il limite vero della banca
+        before = conn.execute("SELECT COUNT(*) FROM bank_requests WHERE account_uid=? AND at >= ? AND at < ?",
+                              (uid, _iso(day_start(last_at)), last[0])).fetchone()[0]
     return QuotaInfo(uid, used(conn, uid, now), quota, free_at(conn, uid, quota, now), last_at, before)
 
 

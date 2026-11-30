@@ -118,17 +118,17 @@ def security_jobs_list(conn: sqlite3.Connection, settings: Settings) -> list[Job
 
 def bank_settings(settings: Settings) -> dict:
     cfg = {"aspsp_name": "Banca Monte dei Paschi di Siena", "country": "IT", "sync_at": "06:00,18:00",
-           "consent_check_at": "09:00", "history_from": "", "daily_quota": 6}
+           "consent_check_at": "09:00", "history_from": "", "daily_quota": 4}
     cfg.update(settings.section("bank"))
     return cfg
 
 
 def bank_quota(settings: Settings) -> int:
-    """Richieste stimate per conto nelle 24 ore ([bank] daily_quota, predefinito 6)."""
+    """Richieste per conto al giorno ([bank] daily_quota, predefinito 4: limite PSD2 senza l'utente presente)."""
     try:
         return max(1, int(bank_settings(settings)["daily_quota"]))
     except (TypeError, ValueError):
-        return 6
+        return 4
 
 
 def bank_quota_view(conn: sqlite3.Connection, settings: Settings) -> dict[int, dict]:
@@ -211,7 +211,7 @@ def bank_complete_auth(conn: sqlite3.Connection, settings: Settings, callback: s
 
 
 def run_bank_sync(conn: sqlite3.Connection, settings: Settings, notifiers: list[Notifier],
-                  dry_run: bool = False, kind: str = "daily") -> str:
+                  dry_run: bool = False, kind: str = "daily", psu: dict | None = None) -> str:
     from budget.adapters.factory import bank_configured, build_bank_client, build_session_store
     from budget.core.banking.models import ConsentError, RateLimitError
     from budget.core.banking.service import HistoryPendingError, sync_connection
@@ -227,7 +227,7 @@ def run_bank_sync(conn: sqlite3.Connection, settings: Settings, notifiers: list[
     if lock is None:   # doppio clic, o giro automatico in corso: una sola sincronizzazione alla volta
         return "sincronizzazione già in corso: attendi qualche secondo e ricarica la pagina"
     try:
-        return _bank_sync_locked(conn, settings, notifiers, rows, kind)
+        return _bank_sync_locked(conn, settings, notifiers, rows, kind, psu)
     finally:
         lock.close()
 
@@ -245,7 +245,7 @@ def _bank_lock(settings: Settings):
     return fh
 
 
-def _bank_sync_locked(conn, settings, notifiers, rows, kind) -> str:
+def _bank_sync_locked(conn, settings, notifiers, rows, kind, psu=None) -> str:
     from budget.adapters.factory import build_bank_client, build_session_store
     from budget.core.banking.models import ConsentError, RateLimitError
     from budget.core.banking.service import HistoryPendingError, sync_connection
@@ -253,7 +253,8 @@ def _bank_sync_locked(conn, settings, notifiers, rows, kind) -> str:
 
     limit = bank_quota(settings)
     manual = kind == "manual"
-    client = build_bank_client(settings, conn, "manual" if manual else "auto")
+    client = build_bank_client(settings, conn, "manual" if manual else "auto", psu if manual else None)
+    present = manual and bool(psu)   # utente presente: la banca non applica il limite giornaliero
     store = build_session_store(settings)
     q.prune(conn)
     out = []
@@ -263,7 +264,7 @@ def _bank_sync_locked(conn, settings, notifiers, rows, kind) -> str:
             continue
         uids = [r[0] for r in conn.execute("SELECT provider_account_uid FROM bank_connection_accounts"
                                            " WHERE connection_id=? AND enabled=1", (row["id"],))]
-        if manual:   # su richiesta: non chiamare la banca se la stima dice che la quota è finita
+        if manual and not present:   # su richiesta, senza dati dell'utente: rispetta la stima della quota
             full = [q.free_at(conn, u, limit) for u in uids if q.used(conn, u) >= limit]
             if full:
                 when = max(full).astimezone()
@@ -280,7 +281,7 @@ def _bank_sync_locked(conn, settings, notifiers, rows, kind) -> str:
                 continue
             # la lettura dei saldi è la meno importante: saltata se farebbe superare la quota
             r = sync_connection(conn, client, store, row["id"], kind=kind,
-                                balances_ok=lambda u: q.used(conn, u) < limit)
+                                balances_ok=None if present else (lambda u: q.used(conn, u) < limit))
             out.append(f"{row['aspsp_name']}: {r.counts.new} nuovi, {r.counts.duplicate} già presenti, "
                        f"{r.counts.linked} collegati a import da file"
                        + ("".join(f" ({m})" for m in sorted(set(r.messages)))))
