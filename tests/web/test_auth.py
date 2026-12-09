@@ -13,7 +13,8 @@ from tests.web.test_web import PW, csrf_of, login, totp_code
 
 PUBLIC = {("GET", "/login"), ("POST", "/login"), ("GET", "/login/2fa"), ("POST", "/login/2fa"),
           ("GET", "/login/configura-2fa"), ("POST", "/login/configura-2fa"), ("GET", "/healthz"),
-          ("GET", "/robots.txt"), ("GET", "/manifest.webmanifest")}
+          ("GET", "/robots.txt"), ("GET", "/manifest.webmanifest"),
+          ("GET", "/api/v1/meta"), ("POST", "/api/v1/auth/login"), ("POST", "/api/v1/auth/2fa")}
 
 
 def make_client(tmp_path, toml="", geo_rows=None):

@@ -1,0 +1,105 @@
+# Traccia — app iOS nativa (MVP 1)
+
+App SwiftUI per iPhone, iOS 26, design **Liquid Glass** (`glassEffect`,
+pulsanti `.glass`, schede in vetro, niente WebView e niente UIKit vecchio
+stile). Parla con l'**API JSON v1** del server Traccia
+(vedi `../docs/api-v1.md`): Panoramica, Movimenti e Contanti.
+Budget e Da rivedere arrivano con l'MVP 2.
+
+## Cosa serve sul Mac
+
+- macOS con **Xcode 26** (iOS 26 SDK: serve per `glassEffect`).
+- Il repo clonato/aggiornato al branch `ios-mvp1` (o `main` dopo il merge).
+- **Niente account Apple Developer**: l'app si installa in **sideload**
+  con SideStore (firma gratuita con il proprio Apple ID, da rinnovare
+  ogni 7 giorni). Niente App Store, niente TestFlight.
+- Il server Traccia aggiornato con l'API v1 (stesso branch): in
+  produzione gira su `https://budget-zaballi.duckdns.org`; in locale
+  `http://127.0.0.1:8766`.
+
+## Compilare sul Mac
+
+```bash
+cd ios
+open Traccia/Traccia.xcodeproj
+```
+
+In Xcode: scegli come destinazione **il tuo iPhone 16e** (collegato via USB
+o Wi-Fi), poi `Product > Run` (⌘R). Al primo avvio Xcode chiede di
+fidarsi dello sviluppatore: su iPhone vai in
+`Impostazioni > Generali > Gestione VPN e dispositivo` e approva.
+
+Se Xcode chiede un Team di firma: `Signing & Capabilities` → Team →
+il tuo Apple ID personale (gratuito). Il Bundle ID è `it.kabozzi.traccia`:
+cambialo solo se è già usato da un'altra app con il tuo account.
+
+## Installare in sideload con SideStore
+
+1. Compila in Xcode con la destinazione iPhone, poi in Xcode
+   `Product > Archive` → `Distribute App > Ad Hoc` (oppure usa
+   `xcodebuild -scheme Traccia -configuration Release archive` e poi
+   esporta l'`.ipa`).
+   Scorciatoia senza Archive: in Xcode, con l'iPhone collegato, l'app
+   è già installata sul telefono dopo il primo Run.
+2. In alternativa, prendi l'`.ipa` e aprilo con SideStore
+   (condividi il file → SideStore): firma con il tuo Apple ID.
+3. **Rinnovo ogni 7 giorni**: SideStore rinnova la firma in Wi-Fi
+   (l'app SideStore sul telefono, con il Mac/AltServer nella stessa
+   rete, oppure in VPN come già fai). Se scade, l'app non si apre:
+   riapri SideStore e tocca `Refresh`.
+
+## Usare l'app
+
+1. **Server**: predefinito `https://budget-zaballi.duckdns.org`.
+   Per provare in casa dal Mac: Impostazioni (ingranaggio) → Server →
+   `http://127.0.0.1:8766` — funziona solo se l'iPhone è sulla stessa
+   rete del Mac e la dashboard è in ascolto in rete (di base ascolta
+   solo sul Mac: vedi README principale, sezione HTTPS/iPhone).
+2. **Login**: password della dashboard, poi codice a 6 cifre dell'app
+   di autenticazione (2FA). La 2FA si configura la prima volta **dal
+   sito web** (QR code): l'app, se la trova non configurata, te lo dice.
+   «Resta collegato 30 giorni» evita di reinserire il codice ogni volta.
+3. **Panoramica**: saldo totale, entrate/uscite del mese, spesa per
+   categoria, grafico 12 mesi. Le frecce cambiano mese.
+4. **Movimenti**: ricerca, filtro entrate/uscite, scorrimento per
+   caricare altri 50 movimenti.
+5. **Contanti**: saldo, aggiungi spesa (importo + descrizione +
+   categoria), riconciliazione del portafoglio, ultimi movimenti.
+
+I dati sono gli stessi del sito: niente copia locale, niente sincronia
+da gestire. Se la sessione scade (12 ore / 30 giorni), l'app torna
+al login.
+
+## Icona dell'app
+
+L'icona non è ancora nel repo in formato PNG 1024 (il logo di Traccia
+è in `../src/budget/web/static/traccia-icon.svg` e `icon-512.png`).
+Prima del sideload, sul Mac: esporta `icon-512.png` a 1024×1024 e
+salvalo come `Traccia/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`,
+poi aggiungi in `Contents.json` di quella cartella la voce
+`{"filename": "AppIcon-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}`.
+Senza icona l'app si installa comunque, con l'icona generica.
+
+## Struttura
+
+| File | Cosa fa |
+|---|---|
+| `Traccia/TracciaApp.swift` | Avvio, TabView (Panoramica / Movimenti / Contanti), Impostazioni |
+| `Traccia/APIClient.swift` | Client API v1: login + 2FA, cookie di sessione, panoramica, movimenti, contanti |
+| `Traccia/Models.swift` | Modelli JSON dell'API, formattazione euro/mesi |
+| `Traccia/Glass.swift` | Sfondo e schede Liquid Glass condivisi |
+| `Traccia/LoginView.swift` | Login password + codice 2FA |
+| `Traccia/OverviewView.swift` | Panoramica con grafico (Swift Charts) |
+| `Traccia/TransactionsView.swift` | Elenco movimenti con ricerca e paginazione |
+| `Traccia/CashView.swift` | Contanti: aggiungi spesa e riconciliazione |
+
+## Cosa manca (MVP 2)
+
+- Budget mensile e Da rivedere (servono le API `/api/v1/budgets` e
+  `/api/v1/review`, da aggiungere in `src/budget/web/api_v1.py`).
+- Configurazione 2FA in-app (oggi solo dal sito web).
+- Cambio categoria di un movimento dall'app.
+- Notifiche push (l'app oggi non ne ha: gli avvisi arrivano come ora,
+  via email/iMessage dal server).
+- Widget per la schermata Home e uso offline (oggi serve la connessione
+  al server).
