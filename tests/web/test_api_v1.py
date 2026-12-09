@@ -89,6 +89,8 @@ def test_overview_and_transactions_with_fake_data(client):
     r = client.get("/api/v1/transactions",
                    params={"month": "2026-03", "direction": "out"})
     assert all(i["amount_cents"] < 0 for i in r.json()["items"])
+    r = client.get("/api/v1/transactions", params={"month": "2026-03", "q": "esselunga"})     # ricerca: parametro «q»
+    assert 1 <= r.json()["total"] < page["total"] and all("sselunga" in i["description"] for i in r.json()["items"])
     r = client.get("/api/v1/transactions", params={"month": "2026-03", "limit": 2})
     assert r.json()["has_more"] is True and len(r.json()["items"]) == 2
     r = client.get("/api/v1/transactions", params={"month": "2026-03", "limit": 2, "offset": 2})
@@ -145,3 +147,61 @@ def test_api_logout_revokes_session(client):
     r = client.post("/api/v1/auth/logout")
     assert r.status_code == 200 and r.json() == {"ok": True}
     assert client.get("/api/v1/overview").status_code == 401
+
+
+def test_overview_has_same_data_as_site_dashboard(client):
+    """Panoramica dell'app = Panoramica del sito: stessi numeri, stesse funzioni (dati finti)."""
+    from datetime import date
+    from budget.core.db.connection import connect, transaction
+    from budget.core.money import format_eur
+    from tests.core.test_planning import tx
+
+    tok = login(client)
+    _import(client, tok)
+    today = date.today()
+    this_month = today.strftime("%Y-%m")
+    conn = connect(client.app.state.settings.db_path)
+    with transaction(conn):
+        tx(conn, today.replace(day=1).isoformat(), 150000, "Stipendio Finto", "entrate/stipendio")
+        tx(conn, today.replace(day=1).isoformat(), -4200, "Supermercato Finto", "spesa-alimentare/supermercato")
+        conn.execute("INSERT INTO bank_connections(aspsp_name, aspsp_country, status, valid_until, history_status,"
+                     " last_success_sync_at, last_synced_date) VALUES ('Banca Finta','IT','active','2027-05-26T00:00:00Z',"
+                     "'skipped','2026-11-27T05:00:12Z','2026-11-27')")
+        cid = conn.execute("SELECT max(id) FROM bank_connections").fetchone()[0]
+        conn.execute("INSERT INTO bank_connection_accounts(connection_id, account_id, provider_account_uid, enabled)"
+                     " VALUES (?, 1, 'uid-finto', 1)", (cid,))
+    conn.close()
+
+    d = client.get("/api/v1/overview", params={"month": "2026-03", "account": "1"}).json()
+    page = client.get("/?month=2026-03").text
+    # riquadri: stessi importi e stesse percentuali del sito
+    for cents in (d["income_cents"], d["expense_cents"], d["account"]["shown_cents"]):
+        assert format_eur(cents) in page
+    assert format_eur(d["net_cents"], signed=True) in page
+    assert d["prev_month"] == "2026-02" and d["income_delta_pct"] is None        # febbraio senza dati: nessuna %
+    assert d["account"]["id"] == 1 and "pending_cents" in d["account"] and "available_as_of" in d["account"]
+    assert d["forecast"] is None                                                 # solo sul mese in corso
+    assert d["sync"]["last_ok"].startswith("2026-11-27") and d["sync"]["next"] and d["sync"]["error"] is None
+    assert f">{d['review_count']}</span>" in page
+    # categorie: colore stabile, variazione sul mese prima («nuovo» = None), percentuale, anello
+    assert d["categories"] and all(c["color_slot"] in (None, 1, 2, 3, 4, 5, 6, 7) for c in d["categories"])
+    assert all(c["delta_pct"] is None and c["prev_amount_cents"] == 0 for c in d["categories"])
+    for c in d["categories"]:
+        assert c["name"] in page and format_eur(c["amount_cents"]) in page
+    assert d["donut"] and sum(r["amount_cents"] for r in d["donut"]) == sum(c["amount_cents"] for c in d["categories"])
+    assert 98 <= sum(r["pct"] for r in d["donut"]) <= 102
+    assert all({"month", "income_cents", "expense_cents", "net_cents"} <= set(m) for m in d["months"])
+    # toccando una categoria: i movimenti di quella categoria e di quel mese
+    cat = d["categories"][0]
+    r = client.get("/api/v1/transactions", params={"month": "2026-03", "account": "1", "category": cat["category_id"],
+                                                   "direction": "out"}).json()
+    assert r["total"] >= 1 and -r["total_cents"] == cat["amount_cents"]
+
+    # mese in corso: previsione di fine mese e variazione sul mese precedente
+    now = client.get("/api/v1/overview", params={"month": this_month, "account": "1"}).json()
+    page_now = client.get(f"/?month={this_month}").text
+    assert now["forecast"] and format_eur(now["forecast"]["projected_cents"]) in page_now
+    assert f"tra {now['forecast']['days_left']} giorni" in page_now
+    f = now["forecast"]
+    assert f["projected_cents"] == (f["balance_cents"] + f["recurring_cents"] + f["bills_cents"]
+                                    + f["variable_cents"] + f["card_cents"])

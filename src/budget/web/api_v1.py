@@ -27,10 +27,10 @@ campi aggiuntivi nelle risposte.
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from types import SimpleNamespace
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 
 from budget.core import accounts as acc
@@ -59,6 +59,11 @@ def _account_dict(b: acc.AccountBalance) -> dict:
         "available_cents": b.available_cents,
         "bank_balance_cents": b.bank_balance_cents,
         "last_tx_date": b.last_tx_date,
+        # come nel riquadro «Disponibile» del sito: in attesa = disponibile − contabile della stessa lettura
+        "pending_cents": b.pending_cents,
+        "available_as_of": b.available_as_of,
+        "bank_balance_as_of": b.bank_balance_as_of,
+        "in_total": not b.settles_to,
     }
 
 
@@ -277,14 +282,48 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
         except ValueError as exc:
             return _err(str(exc), 400)
         month = month or q.latest_month(conn, acc_id)
+        return _overview(conn, month, acc_id)
+
+    def _overview(conn, month: str, acc_id: int | None) -> dict:
+        """Stessi dati e stesse funzioni della Panoramica del sito (rotta «/» in app.py)."""
+        from budget.core import cards as _cards
+        from budget.core.planning.forecast import month_end_forecast
+        from budget.services import bank_status_line
+
         bals = acc.balances(conn)
         shown = [b for b in bals if b.id == acc_id] if acc_id else bals
         totals = q.monthly_totals(conn, month, 12, account_id=acc_id)
         cur, prev = totals[-1], totals[-2]
+        prev_month = q.shift_month(month, -1)
         cats = q.spend_by_category(conn, month, account_id=acc_id)
+        prev_cats = {x.category_id: x.amount_cents for x in q.spend_by_category(conn, prev_month, account_id=acc_id)}
+        slots = q.category_color_slots(conn, month, acc_id)
         cat_total = sum(x.amount_cents for x in cats) or 1
+
+        def pct_delta(now: int, before: int) -> int | None:
+            return round((now - before) * 100 / before) if before else None
+
+        donut, other = [], 0
+        for x in cats:     # anello: le categorie con un colore proprio, il resto in «Altro» (come sul sito)
+            if x.category_id in slots:
+                donut.append({"label": x.name, "category_id": x.category_id, "amount_cents": x.amount_cents,
+                              "color_slot": slots[x.category_id]})
+            else:
+                other += x.amount_cents
+        if other:
+            donut.append({"label": "Altro", "category_id": None, "amount_cents": other, "color_slot": None})
+        for r in donut:
+            r["pct"] = round(r["amount_cents"] * 100 / cat_total)
+
+        is_card = bool(acc_id) and any(b.id == acc_id and b.kind == "card" for b in bals)
+        fc = month_end_forecast(conn, acc_id) if month == date.today().strftime("%Y-%m") and not is_card else None
+        due = _cards.pending(conn, acc_id) if is_card else _cards.pending_for(conn, acc_id)
+        sync = bank_status_line(conn, s, acc_id)
         return {
             "month": month,
+            "prev_month": prev_month,
+            "account": _account_dict(shown[0]) if acc_id and shown else None,
+            "is_card": is_card,
             "accounts": [_account_dict(b) for b in shown],
             "total_cents": acc.total_shown(shown),
             "income_cents": cur.income_cents,
@@ -292,11 +331,36 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
             "net_cents": cur.net_cents,
             "prev_income_cents": prev.income_cents,
             "prev_expense_cents": prev.expense_cents,
+            "income_delta_pct": pct_delta(cur.income_cents, prev.income_cents),
+            "expense_delta_pct": pct_delta(cur.expense_cents, prev.expense_cents),
+            "sync": {
+                "last_ok": sync["last_ok"].isoformat(timespec="minutes") if sync["last_ok"] else None,
+                "next": sync["next"].isoformat(timespec="minutes"),
+                "next_is_today": sync["next"].date() == datetime.now().date(),
+                "error": {"at": sync["error"]["at"].isoformat(timespec="minutes"), "reason": sync["error"]["reason"]}
+                         if sync["error"] else None,
+            } if sync else None,
+            "forecast": {
+                "projected_cents": fc.projected_cents, "days_left": fc.days_left, "balance_cents": fc.balance_cents,
+                "recurring_cents": fc.recurring_in_cents + fc.recurring_out_cents, "bills_cents": fc.bills_cents,
+                "variable_cents": fc.variable_cents, "daily_variable_cents": fc.daily_variable_cents,
+                "card_cents": fc.card_cents,
+            } if fc else None,
+            "card_due": {
+                "total_cents": sum(p.amount_cents for p in due), "estimate": due[0].estimate, "late": due[0].late,
+                "debit_date": due[0].debit_date.isoformat(), "card": due[0].card, "count": len(due),
+                "cycle_month": due[0].cycle_month, "card_id": due[0].card_id, "account_id": due[0].account_id,
+                "category_id": _cards.settlement_category_id(conn),
+            } if due else None,
             "categories": [{"category_id": x.category_id, "name": x.name,
                             "amount_cents": x.amount_cents,
-                            "pct": round(x.amount_cents * 100 / cat_total)} for x in cats],
+                            "pct": round(x.amount_cents * 100 / cat_total),
+                            "color_slot": slots.get(x.category_id),
+                            "prev_amount_cents": prev_cats.get(x.category_id, 0),
+                            "delta_pct": pct_delta(x.amount_cents, prev_cats.get(x.category_id, 0))} for x in cats],
+            "donut": donut,
             "months": [{"month": t.month, "income_cents": t.income_cents,
-                        "expense_cents": t.expense_cents} for t in totals],
+                        "expense_cents": t.expense_cents, "net_cents": t.net_cents} for t in totals],
             "review_count": q.review_count(conn, acc_id),
             "latest_month": q.latest_month(conn, acc_id),
             "months_with_data": q.months_with_data(conn, acc_id),
@@ -305,7 +369,7 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
     # ------------------------------------------------------------------ movimenti
     @app.get("/api/v1/transactions", dependencies=[Depends(api_user)])
     def api_transactions(request: Request, month: str | None = None, account: str | None = None,
-                         category: str | None = None, q_: str | None = None,
+                         category: str | None = None, q_: str | None = Query(None, alias="q"),
                          direction: str | None = None, sort: str = "data", dir: str = "desc",
                          limit: int = 50, offset: int = 0, conn=Depends(c.get_conn)):
         if month is not None and month != "" and _valid_month(month) is None:

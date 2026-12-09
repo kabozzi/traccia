@@ -16,10 +16,12 @@ struct LoginView: View {
             ScrollView {
                 VStack(spacing: 20) {
                     VStack(spacing: 8) {
-                        Image(systemName: "leaf.circle.fill")
-                            .font(.system(size: 64))
-                            .foregroundStyle(.teal)
-                            .glassEffect(.regular, in: .circle)
+                        Image("Logo")                       // logo di traccia (stesso del sito)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 76, height: 76)
+                            .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                            .accessibilityHidden(true)
                         Text("traccia")
                             .font(.largeTitle.bold())
                         Text("Il tuo budget, in tasca.")

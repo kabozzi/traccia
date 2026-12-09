@@ -29,3 +29,8 @@ dist/
 # configurazione per Docker (contiene segreti)
 config-docker/
 *.bundle.enc
+
+# Xcode: impostazioni locali dell'utente (mai in Git)
+xcuserdata/
+*.xcuserstate
+ios/**/project.xcworkspace/

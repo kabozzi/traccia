@@ -38,12 +38,22 @@ Versione, pubblica: `{"app": "traccia", "api": 1, "mvp": 1, "features": [...]}`.
 "total_cents": …}`.
 
 ### `GET /api/v1/overview?month=YYYY-MM&account=<id|all>`
-Mese predefinito: l'ultimo con dati (o il conto selezionato sul web).
-Risposta: `month`, `accounts`, `total_cents`, `income_cents`,
-`expense_cents`, `net_cents`, `prev_income_cents`, `prev_expense_cents`,
-`categories` (`category_id`, `name`, `amount_cents`, `pct`),
-`months` (12 mesi: `month`, `income_cents`, `expense_cents`),
-`review_count`, `latest_month`, `months_with_data`.
+Gli stessi dati della Panoramica del sito, calcolati con le stesse funzioni (`_overview` in `api_v1.py`).
+Mese predefinito: l'ultimo con dati; conto predefinito: quello selezionato sul web.
+- `month`, `prev_month`, `account` (conto scelto, `null` = tutti i conti), `is_card`, `accounts`, `total_cents`;
+  ogni conto ha anche `pending_cents` (in attesa), `available_as_of`, `bank_balance_as_of`, `in_total`.
+- `income_cents`, `expense_cents`, `net_cents`, `prev_income_cents`, `prev_expense_cents`,
+  `income_delta_pct`, `expense_delta_pct` (variazione sul mese precedente; `null` se il mese prima è a zero).
+- `sync` (o `null`): `last_ok`, `next` (ora locale del server, ISO), `next_is_today`, `error` (`at`, `reason`).
+- `forecast` (solo mese in corso, non per le carte): `projected_cents`, `days_left`, `balance_cents`,
+  `recurring_cents`, `bills_cents`, `variable_cents`, `daily_variable_cents`, `card_cents`.
+- `card_due` (o `null`): `total_cents`, `estimate`, `late`, `debit_date`, `card`, `count`, `cycle_month`,
+  `card_id`, `account_id`, `category_id` (categoria degli addebiti carta, per il link ai movimenti).
+- `categories`: `category_id`, `name`, `amount_cents`, `pct`, `color_slot` (1–7 = colore stabile, `null` = altro),
+  `prev_amount_cents`, `delta_pct` (`null` = «nuovo»).
+- `donut`: `label`, `category_id`, `amount_cents`, `color_slot`, `pct` (le categorie senza colore sono in «Altro»).
+- `months` (12 mesi: `month`, `income_cents`, `expense_cents`, `net_cents`), `review_count`, `latest_month`,
+  `months_with_data`.
 
 ### `GET /api/v1/transactions?month=&account=&category=&q=&direction=in|out&sort=data&dir=desc&limit=50&offset=0`
 `limit` 1–100 (predefinito 50). Risposta: `total`, `total_cents`,

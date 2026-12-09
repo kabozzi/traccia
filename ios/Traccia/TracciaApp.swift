@@ -35,26 +35,31 @@ struct MainTabs: View {
     @State private var showSettings = false
 
     var body: some View {
+        // Ogni scheda ha la sua pila di navigazione: titolo, ingranaggio e pagine di dettaglio
+        // (es. i movimenti di una categoria aperti dalla Panoramica).
         TabView {
             Tab("Panoramica", systemImage: "square.grid.2x2") {
-                OverviewView()
+                NavigationStack { OverviewView().toolbar { settingsButton } }
             }
             Tab("Movimenti", systemImage: "receipt") {
-                TransactionsView()
+                NavigationStack { TransactionsView().toolbar { settingsButton } }
             }
             Tab("Contanti", systemImage: "banknote") {
-                CashView()
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Impostazioni", systemImage: "gearshape") { showSettings = true }
-                    .buttonStyle(.glass)
+                NavigationStack { CashView().toolbar { settingsButton } }
             }
         }
         .sheet(isPresented: $showSettings) {
             SettingsSheet()
                 .environmentObject(api)
+        }
+    }
+}
+
+extension MainTabs {
+    @ToolbarContentBuilder
+    fileprivate var settingsButton: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Impostazioni", systemImage: "gearshape") { showSettings = true }
         }
     }
 }

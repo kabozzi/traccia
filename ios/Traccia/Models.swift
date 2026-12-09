@@ -36,6 +36,11 @@ struct Account: Decodable, Identifiable {
     let available_cents: Int?
     let bank_balance_cents: Int?
     let last_tx_date: String?
+    // Come nel riquadro «Disponibile» del sito (campi facoltativi: server più vecchi non li inviano).
+    let pending_cents: Int?
+    let available_as_of: String?
+    let bank_balance_as_of: String?
+    let in_total: Bool?
 }
 
 struct AccountsResponse: Decodable {
@@ -49,6 +54,53 @@ struct CategorySpend: Decodable, Identifiable {
     let name: String
     let amount_cents: Int
     let pct: Int
+    let color_slot: Int?          // 1…7 = colore stabile della categoria; nil = «altro»
+    let prev_amount_cents: Int?
+    let delta_pct: Int?           // variazione sul mese precedente; nil = «nuovo»
+}
+
+struct DonutSlice: Decodable, Identifiable {
+    var id: String { label }
+    let label: String
+    let category_id: Int?
+    let amount_cents: Int
+    let color_slot: Int?
+    let pct: Int
+}
+
+struct SyncStatus: Decodable {
+    struct SyncError: Decodable {
+        let at: String
+        let reason: String
+    }
+    let last_ok: String?
+    let next: String
+    let next_is_today: Bool
+    let error: SyncError?
+}
+
+struct ForecastInfo: Decodable {
+    let projected_cents: Int
+    let days_left: Int
+    let balance_cents: Int
+    let recurring_cents: Int
+    let bills_cents: Int
+    let variable_cents: Int
+    let daily_variable_cents: Int
+    let card_cents: Int
+}
+
+struct CardDue: Decodable {
+    let total_cents: Int
+    let estimate: Bool
+    let late: Bool
+    let debit_date: String
+    let card: String
+    let count: Int
+    let cycle_month: String?
+    let card_id: Int?
+    let account_id: Int?
+    let category_id: Int?
 }
 
 struct MonthTotals: Decodable, Identifiable {
@@ -56,10 +108,21 @@ struct MonthTotals: Decodable, Identifiable {
     let month: String
     let income_cents: Int
     let expense_cents: Int
+    let net_cents: Int?
+    var net: Int { net_cents ?? (income_cents - expense_cents) }
 }
 
 struct OverviewResponse: Decodable {
     let month: String
+    let prev_month: String?
+    let account: Account?         // conto scelto; nil = tutti i conti
+    let is_card: Bool?
+    let income_delta_pct: Int?
+    let expense_delta_pct: Int?
+    let sync: SyncStatus?
+    let forecast: ForecastInfo?
+    let card_due: CardDue?
+    let donut: [DonutSlice]?
     let accounts: [Account]
     let total_cents: Int
     let income_cents: Int
@@ -144,6 +207,8 @@ enum EUR {
         f.locale = Locale(identifier: "it_IT")
         f.numberStyle = .currency
         f.currencyCode = "EUR"
+        f.usesGroupingSeparator = true
+        f.minimumGroupingDigits = 1        // 3.466,04 € anche sotto i 10.000, come sul sito
         return f
     }()
 
@@ -160,6 +225,38 @@ enum EUR {
         let normalized = cleaned.replacingOccurrences(of: ",", with: ".")
         guard let value = Double(normalized), value > 0, value < 10_000 else { return nil }
         return Int((value * 100).rounded())
+    }
+
+    /// Numero intero con il punto delle migliaia (assi dei grafici): 2000 -> "2.000".
+    static func whole(_ value: Double) -> String {
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "it_IT")
+        f.numberStyle = .decimal
+        f.maximumFractionDigits = 0
+        f.usesGroupingSeparator = true
+        f.minimumGroupingDigits = 1
+        return f.string(from: NSNumber(value: value)) ?? "\(Int(value))"
+    }
+
+    /// Importo con il segno sempre visibile (+1.928,18 €), come sul sito.
+    static func signed(cents: Int) -> String {
+        (cents > 0 ? "+" : "") + string(cents: cents)
+    }
+
+    /// "2026-07" -> "lug 26" (etichette corte, come sul sito).
+    static func monthShort(_ ym: String) -> String {
+        let label = monthLabel(ym)
+        let parts = label.split(separator: " ")
+        guard parts.count == 2, parts[1].count == 4 else { return label }
+        return "\(parts[0]) \(parts[1].suffix(2))"
+    }
+
+    /// "2026-12-09T06:01+01:00" -> ("09/12", "06:01")
+    static func dayAndTime(_ iso: String?) -> (day: String, time: String)? {
+        guard let iso, iso.count >= 16 else { return nil }
+        let d = iso.dropFirst(8).prefix(2), m = iso.dropFirst(5).prefix(2)
+        let t = iso.dropFirst(11).prefix(5)
+        return ("\(d)/\(m)", String(t))
     }
 
     static func monthLabel(_ ym: String) -> String {

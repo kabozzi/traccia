@@ -81,7 +81,7 @@ struct TransactionRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: tx.amount_cents < 0 ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
-                .foregroundStyle(tx.amount_cents < 0 ? .red : .green)
+                .foregroundStyle(tx.amount_cents < 0 ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.ok))
                 .font(.title3)
                 .frame(width: 32, height: 32)
                 .glassEffect(.regular, in: .circle)
@@ -107,5 +107,70 @@ struct TransactionRow: View {
             AmountText(cents: tx.amount_cents)
         }
         .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Movimenti filtrati (aperti dalla Panoramica)
+
+/// Filtro passato dalla Panoramica: categoria, verso, mese e conto.
+struct TxFilter: Hashable {
+    var title: String
+    var month: String?
+    var categoryId: Int? = nil
+    var direction: String? = nil
+    var accountId: Int? = nil
+}
+
+/// Elenco dei movimenti di una categoria (o delle entrate/uscite) di un mese, come i link della Panoramica del sito.
+struct FilteredTransactionsView: View {
+    @EnvironmentObject private var api: APIClient
+    let filter: TxFilter
+    @State private var items: [Transaction] = []
+    @State private var total = 0
+    @State private var totalCents = 0
+    @State private var hasMore = false
+    @State private var loaded = false
+
+    var body: some View {
+        ZStack {
+            TracciaBackground()
+            List {
+                Section {
+                    ForEach(items) { tx in
+                        TransactionRow(tx: tx)
+                    }
+                    if hasMore {
+                        Button("Carica altri") { Task { await load(offset: items.count) } }
+                            .buttonStyle(.glass)
+                    }
+                    if loaded && items.isEmpty {
+                        Text("Nessun movimento.").foregroundStyle(.secondary)
+                    }
+                } header: {
+                    if loaded {
+                        Text("\(total) movimenti · \(EUR.string(cents: totalCents))"
+                             + (filter.month.map { " · \(EUR.monthShort($0))" } ?? ""))
+                    }
+                }
+                .listRowBackground(Color.clear)
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .refreshable { await load(offset: 0) }
+        }
+        .navigationTitle(filter.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .task { if !loaded { await load(offset: 0) } }
+    }
+
+    private func load(offset: Int) async {
+        guard let res = await api.fetchTransactions(month: filter.month, categoryId: filter.categoryId,
+                                                    direction: filter.direction, accountId: filter.accountId,
+                                                    offset: offset) else { loaded = true; return }
+        items = offset == 0 ? res.items : items + res.items
+        total = res.total
+        totalCents = res.total_cents
+        hasMore = res.has_more
+        loaded = true
     }
 }

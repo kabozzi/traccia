@@ -33,8 +33,23 @@ final class APIClient: ObservableObject {
     }
 
     var serverURLString: String {
-        UserDefaults.standard.string(forKey: Self.serverURLKey) ?? Self.defaultServerURL
+        #if DEBUG
+        if let debug = Self.debugEnv["TRACCIA_DEBUG_SERVER"], !debug.isEmpty { return debug }
+        #endif
+        return UserDefaults.standard.string(forKey: Self.serverURLKey) ?? Self.defaultServerURL
     }
+
+    /// Pagina del sito (per le sezioni non ancora nell'app: Ricorrenze, Da rivedere).
+    func webURL(_ path: String) -> URL? {
+        guard let base = baseURL else { return nil }
+        return URL(string: path, relativeTo: base)?.absoluteURL
+    }
+
+    #if DEBUG
+    /// Solo nelle build di sviluppo, per le prove nel simulatore con un server di prova e dati finti:
+    /// variabili d'ambiente passate al lancio (TRACCIA_DEBUG_SERVER, _PASSWORD, _TOTP). Mai nelle build Release.
+    static let debugEnv = ProcessInfo.processInfo.environment
+    #endif
 
     private var baseURL: URL? {
         var s = serverURLString.trimmingCharacters(in: .whitespaces)
@@ -52,7 +67,15 @@ final class APIClient: ObservableObject {
 
     init() {
         // Se esiste già una sessione valida (cookie), la verifichiamo in silenzio.
-        Task { await refreshSession() }
+        Task {
+            await refreshSession()
+            #if DEBUG
+            if !isAuthenticated, let pw = Self.debugEnv["TRACCIA_DEBUG_PASSWORD"], !pw.isEmpty {
+                await login(password: pw)
+                if let code = Self.debugEnv["TRACCIA_DEBUG_TOTP"] { await submit2FA(code: code, remember: false) }
+            }
+            #endif
+        }
     }
 
     func setServerURL(_ value: String) {
@@ -215,6 +238,27 @@ final class APIClient: ObservableObject {
             transactionsHasMore = res.has_more
         } catch {
             errorMessage = (error as? APIError)?.message ?? error.localizedDescription
+        }
+    }
+
+    /// Movimenti filtrati (categoria, verso, conto) senza toccare l'elenco della scheda Movimenti:
+    /// usato dalla Panoramica quando si tocca una categoria o un riquadro.
+    func fetchTransactions(month: String?, categoryId: Int? = nil, direction: String? = nil,
+                           accountId: Int? = nil, offset: Int = 0) async -> TransactionsResponse? {
+        var items: [URLQueryItem] = [URLQueryItem(name: "limit", value: "50"),
+                                     URLQueryItem(name: "offset", value: "\(offset)")]
+        if let month { items.append(URLQueryItem(name: "month", value: month)) }
+        if let categoryId { items.append(URLQueryItem(name: "category", value: "\(categoryId)")) }
+        if let direction { items.append(URLQueryItem(name: "direction", value: direction)) }
+        if let accountId { items.append(URLQueryItem(name: "account", value: "\(accountId)")) }
+        var comps = URLComponents(string: "/api/v1/transactions")
+        comps?.queryItems = items
+        do {
+            return try await perform(TransactionsResponse.self,
+                                     path: comps?.url?.absoluteString ?? "/api/v1/transactions")
+        } catch {
+            errorMessage = (error as? APIError)?.message ?? error.localizedDescription
+            return nil
         }
     }
 
