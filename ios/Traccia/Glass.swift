@@ -79,6 +79,7 @@ enum Palette {
     static let ok = dyn(0x17803A, 0x3FB25A)
     static let bad = dyn(0xC93838, 0xEF6B6B)
     static let warn = dyn(0x9A6100, 0xF0B429)
+    static let warnFill = dyn(0xE3A008, 0xD99A06)
 
     /// colori delle categorie: slot 1…7 del sito, poi «altro»
     private static let categories: [Color] = [

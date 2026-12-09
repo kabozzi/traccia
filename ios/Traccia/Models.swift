@@ -153,6 +153,57 @@ struct Transaction: Decodable, Identifiable {
     let needs_review: Bool
     let note: String?
     let bank_category: String?
+    // Solo nel dettaglio (GET /api/v1/transactions/{id}): assenti negli elenchi.
+    let source: String?
+    let source_label: String?
+    let category_source_label: String?
+    let rule_text: String?
+    let kind_label: String?
+    let description_raw: String?
+    let location: String?
+    let operation_at: String?
+    let status: String?
+    let batch_file: String?
+    let company: String?          // esercente come arriva dalla banca
+    let store: String?            // nome del negozio dato da te
+    let editable: Bool?
+    let enrich: Enrichment?
+
+    struct Enrichment: Decodable, Hashable {
+        let provider: String
+        let merchant: String?
+        let description: String?
+    }
+}
+
+struct TxEditResponse: Decodable {
+    let ok: Bool
+    let transaction: Transaction?
+    let renamed: Int?
+    let categorized: Int?
+}
+
+struct BudgetItem: Decodable, Identifiable {
+    var id: Int { budget_id }
+    let budget_id: Int
+    let category_id: Int
+    let category: String
+    let account: String?
+    let limit_cents: Int
+    let spent_cents: Int
+    let left_cents: Int
+    let pct: Int
+    let level: String             // ok | warn | over
+}
+
+struct BudgetsResponse: Decodable {
+    let month: String
+    let account_id: Int?
+    let items: [BudgetItem]
+    let budget_total_cents: Int
+    let spent_total_cents: Int
+    let month_expense_cents: Int
+    let this_month: String?
 }
 
 struct TransactionsResponse: Decodable {

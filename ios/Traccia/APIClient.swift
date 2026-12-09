@@ -26,6 +26,30 @@ final class APIClient: ObservableObject {
     @Published var transactionsHasMore = false
     @Published var cash: CashResponse?
     @Published var accounts: [Account] = []
+    @Published var budgets: BudgetsResponse?
+    @Published var categories: [CategoryItem] = []
+    /// Conto scelto nell'app: nil = quello predefinito del server, "all" = tutti i conti, altrimenti l'id.
+    @Published var selectedAccount: String? = UserDefaults.standard.string(forKey: "accountSelection") {
+        didSet { UserDefaults.standard.set(selectedAccount, forKey: "accountSelection") }
+    }
+
+    /// Voce `account` da aggiungere alle richieste (assente = predefinito del server).
+    private var accountItem: [URLQueryItem] {
+        selectedAccount.map { [URLQueryItem(name: "account", value: $0)] } ?? []
+    }
+
+    private func path(_ base: String, _ items: [URLQueryItem]) -> String {
+        guard !items.isEmpty else { return base }
+        var comps = URLComponents(string: base)
+        comps?.queryItems = items
+        return comps?.url?.absoluteString ?? base
+    }
+
+    /// Cambia conto e ricarica tutto (come il selettore in alto del sito).
+    func selectAccount(_ value: String?) async {
+        selectedAccount = value
+        await refreshAll()
+    }
 
     var isAuthenticated: Bool {
         if case .authenticated = authState { return true }
@@ -205,13 +229,72 @@ final class APIClient: ObservableObject {
         await refreshOverview()
         await refreshTransactions()
         await refreshCash()
+        await refreshBudgets()
+        await refreshCategories()
+    }
+
+    func refreshBudgets(month: String? = nil) async {
+        do {
+            let items = (month.map { [URLQueryItem(name: "month", value: $0)] } ?? []) + accountItem
+            budgets = try await perform(BudgetsResponse.self, path: path("/api/v1/budgets", items))
+        } catch {
+            errorMessage = (error as? APIError)?.message ?? error.localizedDescription
+        }
+    }
+
+    func refreshCategories() async {
+        if let res = try? await perform(CategoriesResponse.self, path: "/api/v1/categories") {
+            categories = res.categories
+        }
+    }
+
+    // MARK: - Dettaglio e modifiche di un movimento (come il pannello «Dettaglio» del sito)
+
+    func fetchTransaction(id: Int) async -> Transaction? {
+        do {
+            return try await perform(Transaction.self, path: "/api/v1/transactions/\(id)")
+        } catch {
+            errorMessage = (error as? APIError)?.message ?? error.localizedDescription
+            return nil
+        }
+    }
+
+    /// POST di una modifica; restituisce il movimento aggiornato e aggiorna elenco, panoramica e budget.
+    private func editTransaction(id: Int, action: String, body: [String: Any]) async -> (Transaction?, String?) {
+        do {
+            let res = try await perform(TxEditResponse.self, path: "/api/v1/transactions/\(id)/\(action)",
+                                        method: "POST", jsonBody: body)
+            if let tx = res.transaction, let i = transactions.firstIndex(where: { $0.id == id }) {
+                transactions[i] = tx
+            }
+            await refreshOverview(month: overview?.month)
+            await refreshBudgets(month: budgets?.month)
+            return (res.transaction, nil)
+        } catch {
+            return (nil, (error as? APIError)?.message ?? error.localizedDescription)
+        }
+    }
+
+    func saveNote(id: Int, note: String) async -> (Transaction?, String?) {
+        await editTransaction(id: id, action: "note", body: ["note": note])
+    }
+
+    func saveCategory(id: Int, categoryId: Int) async -> (Transaction?, String?) {
+        await editTransaction(id: id, action: "category", body: ["category_id": categoryId])
+    }
+
+    func saveStore(id: Int, store: String, categoryId: Int?) async -> (Transaction?, String?) {
+        var body: [String: Any] = ["store": store]
+        if let categoryId { body["category_id"] = categoryId }
+        let out = await editTransaction(id: id, action: "store", body: body)
+        if out.0 != nil { await refreshTransactions() }      // il nome nuovo vale per tutti i movimenti dell'esercente
+        return out
     }
 
     func refreshOverview(month: String? = nil) async {
         do {
-            var path = "/api/v1/overview"
-            if let month { path += "?month=\(month)" }
-            overview = try await perform(OverviewResponse.self, path: path)
+            let items = (month.map { [URLQueryItem(name: "month", value: $0)] } ?? []) + accountItem
+            overview = try await perform(OverviewResponse.self, path: path("/api/v1/overview", items))
         } catch {
             errorMessage = (error as? APIError)?.message ?? error.localizedDescription
         }
@@ -225,6 +308,7 @@ final class APIClient: ObservableObject {
             if let month { items.append(URLQueryItem(name: "month", value: month)) }
             if let direction { items.append(URLQueryItem(name: "direction", value: direction)) }
             if let query, !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
+            items += accountItem
             var comps = URLComponents(string: "/api/v1/transactions")
             comps?.queryItems = items
             let res: TransactionsResponse = try await perform(TransactionsResponse.self,
@@ -250,7 +334,7 @@ final class APIClient: ObservableObject {
         if let month { items.append(URLQueryItem(name: "month", value: month)) }
         if let categoryId { items.append(URLQueryItem(name: "category", value: "\(categoryId)")) }
         if let direction { items.append(URLQueryItem(name: "direction", value: direction)) }
-        if let accountId { items.append(URLQueryItem(name: "account", value: "\(accountId)")) }
+        if let accountId { items.append(URLQueryItem(name: "account", value: "\(accountId)")) } else { items += accountItem }
         var comps = URLComponents(string: "/api/v1/transactions")
         comps?.queryItems = items
         do {

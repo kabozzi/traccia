@@ -25,13 +25,15 @@ def api_login(c: TestClient):
 def test_meta_is_public_and_api_requires_auth(client):
     assert client.get("/api/v1/meta").json() == {
         "app": "traccia", "api": 1, "mvp": 1,
-        "features": ["overview", "transactions", "cash"]}
+        "features": ["overview", "transactions", "cash", "budgets", "tx-edit"]}
     for p in ("/api/v1/accounts", "/api/v1/overview", "/api/v1/transactions",
-              "/api/v1/transactions/1", "/api/v1/categories", "/api/v1/cash"):
+              "/api/v1/transactions/1", "/api/v1/categories", "/api/v1/cash", "/api/v1/budgets"):
         r = client.get(p)
         assert r.status_code == 401, (p, r.status_code, r.text)
         assert r.json() == {"error": "sessione scaduta"}
     assert client.post("/api/v1/cash/entries", json={}).status_code == 401
+    for p in ("note", "category", "store"):
+        assert client.post(f"/api/v1/transactions/1/{p}", json={}).status_code == 401
     assert client.post("/api/v1/auth/logout").status_code == 401
 
 
@@ -205,3 +207,60 @@ def test_overview_has_same_data_as_site_dashboard(client):
     f = now["forecast"]
     assert f["projected_cents"] == (f["balance_cents"] + f["recurring_cents"] + f["bills_cents"]
                                     + f["variable_cents"] + f["card_cents"])
+
+
+def test_transaction_detail_and_edits_like_site_panel(client):
+    """Dettaglio e modifiche di un movimento: stessi dati e stesso effetto del pannello del sito (dati finti)."""
+    tok = login(client)
+    _import(client, tok)
+    items = client.get("/api/v1/transactions", params={"month": "2026-03", "q": "sconosciuto"}).json()["items"]
+    tx_id = items[0]["id"]
+    d = client.get(f"/api/v1/transactions/{tx_id}").json()
+    assert d["company"] == "NEGOZIO SCONOSCIUTO XYZ" and d["store"] is None and d["editable"] is True
+    assert d["description_raw"] and "Negozio Sconosciuto Xyz" in d["description_raw"]
+    assert d["source_label"] and d["kind_label"] == "spesa" and d["needs_review"] is True
+    assert "IT60X0542811101000000123456" not in str(d)                       # IBAN mai in chiaro
+    page = client.get(f"/movimenti/{tx_id}?frag=1").text
+    assert d["source_label"] in page and d["category_source_label"] in page
+
+    # nota: stessa pulizia del sito (spazi, 500 caratteri), cancellabile
+    r = client.post(f"/api/v1/transactions/{tx_id}/note", json={"note": "  regalo   per Anna  "}).json()
+    assert r["ok"] and r["transaction"]["note"] == "regalo per Anna"
+    assert "regalo per Anna" in client.get(f"/movimenti/{tx_id}?frag=1").text
+    assert client.post(f"/api/v1/transactions/{tx_id}/note", json={"note": ""}).json()["transaction"]["note"] is None
+    assert client.post("/api/v1/transactions/999999/note", json={"note": "x"}).status_code == 404
+    assert client.post(f"/api/v1/transactions/{tx_id}/note", json={"note": 5}).status_code == 400
+
+    # categoria: scelta tua, il movimento esce da «da rivedere»
+    cats = [c for c in client.get("/api/v1/categories").json()["categories"] if not c["is_parent"]]
+    hobby = next(c for c in cats if c["label"] == "Tempo libero › Hobby")
+    r = client.post(f"/api/v1/transactions/{tx_id}/category", json={"category_id": hobby["id"]}).json()
+    assert r["transaction"]["category"] == "Tempo libero › Hobby" and r["transaction"]["needs_review"] is False
+    assert r["transaction"]["category_source_label"] == "scelta tua"
+    assert client.post(f"/api/v1/transactions/{tx_id}/category", json={"category_id": 999999}).status_code == 400
+    assert client.post(f"/api/v1/transactions/{tx_id}/category", json={}).status_code == 400
+
+    # nome del negozio: vale per tutti i movimenti dell'esercente e si vede anche sul sito
+    r = client.post(f"/api/v1/transactions/{tx_id}/store", json={"store": "  Ferramenta   Rossi "}).json()
+    assert r["ok"] and r["renamed"] == 1 and r["transaction"]["store"] == "Ferramenta Rossi"
+    assert f'data-txd="{tx_id}">Ferramenta Rossi' in client.get("/movimenti?month=2026-03").text
+    assert client.post(f"/api/v1/transactions/{tx_id}/store", json={"store": " "}).status_code == 400
+
+
+def test_budgets_same_as_site_page(client):
+    from budget.core.money import format_eur
+
+    tok = login(client)
+    _import(client, tok)
+    assert client.get("/api/v1/budgets", params={"month": "2026-03"}).json()["items"] == []
+    cats = client.get("/api/v1/categories").json()["categories"]
+    spesa = next(c for c in cats if c["label"] == "Spesa alimentare")
+    client.post("/budget", data={"csrf": tok, "category_id": spesa["id"], "amount": "50", "valid_from": "2026-03"})
+    b = client.get("/api/v1/budgets", params={"month": "2026-03"}).json()
+    it = b["items"][0]
+    assert it["category"] == "Spesa alimentare" and it["limit_cents"] == 5000 and it["spent_cents"] == 4520
+    assert it["pct"] == 90 and it["level"] == "warn" and it["left_cents"] == 480
+    assert b["budget_total_cents"] == 5000 and b["spent_total_cents"] == 4520 and b["month_expense_cents"] > 0
+    page = client.get("/budget?month=2026-03").text
+    assert "⚠ 90%" in page and format_eur(it["spent_cents"]) in page and format_eur(it["left_cents"]) in page
+    assert client.get("/api/v1/budgets", params={"month": "marzo"}).status_code == 400

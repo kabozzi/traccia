@@ -67,6 +67,22 @@ Senza `month` elenca gli ultimi movimenti di tutti i mesi.
 Dettaglio di un movimento (stessi campi, più `source` e `category_name`).
 `404 {"error": "Movimento non trovato."}` se non esiste.
 
+Il dettaglio ha anche: `source_label`, `category_source_label`, `rule_text`, `kind_label`, `description_raw`
+(IBAN e carte mascherati), `location`, `operation_at`, `status`, `batch_file`, `company` (esercente dalla banca),
+`store` (nome del negozio dato da te), `enrich`, `editable`.
+
+### Modifiche a un movimento (come il pannello «Dettaglio» del sito)
+Tutte rispondono `{"ok": true, "transaction": {…dettaglio aggiornato…}}`; errori `400 {"error": "…"}`, `404` se non esiste.
+- `POST /api/v1/transactions/{id}/note` `{"note": "testo"}` — nota (vuota = cancella; massimo 500 caratteri).
+- `POST /api/v1/transactions/{id}/category` `{"category_id": 12}` — categoria scelta a mano.
+- `POST /api/v1/transactions/{id}/store` `{"store": "Forno Aurora", "category_id": 12}` — nome del negozio (e, se
+  indicata, categoria) per tutti i movimenti dello stesso esercente, anche futuri; in più `renamed`, `categorized`.
+
+### `GET /api/v1/budgets?month=YYYY-MM&account=<id|all>`
+Andamento dei budget del mese (pagina Budget del sito): `month`, `account_id`, `items` (`budget_id`, `category_id`,
+`category`, `account`, `limit_cents`, `spent_cents`, `left_cents`, `pct`, `level` = `ok`|`warn`|`over`),
+`budget_total_cents`, `spent_total_cents`, `month_expense_cents`, `this_month`. Mese predefinito: quello in corso.
+
 ### `GET /api/v1/categories`
 `{"categories": [{"id", "label", "group", "is_parent"}]}` (albero appiattito).
 
@@ -91,7 +107,6 @@ Non confondere con `POST /api/v1/cash` (Comandi Rapidi, token Bearer).
 
 ## Per l'MVP 2 (non ancora implementate)
 
-- `GET /api/v1/budgets?month=` — stato dei budget mensili.
 - `GET /api/v1/review` — movimenti/esercenti da rivedere.
 - `POST /api/v1/auth/2fa/enroll` — configurazione 2FA in-app (oggi solo web).
 

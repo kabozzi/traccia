@@ -30,7 +30,7 @@ struct TransactionsView: View {
 
                 Section {
                     ForEach(api.transactions) { tx in
-                        TransactionRow(tx: tx)
+                        NavigationLink(value: TxRoute(id: tx.id)) { TransactionRow(tx: tx) }
                     }
                     if api.transactionsHasMore {
                         Button("Carica altri") {
@@ -55,6 +55,8 @@ struct TransactionsView: View {
             .refreshable { await reload() }
         }
         .navigationTitle("Movimenti")
+        .navigationBarTitleDisplayMode(.inline)
+        .tracciaDestinations()
         .task {
             if api.transactions.isEmpty {
                 await reload()
@@ -137,7 +139,7 @@ struct FilteredTransactionsView: View {
             List {
                 Section {
                     ForEach(items) { tx in
-                        TransactionRow(tx: tx)
+                        NavigationLink(value: TxRoute(id: tx.id)) { TransactionRow(tx: tx) }
                     }
                     if hasMore {
                         Button("Carica altri") { Task { await load(offset: items.count) } }

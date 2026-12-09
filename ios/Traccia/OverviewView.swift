@@ -21,8 +21,7 @@ struct OverviewView: View {
                             syncLine(o)
                             heroTile(o)
                             incomeExpenseTiles(o)
-                            savingsAndForecast(o)
-                            cardAndReview(o)
+                            smallTiles(o)
                             monthsChart(o).id("chart")
                             categoriesCard(o).id("categories")
                             donutCard(o).id("donut")
@@ -47,7 +46,7 @@ struct OverviewView: View {
         }
         .navigationTitle("Panoramica")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(for: TxFilter.self) { FilteredTransactionsView(filter: $0) }
+        .tracciaDestinations()
         .task {
             if api.overview == nil {
                 await api.refreshOverview(month: month)
@@ -187,83 +186,46 @@ struct OverviewView: View {
         .buttonStyle(.plain)
     }
 
-    @ViewBuilder
-    private func savingsAndForecast(_ o: OverviewResponse) -> some View {
-        if !(o.is_card ?? false) {
-            GlassCard {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Risparmio del mese").font(.subheadline).foregroundStyle(.secondary)
-                    Text(EUR.signed(cents: o.net_cents)).font(.title2.bold()).monospacedDigit()
-                    Text("entrate meno uscite, senza trasferimenti").font(.footnote).foregroundStyle(.secondary)
+    /// Risparmio, Previsione, Carta in addebito e Da rivedere: due per riga, come Entrate e Uscite.
+    private func smallTiles(_ o: OverviewResponse) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
+            if !(o.is_card ?? false) {
+                SmallTile(label: "Risparmio del mese", value: EUR.signed(cents: o.net_cents)) {
+                    Text("entrate meno uscite, senza trasferimenti")
                 }
+            }
+            if let f = o.forecast {
+                Button { showForecastCalc = true } label: {
+                    SmallTile(label: "Previsione fine mese", value: EUR.string(cents: f.projected_cents)) {
+                        Text("tra \(f.days_left) giorni")
+                        Text("come è calcolata →").foregroundStyle(.tint)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            if let c = o.card_due {
+                let isCard = o.is_card ?? false
+                NavigationLink(value: c.estimate
+                               ? TxFilter(title: "Addebiti carta", month: nil, categoryId: c.category_id, accountId: c.account_id)
+                               : TxFilter(title: c.card, month: c.cycle_month, accountId: c.card_id)) {
+                    SmallTile(label: (isCard ? "Da addebitare" : "Carta in addebito") + (c.estimate ? " · stima" : ""),
+                              value: EUR.string(cents: c.total_cents)) {
+                        Text(cardSubtitle(c, isCard: isCard) + " →")
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            if let url = api.webURL("/da-rivedere") {
+                Link(destination: url) {
+                    SmallTile(label: "Da rivedere", value: "\(o.review_count)") {
+                        Text("movimenti da confermare →")
+                    }
+                }
+                .buttonStyle(.plain)
             }
         }
-        if let f = o.forecast {
-            GlassCard {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Previsione fine mese").font(.subheadline).foregroundStyle(.secondary)
-                    Text(EUR.string(cents: f.projected_cents)).font(.title2.bold()).monospacedDigit()
-                    HStack(spacing: 4) {
-                        Text("tra \(f.days_left) giorni ·")
-                        if let url = api.webURL("/ricorrenze") {
-                            Link("ricorrenze", destination: url)
-                        }
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    DisclosureGroup("come è calcolata", isExpanded: $showForecastCalc) {
-                        VStack(spacing: 6) {
-                            CalcRow(label: "Saldo di oggi", value: EUR.string(cents: f.balance_cents))
-                            CalcRow(label: "Ricorrenze in arrivo", value: EUR.signed(cents: f.recurring_cents))
-                            CalcRow(label: "Bollette", value: EUR.string(cents: f.bills_cents))
-                            CalcRow(label: "Spese variabili stimate", value: EUR.string(cents: f.variable_cents))
-                            if f.card_cents != 0 {
-                                CalcRow(label: "Addebito carta", value: EUR.string(cents: f.card_cents))
-                            }
-                            Text("\(EUR.string(cents: f.daily_variable_cents)) al giorno, escluse le spese singole oltre 300 €.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .padding(.top, 6)
-                    }
-                    .font(.footnote)
-                    .padding(.top, 4)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func cardAndReview(_ o: OverviewResponse) -> some View {
-        if let c = o.card_due {
-            let isCard = o.is_card ?? false
-            let target = c.estimate
-                ? TxFilter(title: "Addebiti carta", month: nil, categoryId: c.category_id, accountId: c.account_id)
-                : TxFilter(title: c.card, month: c.cycle_month, accountId: c.card_id)
-            NavigationLink(value: target) {
-                GlassCard {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text((isCard ? "Da addebitare" : "Carta in addebito") + (c.estimate ? " · stima" : ""))
-                            .font(.subheadline).foregroundStyle(.secondary)
-                        Text(EUR.string(cents: c.total_cents)).font(.title2.bold()).monospacedDigit()
-                        Text(cardSubtitle(c, isCard: isCard) + " →").font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-        }
-        if let url = api.webURL("/da-rivedere") {
-            Link(destination: url) {
-                GlassCard {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Da rivedere").font(.subheadline).foregroundStyle(.secondary)
-                        Text("\(o.review_count)").font(.title2.bold()).monospacedDigit().foregroundStyle(.primary)
-                        Text("movimenti da confermare →").font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
+        .sheet(isPresented: $showForecastCalc) {
+            if let f = o.forecast { ForecastSheet(forecast: f).environmentObject(api) }
         }
     }
 
@@ -495,7 +457,8 @@ struct OverviewView: View {
     private func debugScroll(_ proxy: ScrollViewProxy) async {
         let env = APIClient.debugEnv
         guard api.overview != nil else { return }
-        if env["TRACCIA_DEBUG_EXPAND"] == "1" { showTable = true; showForecastCalc = true }
+        if env["TRACCIA_DEBUG_EXPAND"] == "1" { showTable = true }
+        if env["TRACCIA_DEBUG_SHEET"] == "forecast" { showForecastCalc = true }
         if env["TRACCIA_DEBUG_SELECT"] == "1", let last = api.overview?.months.last {
             selectedMonth = EUR.monthShort(last.month)
         }
@@ -507,6 +470,70 @@ struct OverviewView: View {
 }
 
 // MARK: - Pezzi della Panoramica
+
+/// Riquadro piccolo in vetro (metà larghezza): etichetta, valore e una o due righe di spiegazione.
+private struct SmallTile<Sub: View>: View {
+    let label: String
+    let value: String
+    @ViewBuilder let sub: Sub
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            Text(value).font(.title3.bold()).monospacedDigit().foregroundStyle(.primary)
+                .lineLimit(1).minimumScaleFactor(0.7)
+            Group { sub }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
+        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        .contentShape(Rectangle())
+    }
+}
+
+/// «Come è calcolata» la previsione di fine mese (le stesse voci del sito).
+private struct ForecastSheet: View {
+    @EnvironmentObject private var api: APIClient
+    @Environment(\.dismiss) private var dismiss
+    let forecast: ForecastInfo
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    CalcRow(label: "Saldo di oggi", value: EUR.string(cents: forecast.balance_cents))
+                    CalcRow(label: "Ricorrenze in arrivo", value: EUR.signed(cents: forecast.recurring_cents))
+                    CalcRow(label: "Bollette", value: EUR.string(cents: forecast.bills_cents))
+                    CalcRow(label: "Spese variabili stimate", value: EUR.string(cents: forecast.variable_cents))
+                    if forecast.card_cents != 0 {
+                        CalcRow(label: "Addebito carta", value: EUR.string(cents: forecast.card_cents))
+                    }
+                } footer: {
+                    Text("\(EUR.string(cents: forecast.daily_variable_cents)) al giorno, escluse le spese singole oltre 300 €.")
+                }
+                Section {
+                    HStack {
+                        Text("Previsione fine mese").bold()
+                        Spacer()
+                        Text(EUR.string(cents: forecast.projected_cents)).bold().monospacedDigit()
+                    }
+                    Text("tra \(forecast.days_left) giorni").foregroundStyle(.secondary)
+                    if let url = api.webURL("/ricorrenze") {
+                        Link("Ricorrenze sul sito ↗", destination: url)
+                    }
+                }
+            }
+            .navigationTitle("Come è calcolata")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fine") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
 
 /// Riquadro colorato (Disponibile, Entrate, Uscite): sfumatura piena e testo bianco, come sul sito.
 private struct ColorTile<Content: View>: View {

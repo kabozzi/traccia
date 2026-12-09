@@ -1244,6 +1244,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     api_v1.register(app, SimpleNamespace(
         settings=settings, user=user, get_conn=get_conn, selected_account=selected_account,
-        nav_accounts=nav_accounts, client_ip=client_ip, country_of=country_of, notifiers=_notifiers))
+        nav_accounts=nav_accounts, client_ip=client_ip, country_of=country_of, notifiers=_notifiers,
+        tx_detail=_tx_detail))
 
     return app

@@ -176,7 +176,7 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
     @app.get("/api/v1/meta")
     def meta():
         return {"app": "traccia", "api": 1, "mvp": 1,
-                "features": ["overview", "transactions", "cash"]}
+                "features": ["overview", "transactions", "cash", "budgets", "tx-edit"]}
 
     # ------------------------------------------------------------------ auth
     @app.post("/api/v1/auth/login")
@@ -400,20 +400,100 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
                 "limit": limit, "offset": offset,
                 "has_more": offset + len(rows) < total_n}
 
+    def _tx_full(conn, tx_id: int) -> dict | None:
+        """Dettaglio di un movimento: gli stessi dati del pannello «Dettaglio» del sito (c.tx_detail)."""
+        d = c.tx_detail(conn, tx_id)
+        if not d:
+            return None
+        out = _tx_dict(d)
+        e = d.get("enrich")
+        out.update({
+            "source": d["source"], "source_label": d["source_label"],
+            "category_name": (d.get("category_path") or "").split(" › ")[-1] or None,
+            "category_source_label": d["catsrc_label"], "rule_text": d["rule_text"], "kind_label": d["kind_label"],
+            "description_raw": d.get("description_raw"),      # già con IBAN e carte mascherati
+            "location": d.get("location"), "operation_at": d.get("operation_at"), "status": d.get("status"),
+            "batch_file": d["batch_file"],
+            "company": d["company"], "store": d["store"],     # esercente (dalla banca) e nome del negozio dato da te
+            "enrich": {"provider": e["provider"], "merchant": e["merchant"], "description": e["description"]} if e else None,
+            "editable": d["source"] != "system",
+        })
+        return out
+
     @app.get("/api/v1/transactions/{tx_id}", dependencies=[Depends(api_user)])
     def api_transaction(tx_id: int, conn=Depends(c.get_conn)):
-        row = conn.execute(
-            "SELECT t.*, a.name account, c.name category_name,"
-            " CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END category_path"
-            " FROM transactions t JOIN accounts a ON a.id=t.account_id"
-            " LEFT JOIN categories c ON c.id=t.category_id LEFT JOIN categories p ON p.id=c.parent_id"
-            " WHERE t.id=?", (tx_id,)).fetchone()
-        if not row:
+        d = _tx_full(conn, tx_id)
+        return d if d else _err("Movimento non trovato.", 404)
+
+    # Modifiche a un movimento: le stesse del pannello «Dettaglio» del sito, con le stesse funzioni.
+    @app.post("/api/v1/transactions/{tx_id}/note", dependencies=[Depends(api_user)])
+    async def api_tx_note(tx_id: int, request: Request, conn=Depends(c.get_conn)):
+        body = await _json(request)
+        if body is None or not isinstance(body.get("note", ""), str):
+            return _err("Nota non valida.", 400)
+        text = " ".join(body.get("note", "").split())[:500] or None
+        with transaction(conn):
+            n = conn.execute("UPDATE transactions SET note=?, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=?",
+                             (text, tx_id)).rowcount
+        if not n:
             return _err("Movimento non trovato.", 404)
-        d = _tx_dict(dict(row))
-        d["source"] = row["source"]
-        d["category_name"] = row["category_name"]
-        return d
+        return {"ok": True, "transaction": _tx_full(conn, tx_id)}
+
+    @app.post("/api/v1/transactions/{tx_id}/category", dependencies=[Depends(api_user)])
+    async def api_tx_category(tx_id: int, request: Request, conn=Depends(c.get_conn)):
+        from budget.core.transactions import TxError, set_category
+
+        body = await _json(request)
+        try:
+            with transaction(conn):
+                set_category(conn, tx_id, int((body or {})["category_id"]))
+        except (TxError, KeyError, TypeError, ValueError) as exc:
+            return _err(f"Categoria non salvata: {exc}" if isinstance(exc, TxError) else "Categoria non valida.", 400)
+        return {"ok": True, "transaction": _tx_full(conn, tx_id)}
+
+    @app.post("/api/v1/transactions/{tx_id}/store", dependencies=[Depends(api_user)])
+    async def api_tx_store(tx_id: int, request: Request, conn=Depends(c.get_conn)):
+        """Nome del negozio (e, se indicata, categoria) per tutti i movimenti dello stesso esercente."""
+        from budget.core.categorize.merchants import MerchantError, name_merchant
+        from budget.core.categorize.rules import RuleError
+        from budget.core.transactions import TxError
+
+        body = await _json(request) or {}
+        cat = body.get("category_id")
+        try:
+            with transaction(conn):
+                r = name_merchant(conn, tx_id, str(body.get("store") or ""), int(cat) if cat not in (None, "") else None)
+        except (MerchantError, TxError, RuleError, TypeError, ValueError) as exc:
+            return _err(f"Nome non salvato: {exc}", 400)
+        return {"ok": True, "renamed": r["renamed"], "categorized": r["categorized"],
+                "transaction": _tx_full(conn, tx_id)}
+
+    # ------------------------------------------------------------------ budget
+    @app.get("/api/v1/budgets", dependencies=[Depends(api_user)])
+    def api_budgets(request: Request, month: str | None = None, account: str | None = None,
+                    conn=Depends(c.get_conn)):
+        """Andamento dei budget del mese: gli stessi dati della pagina Budget del sito."""
+        from budget.core.planning.budgets import budget_status
+
+        if month is not None and _valid_month(month) is None:
+            return _err("Mese non valido: usa YYYY-MM.", 400)
+        try:
+            acc_id = _account_id_param(conn, account, c.selected_account(request))
+        except ValueError as exc:
+            return _err(str(exc), 400)
+        month = month or date.today().strftime("%Y-%m")
+        statuses = budget_status(conn, month, acc_id)
+        totals = q.monthly_totals(conn, month, 1, account_id=acc_id)[0]
+        return {
+            "month": month, "account_id": acc_id,
+            "items": [{"budget_id": b.budget_id, "category_id": b.category_id, "category": b.category,
+                       "account": b.account, "limit_cents": b.limit_cents, "spent_cents": b.spent_cents,
+                       "left_cents": b.left_cents, "pct": b.pct, "level": b.level} for b in statuses],
+            "budget_total_cents": sum(b.limit_cents for b in statuses),
+            "spent_total_cents": sum(b.spent_cents for b in statuses),
+            "month_expense_cents": totals.expense_cents,
+            "this_month": date.today().strftime("%Y-%m"),
+        }
 
     @app.get("/api/v1/categories", dependencies=[Depends(api_user)])
     def api_categories(conn=Depends(c.get_conn)):
