@@ -47,9 +47,14 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             Group {
-                if api.isAuthenticated {
+                switch api.authState {
+                case .authenticated:
                     MainTabs()
-                } else {
+                case .checking:
+                    StartupView(message: nil)
+                case .unreachable(let message):
+                    StartupView(message: message)
+                default:
                     LoginView()
                 }
             }
@@ -131,6 +136,42 @@ final class AppLock: ObservableObject {
             failed = !ok
         } catch {
             failed = true
+        }
+    }
+}
+
+/// Schermata di avvio: mentre l'app verifica la sessione (niente campo password se non serve),
+/// oppure quando il server non risponde.
+struct StartupView: View {
+    @EnvironmentObject private var api: APIClient
+    let message: String?
+
+    var body: some View {
+        ZStack {
+            TracciaBackground()
+            VStack(spacing: 16) {
+                Image("Logo").resizable().scaledToFit().frame(width: 76, height: 76)
+                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                Text("traccia").font(.largeTitle.bold())
+                if let message {
+                    Text("Non riesco a raggiungere il server.")
+                        .font(.callout)
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                    Button("Riprova") { Task { await api.refreshSession() } }
+                        .buttonStyle(.glassProminent)
+                    Button("Cambia server o accedi di nuovo") { api.authState = .loggedOut }
+                        .font(.footnote)
+                    Text("Server: \(api.serverURLString)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ProgressView()
+                }
+            }
         }
     }
 }

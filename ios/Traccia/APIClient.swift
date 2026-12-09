@@ -7,6 +7,8 @@ import Foundation
 @MainActor
 final class APIClient: ObservableObject {
     enum AuthState {
+        case checking                       // all'avvio: si sta verificando se la sessione è ancora valida
+        case unreachable(message: String)   // il server non risponde: non si sa se la sessione vale ancora
         case loggedOut
         case needs2FA
         case needsEnrollment(hint: String)
@@ -16,7 +18,7 @@ final class APIClient: ObservableObject {
     static let defaultServerURL = "https://budget-zaballi.duckdns.org"
     private static let serverURLKey = "traccia.serverURL"
 
-    @Published var authState: AuthState = .loggedOut
+    @Published var authState: AuthState = .checking
     @Published var errorMessage: String?
     @Published var isLoading = false
 
@@ -218,13 +220,17 @@ final class APIClient: ObservableObject {
 
     /// Verifica se il cookie di sessione è ancora valido (senza chiedere la password).
     func refreshSession() async {
+        authState = .checking
         do {
             let res: AccountsResponse = try await perform(AccountsResponse.self, path: "/api/v1/accounts")
             accounts = res.accounts
             authState = .authenticated
             await refreshAll()
         } catch {
-            authState = .loggedOut
+            // 401 = sessione scaduta: `perform` ha già riportato al login. Qualsiasi altro errore (rete assente,
+            // server spento) non dice nulla sulla sessione: non si mostra la password, si offre di riprovare.
+            if case .loggedOut = authState { return }
+            authState = .unreachable(message: (error as? APIError)?.message ?? error.localizedDescription)
         }
     }
 
