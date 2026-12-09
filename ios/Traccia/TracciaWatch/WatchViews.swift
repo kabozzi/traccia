@@ -399,3 +399,12 @@ private struct Keypad: View {
         }
     }
 }
+
+#if DEBUG
+// Anteprima in Xcode (Editor › Canvas) con dati finti.
+#Preview("Riquadri") {
+    WatchRootView()
+        .environmentObject(WatchStore.preview)
+        .tint(WatchColors.accent)
+}
+#endif

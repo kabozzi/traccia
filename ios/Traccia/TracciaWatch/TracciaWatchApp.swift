@@ -133,6 +133,13 @@ final class WatchStore: NSObject, ObservableObject, WCSessionDelegate {
 
     #if DEBUG
     /// Dati finti per le prove nel simulatore.
+    /// Stato con dati finti per l'anteprima di Xcode.
+    static var preview: WatchStore {
+        let store = WatchStore()
+        store.snapshot = demo
+        return store
+    }
+
     static let demo = WatchSnapshot(loggedIn: true, updatedAt: Date(), totalCents: 355054, scope: "Banca Demo", month: "2026-12",
                                     incomeCents: 185000, expenseCents: 110850, prevIncomeCents: 194000, prevExpenseCents: 122660,
                                     netCents: 74150,
