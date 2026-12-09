@@ -1,0 +1,296 @@
+import Foundation
+
+/// Client dell'API JSON v1. Sessione = cookie `budget_session` del server
+/// (stesso della dashboard web): URLSession conserva i cookie da sola.
+/// Niente password né codici salvati sul telefono: alla scadenza della
+/// sessione (12 ore, 30 giorni con «resta collegato») si rifà il login.
+@MainActor
+final class APIClient: ObservableObject {
+    enum AuthState {
+        case loggedOut
+        case needs2FA
+        case needsEnrollment(hint: String)
+        case authenticated
+    }
+
+    static let defaultServerURL = "https://budget-zaballi.duckdns.org"
+    private static let serverURLKey = "traccia.serverURL"
+
+    @Published var authState: AuthState = .loggedOut
+    @Published var errorMessage: String?
+    @Published var isLoading = false
+
+    @Published var overview: OverviewResponse?
+    @Published var transactions: [Transaction] = []
+    @Published var transactionsTotal = 0
+    @Published var transactionsHasMore = false
+    @Published var cash: CashResponse?
+    @Published var accounts: [Account] = []
+
+    var isAuthenticated: Bool {
+        if case .authenticated = authState { return true }
+        return false
+    }
+
+    var serverURLString: String {
+        UserDefaults.standard.string(forKey: Self.serverURLKey) ?? Self.defaultServerURL
+    }
+
+    private var baseURL: URL? {
+        var s = serverURLString.trimmingCharacters(in: .whitespaces)
+        while s.hasSuffix("/") { s.removeLast() }
+        return URL(string: s)
+    }
+
+    private let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.httpCookieStorage = HTTPCookieStorage.shared
+        config.httpShouldSetCookies = true
+        config.httpCookieAcceptPolicy = .always
+        return URLSession(configuration: config)
+    }()
+
+    init() {
+        // Se esiste già una sessione valida (cookie), la verifichiamo in silenzio.
+        Task { await refreshSession() }
+    }
+
+    func setServerURL(_ value: String) {
+        let cleaned = value.trimmingCharacters(in: .whitespaces)
+        guard !cleaned.isEmpty, URL(string: cleaned) != nil else { return }
+        UserDefaults.standard.set(cleaned, forKey: Self.serverURLKey)
+        Task { await refreshSession() }
+    }
+
+    // MARK: - Richieste
+
+    private func request(path: String, method: String = "GET",
+                         jsonBody: [String: Any]? = nil) throws -> URLRequest {
+        guard let base = baseURL else { throw APIError("Indirizzo del server non valido.") }
+        let url: URL
+        if path.contains("?") {
+            guard let u = URL(string: path, relativeTo: base) else {
+                throw APIError("Indirizzo del server non valido.")
+            }
+            url = u
+        } else {
+            url = base.appendingPathComponent(path)
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Traccia-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        if let jsonBody {
+            req.httpBody = try JSONSerialization.data(withJSONObject: jsonBody)
+        }
+        return req
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        try JSONDecoder().decode(type, from: data)
+    }
+
+    /// Esegue la richiesta; 401 -> sessione scaduta (torna al login).
+    private func perform<T: Decodable>(_ type: T.Type, path: String, method: String = "GET",
+                                       jsonBody: [String: Any]? = nil) async throws -> T {
+        let req = try request(path: path, method: method, jsonBody: jsonBody)
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse else { throw APIError("Nessuna risposta dal server.") }
+        if http.statusCode == 401 {
+            authState = .loggedOut
+            throw APIError((try? decode(APIErrorBody.self, from: data).error) ?? "Sessione scaduta.")
+        }
+        guard (200...299).contains(http.statusCode) else {
+            let msg = (try? decode(APIErrorBody.self, from: data).error) ?? "Errore \(http.statusCode)."
+            throw APIError(msg)
+        }
+        return try decode(type, from: data)
+    }
+
+    // MARK: - Auth
+
+    func login(password: String) async {
+        errorMessage = nil
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let res: LoginResponse = try await perform(LoginResponse.self,
+                                                       path: "/api/v1/auth/login",
+                                                       method: "POST",
+                                                       jsonBody: ["password": password])
+            switch res.stage {
+            case "password_ok":
+                authState = .needs2FA
+            case "enrolling":
+                authState = .needsEnrollment(hint: res.enrollment_hint
+                    ?? "Configura la 2FA dal sito web, poi accedi dall'app.")
+            default:
+                authState = .loggedOut
+            }
+        } catch {
+            errorMessage = (error as? APIError)?.message ?? error.localizedDescription
+        }
+    }
+
+    func submit2FA(code: String, remember: Bool) async {
+        errorMessage = nil
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let res: TwoFAResponse = try await perform(TwoFAResponse.self,
+                                                       path: "/api/v1/auth/2fa",
+                                                       method: "POST",
+                                                       jsonBody: ["code": code, "remember": remember])
+            guard res.ok else { throw APIError("Codice non valido.") }
+            authState = .authenticated
+            if res.password_weak == true {
+                errorMessage = "Password debole: cambiala dal sito web (Sicurezza)."
+            }
+            await refreshAll()
+        } catch {
+            errorMessage = (error as? APIError)?.message ?? error.localizedDescription
+        }
+    }
+
+    func logout() async {
+        do {
+            _ = try await perform(LogoutResponse.self, path: "/api/v1/auth/logout", method: "POST")
+        } catch {
+            // Anche se il server non risponde, la sessione locale si chiude.
+        }
+        authState = .loggedOut
+        overview = nil
+        transactions = []
+        cash = nil
+    }
+
+    /// Verifica se il cookie di sessione è ancora valido (senza chiedere la password).
+    func refreshSession() async {
+        do {
+            let res: AccountsResponse = try await perform(AccountsResponse.self, path: "/api/v1/accounts")
+            accounts = res.accounts
+            authState = .authenticated
+            await refreshAll()
+        } catch {
+            authState = .loggedOut
+        }
+    }
+
+    // MARK: - Dati MVP 1
+
+    func refreshAll() async {
+        await refreshOverview()
+        await refreshTransactions()
+        await refreshCash()
+    }
+
+    func refreshOverview(month: String? = nil) async {
+        do {
+            var path = "/api/v1/overview"
+            if let month { path += "?month=\(month)" }
+            overview = try await perform(OverviewResponse.self, path: path)
+        } catch {
+            errorMessage = (error as? APIError)?.message ?? error.localizedDescription
+        }
+    }
+
+    func refreshTransactions(month: String? = nil, direction: String? = nil,
+                             query: String? = nil, offset: Int = 0) async {
+        do {
+            var items: [URLQueryItem] = [URLQueryItem(name: "limit", value: "50"),
+                                         URLQueryItem(name: "offset", value: "\(offset)")]
+            if let month { items.append(URLQueryItem(name: "month", value: month)) }
+            if let direction { items.append(URLQueryItem(name: "direction", value: direction)) }
+            if let query, !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
+            var comps = URLComponents(string: "/api/v1/transactions")
+            comps?.queryItems = items
+            let res: TransactionsResponse = try await perform(TransactionsResponse.self,
+                                                              path: comps?.url?.absoluteString ?? "/api/v1/transactions")
+            if offset == 0 {
+                transactions = res.items
+            } else {
+                transactions += res.items
+            }
+            transactionsTotal = res.total
+            transactionsHasMore = res.has_more
+        } catch {
+            errorMessage = (error as? APIError)?.message ?? error.localizedDescription
+        }
+    }
+
+    func refreshCash() async {
+        do {
+            cash = try await perform(CashResponse.self, path: "/api/v1/cash")
+        } catch {
+            errorMessage = (error as? APIError)?.message ?? error.localizedDescription
+        }
+    }
+
+    /// Nuova spesa in contanti. `amountText` es. "12,50".
+    func addCashExpense(amountText: String, text: String, category: String?) async -> Bool {
+        guard let cents = EUR.cents(from: amountText) else {
+            errorMessage = "Importo non valido."
+            return false
+        }
+        errorMessage = nil
+        var entry: [String: Any] = [
+            "v": 1,
+            "id": "ios-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))",
+            "type": "expense",
+            "text": "\(amountText) \(text)".trimmingCharacters(in: .whitespaces),
+            "description": text,
+            "occurred_at": ISO8601DateFormatter().string(from: Date()),
+        ]
+        if let category { entry["category"] = category }
+        do {
+            let res: CashEntryResponse = try await perform(CashEntryResponse.self,
+                                                           path: "/api/v1/cash/entries",
+                                                           method: "POST", jsonBody: entry)
+            guard res.ok else { throw APIError(res.summary) }
+            await refreshCash()
+            await refreshOverview()
+            return true
+        } catch {
+            errorMessage = (error as? APIError)?.message ?? error.localizedDescription
+            return false
+        }
+    }
+
+    /// Riconciliazione: dichiara quanto c'è davvero nel portafoglio.
+    func reconcileCash(amountText: String) async -> Bool {
+        guard EUR.cents(from: amountText) != nil else {
+            errorMessage = "Importo non valido."
+            return false
+        }
+        errorMessage = nil
+        let entry: [String: Any] = [
+            "v": 1,
+            "id": "ios-rec-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))",
+            "type": "reconcile",
+            "amount": amountText,
+            "occurred_at": ISO8601DateFormatter().string(from: Date()),
+        ]
+        do {
+            let res: CashEntryResponse = try await perform(CashEntryResponse.self,
+                                                           path: "/api/v1/cash/entries",
+                                                           method: "POST", jsonBody: entry)
+            guard res.ok else { throw APIError(res.summary) }
+            await refreshCash()
+            await refreshOverview()
+            return true
+        } catch {
+            errorMessage = (error as? APIError)?.message ?? error.localizedDescription
+            return false
+        }
+    }
+}
+
+struct LogoutResponse: Decodable {
+    let ok: Bool
+}
+
+struct APIError: Error, LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
