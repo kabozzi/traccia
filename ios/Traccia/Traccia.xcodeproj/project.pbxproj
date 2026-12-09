@@ -55,7 +55,7 @@
 				200000000000000000000008 /* CashView.swift */,
 				200000000000000000000009 /* Assets.xcassets */,
 			);
-			path = Traccia;
+			name = Traccia;
 			sourceTree = "<group>";
 		};
 		400000000000000000000002 /* Products */ = {

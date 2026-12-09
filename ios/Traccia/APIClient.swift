@@ -228,7 +228,7 @@ final class APIClient: ObservableObject {
 
     /// Nuova spesa in contanti. `amountText` es. "12,50".
     func addCashExpense(amountText: String, text: String, category: String?) async -> Bool {
-        guard let cents = EUR.cents(from: amountText) else {
+        guard EUR.cents(from: amountText) != nil else {
             errorMessage = "Importo non valido."
             return false
         }
