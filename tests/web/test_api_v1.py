@@ -1,4 +1,6 @@
 """API JSON v1 per l'app iOS (MVP 1). Dati INTERAMENTE FINTI (vedi tests/conftest.py)."""
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -25,13 +27,15 @@ def api_login(c: TestClient):
 def test_meta_is_public_and_api_requires_auth(client):
     assert client.get("/api/v1/meta").json() == {
         "app": "traccia", "api": 1, "mvp": 1,
-        "features": ["overview", "transactions", "cash", "budgets", "tx-edit"]}
+        "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank"]}
     for p in ("/api/v1/accounts", "/api/v1/overview", "/api/v1/transactions",
-              "/api/v1/transactions/1", "/api/v1/categories", "/api/v1/cash", "/api/v1/budgets"):
+              "/api/v1/transactions/1", "/api/v1/categories", "/api/v1/cash", "/api/v1/budgets",
+              "/api/v1/report", "/api/v1/bank"):
         r = client.get(p)
         assert r.status_code == 401, (p, r.status_code, r.text)
         assert r.json() == {"error": "sessione scaduta"}
     assert client.post("/api/v1/cash/entries", json={}).status_code == 401
+    assert client.post("/api/v1/bank/sync").status_code == 401
     for p in ("note", "category", "store"):
         assert client.post(f"/api/v1/transactions/1/{p}", json={}).status_code == 401
     assert client.post("/api/v1/auth/logout").status_code == 401
@@ -264,3 +268,63 @@ def test_budgets_same_as_site_page(client):
     page = client.get("/budget?month=2026-03").text
     assert "⚠ 90%" in page and format_eur(it["spent_cents"]) in page and format_eur(it["left_cents"]) in page
     assert client.get("/api/v1/budgets", params={"month": "marzo"}).status_code == 400
+
+
+def test_report_same_as_site_page(client):
+    from budget.core.money import format_eur
+
+    tok = login(client)
+    _import(client, tok)
+    r = client.get("/api/v1/report", params={"month": "2026-03", "months": 3, "account": "1"}).json()
+    assert r["period"] == ["2026-01", "2026-02", "2026-03"] and r["months"] == 3
+    assert r["rows"] and all(len(row["amounts"]) == 3 for row in r["rows"])
+    page = client.get("/report?month=2026-03&months=3").text
+    for row in r["rows"]:
+        assert row["name"] in page and row["amounts"][-1] == row["last"] and row["total"] == sum(row["amounts"])
+        assert format_eur(row["last"], with_symbol=False) in page
+    assert r["col_max"] == max(max(row["amounts"]) for row in r["rows"])
+    assert len(r["split"]) == 3 and r["split"][-1]["month"] == "2026-03"
+    assert r["split"][-1]["total"] == r["split"][-1]["cash"] + r["split"][-1]["electronic"]
+    assert set(r["coverage"]) == {"nodata", "partial_first", "in_progress"}
+    assert client.get("/api/v1/report", params={"months": 99}).json()["months"] == 24      # come sul sito: 2–24
+    assert client.get("/api/v1/report", params={"month": "x"}).status_code == 400
+
+
+def test_bank_state_and_sync_with_fake_bank(client, monkeypatch):
+    """Stato della banca e «Sincronizza ora» dall'app: banca FINTA, nessuna chiamata reale."""
+    from budget.adapters.bank.session_store import MemorySessionStore
+    from budget.core.banking.quota import RecordingClient
+    from tests.core.test_banking import FakeBank
+
+    bank, store = FakeBank(), MemorySessionStore()
+    psu_seen = []
+
+    def fake_client(s, conn=None, source="auto", psu=None):
+        psu_seen.append(psu)
+        return RecordingClient(bank, conn, source) if conn is not None else bank
+    monkeypatch.setattr("budget.adapters.factory.bank_configured", lambda s: True)
+    monkeypatch.setattr("budget.adapters.factory.build_bank_client", fake_client)
+    monkeypatch.setattr("budget.adapters.factory.build_session_store", lambda s: store)
+    monkeypatch.setattr("budget.config.Settings.get",
+                        lambda self, k, d=None: "https://localhost:8766/enablebanking/callback"
+                        if k == "BUDGET_EB_REDIRECT_URL" else self.env.get(k) or d)
+    tok = login(client)
+    assert client.get("/api/v1/bank").json() == {"configured": True, "connections": [], "runs": []}
+    # collegamento fatto dal sito (flusso della banca nel browser), poi stato e sincronizzazione dall'app
+    r = client.post("/banca/collega", data={"csrf": tok}, follow_redirects=True)
+    state = re.search(r'state=([^"&]+)"', r.text).group(1)
+    client.post("/banca/ritorno", data={"csrf": tok,
+                "callback_url": f"https://localhost:8766/enablebanking/callback?code=xyz&state={state}"}, follow_redirects=True)
+    client.post("/banca/storico", data={"csrf": tok, "conferma": "SCARICA"}, follow_redirects=True)
+    b = client.get("/api/v1/bank").json()
+    k = b["connections"][0]
+    assert k["status"] == "active" and k["status_label"] == "attivo" and k["can_sync"] and k["days_left"] > 0
+    assert k["renew_path"].startswith("/banca/rinnova?c=") and k["accounts"][0]["quota"]["quota"] == 4
+    page = client.get("/banca").text
+    assert k["name"] in page and f"{k['days_left']} giorni" in page
+    used = k["accounts"][0]["quota"]["used"]
+    r = client.post("/api/v1/bank/sync").json()
+    assert r["ok"] and "già presenti" in r["message"]
+    assert r["bank"]["connections"][0]["accounts"][0]["quota"]["used"] == used + 2       # saldo + movimenti
+    assert psu_seen[-1] and psu_seen[-1]["Psu-Ip-Address"]                               # utente presente
+    assert r["bank"]["runs"][0]["kind"] == "manual" and r["bank"]["runs"][0]["status"] == "ok"

@@ -73,6 +73,9 @@ struct MainTabs: View {
             Tab("Budget", systemImage: "chart.bar.doc.horizontal", value: 3) {
                 NavigationStack { BudgetView().toolbar { chrome } }
             }
+            Tab("Report", systemImage: "chart.bar", value: 4) {
+                NavigationStack { ReportView().toolbar { chrome } }
+            }
         }
         .sheet(isPresented: $showSettings) {
             SettingsSheet()
@@ -81,7 +84,10 @@ struct MainTabs: View {
         #if DEBUG
         .task {
             let env = APIClient.debugEnv
-            if env["TRACCIA_DEBUG_SHEET"] == "settings" { showSettings = true }
+            if env["TRACCIA_DEBUG_SHEET"] == "settings" {
+                try? await Task.sleep(for: .seconds(5))
+                showSettings = true
+            }
             if let id = env["TRACCIA_DEBUG_TX"].flatMap(Int.init) {
                 tab = 1
                 try? await Task.sleep(for: .seconds(4))
@@ -143,24 +149,37 @@ struct SettingsSheet: View {
     @AppStorage("theme") private var theme = AppTheme.system.rawValue
     @State private var serverURL = ""
     @State private var saved = false
+    @State private var path = NavigationPath()
 
     /// Sezioni che per ora restano sul sito (si aprono nel browser).
     private let siteLinks: [(String, String, String)] = [
         ("Imposta budget", "slider.horizontal.3", "/budget/imposta"), ("Ricorrenze", "repeat", "/ricorrenze"),
-        ("Da rivedere", "checklist", "/da-rivedere"), ("Report", "chart.bar", "/report"),
-        ("Banca", "building.columns", "/banca"), ("Categorie", "square.grid.2x2", "/categorie"),
+        ("Da rivedere", "checklist", "/da-rivedere"), ("Categorie", "square.grid.2x2", "/categorie"),
         ("Regole", "list.bullet.rectangle", "/regole"), ("Importa da Excel", "square.and.arrow.down", "/importa"),
         ("Sicurezza", "lock.shield", "/sicurezza"),
     ]
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Form {
                 Section("Aspetto") {
                     Picker("Tema", selection: $theme) {
                         ForEach(AppTheme.allCases) { t in Text(t.label).tag(t.rawValue) }
                     }
                     .pickerStyle(.segmented)
+                }
+                Section("Conti") {
+                    NavigationLink(value: "bank") {
+                        HStack {
+                            Label("Banca", systemImage: "building.columns")
+                            Spacer()
+                            if let d = api.bank?.connections.first(where: { $0.mode != "enrich" })?.days_left {
+                                Text("consenso: \(d) giorni")
+                                    .font(.caption)
+                                    .foregroundStyle(d <= 7 ? AnyShapeStyle(Palette.warn) : AnyShapeStyle(.secondary))
+                            }
+                        }
+                    }
                 }
                 Section {
                     ForEach(siteLinks, id: \.2) { title, icon, path in
@@ -208,7 +227,14 @@ struct SettingsSheet: View {
                     Button("Fine") { dismiss() }
                 }
             }
+            .navigationDestination(for: String.self) { _ in BankView() }
             .onAppear { serverURL = api.serverURLString }
+            .task {
+                await api.refreshBank()
+                #if DEBUG
+                if APIClient.debugEnv["TRACCIA_DEBUG_PAGE"] == "bank" { path.append("bank") }
+                #endif
+            }
         }
     }
 }

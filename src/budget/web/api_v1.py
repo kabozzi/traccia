@@ -176,7 +176,7 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
     @app.get("/api/v1/meta")
     def meta():
         return {"app": "traccia", "api": 1, "mvp": 1,
-                "features": ["overview", "transactions", "cash", "budgets", "tx-edit"]}
+                "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank"]}
 
     # ------------------------------------------------------------------ auth
     @app.post("/api/v1/auth/login")
@@ -503,6 +503,95 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
             out += [{"id": ch["id"], "label": f"{p['name']} › {ch['name']}",
                      "group": p["name"], "is_parent": False} for ch in p["children"]]
         return {"categories": out}
+
+    # ------------------------------------------------------------------ report
+    @app.get("/api/v1/report", dependencies=[Depends(api_user)])
+    def api_report(request: Request, month: str | None = None, months: int = 6, account: str | None = None,
+                   conn=Depends(c.get_conn)):
+        """Spesa per categoria mese per mese e contanti vs elettronico: gli stessi dati della pagina Report del sito."""
+        if month is not None and _valid_month(month) is None:
+            return _err("Mese non valido: usa YYYY-MM.", 400)
+        try:
+            acc_id = _account_id_param(conn, account, c.selected_account(request))
+        except ValueError as exc:
+            return _err(str(exc), 400)
+        month = month or q.latest_month(conn, acc_id)
+        months = max(2, min(24, months))
+        ms, trend = q.category_trend(conn, month, months, acc_id)
+        cov = q.coverage(conn, ms, acc_id)
+
+        def vs_avg(r) -> int | None:
+            return round((r["last"] - r["average"]) * 100 / r["average"]) if r["average"] else None
+
+        return {
+            "month": month, "months": months, "account_id": acc_id, "period": ms,
+            "coverage": {"nodata": sorted(cov["nodata"]), "partial_first": cov["partial_first"],
+                         "in_progress": cov["in_progress"]},
+            "col_max": max([max(r["months"].values()) for r in trend] + [1]),
+            "rows": [{"category_id": r["category_id"], "name": r["name"],
+                      "amounts": [r["months"][m] for m in ms], "average": r["average"], "avg_months": r["avg_months"],
+                      "total": r["total"], "last": r["last"], "prev": r["prev"] or 0,
+                      "vs_prev": r["vs_prev"], "vs_prev_new": bool(r["vs_prev_new"]), "vs_avg": vs_avg(r)} for r in trend],
+            "split": [{"month": r["month"], "cash": r["cash"], "electronic": r["electronic"], "total": r["total"],
+                       "cash_pct": r["cash_pct"]} for r in q.cash_vs_electronic(conn, month, months)],
+            "months_with_data": q.months_with_data(conn, acc_id),
+        }
+
+    # ------------------------------------------------------------------ banca
+    BANK_STATUS = {"active": "attivo", "pending": "in attesa", "expired": "consenso scaduto",
+                   "revoked": "accesso revocato", "error": "errore"}
+
+    def _local(ts: str | None) -> str | None:
+        if not ts:
+            return None
+        from datetime import timezone
+        return (datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone()
+                .isoformat(timespec="minutes"))
+
+    def _bank_state(conn) -> dict:
+        """Stato dei collegamenti alla banca: gli stessi dati della pagina Banca del sito."""
+        from budget.adapters.factory import bank_configured
+        from budget.services import bank_quota_view
+
+        conns, runs, _gaps = c.bank_view(conn)
+        quota = bank_quota_view(conn, s)
+        return {
+            "configured": bank_configured(s),
+            "connections": [{
+                "id": k["id"], "name": k["aspsp_name"], "mode": k["mode"], "status": k["status"],
+                "status_label": BANK_STATUS.get(k["status"], k["status"]),
+                "valid_until": (k["valid_until"] or "")[:10] or None, "days_left": k["days_left"],
+                "last_sync": _local(k["last_success_sync_at"]), "covered_until": k["last_synced_date"],
+                "last_error": k["last_error"], "enriched": k["enriched"], "enrich_total": k["enrich_total"],
+                "history_pending": k["history_status"] in ("ready", "in_progress"),
+                "can_sync": k["status"] == "active" and k["history_status"] not in ("ready", "in_progress"),
+                "renew_path": f"/banca/rinnova?c={k['id']}",
+                "accounts": [{"id": a["id"], "name": a["name"], "kind": a["kind"], "label": a["label"],
+                              "enabled": bool(a["enabled"]), "quota": quota.get(a["id"])} for a in k["accounts"]],
+            } for k in conns],
+            "runs": [{"kind": r["kind"], "status": r["status"], "started": _local(r["started_at"]),
+                      "tx_new": r["tx_new"], "tx_dup": r["tx_dup"],
+                      "error": ("limite giornaliero di letture della banca raggiunto" if "429" in (r["error"] or "")
+                                else "errore della banca") if r["status"] == "error" else None} for r in runs[:5]],
+        }
+
+    @app.get("/api/v1/bank", dependencies=[Depends(api_user)])
+    def api_bank(conn=Depends(c.get_conn)):
+        return _bank_state(conn)
+
+    @app.post("/api/v1/bank/sync", dependencies=[Depends(api_user)])
+    def api_bank_sync(request: Request, conn=Depends(c.get_conn)):
+        """«Sincronizza ora», come il pulsante del sito: sola lettura dalla banca, chiesta da te (utente presente)."""
+        from budget.adapters.factory import build_notifiers
+        from budget.services import run_bank_sync
+
+        try:
+            psu = {"Psu-Ip-Address": c.client_ip(request), "Psu-User-Agent": ua(request)[:200]}
+            message = run_bank_sync(conn, s, build_notifiers(s), kind="manual", psu=psu)
+            ok = True
+        except Exception as exc:        # l'errore è già registrato in sync_runs
+            message, ok = f"Sincronizzazione non riuscita: {exc}", False
+        return {"ok": ok, "message": message, "bank": _bank_state(conn)}
 
     # ------------------------------------------------------------------ contanti
     @app.get("/api/v1/cash", dependencies=[Depends(api_user)])

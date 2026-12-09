@@ -105,6 +105,19 @@ percorso della sottocategoria. Risposta: `{"ok": true, "status":
 inserimento. Errori di validazione: `400 {"error": "…"}`.
 Non confondere con `POST /api/v1/cash` (Comandi Rapidi, token Bearer).
 
+### `GET /api/v1/report?month=YYYY-MM&months=6&account=<id|all>`
+Pagina Report del sito: `month`, `months` (2–24), `account_id`, `period` (mesi in ordine), `coverage` (`nodata`,
+`partial_first`, `in_progress`), `col_max`, `rows` (`category_id`, `name`, `amounts` uno per mese, `average`,
+`avg_months`, `total`, `last`, `prev`, `vs_prev`, `vs_prev_new`, `vs_avg`), `split` (contanti vs elettronico:
+`month`, `cash`, `electronic`, `total`, `cash_pct`; sempre su tutti i conti).
+
+### `GET /api/v1/bank` e `POST /api/v1/bank/sync`
+Pagina Banca del sito. `GET`: `configured`, `connections` (`id`, `name`, `mode`, `status`, `status_label`,
+`valid_until`, `days_left`, `last_sync`, `covered_until`, `last_error`, `enriched`, `enrich_total`,
+`history_pending`, `can_sync`, `renew_path`, `accounts` con `quota`), `runs` (ultime 5 sincronizzazioni).
+`POST /api/v1/bank/sync` = «Sincronizza ora» (sola lettura dalla banca, con i dati dell'utente presente):
+`{"ok", "message", "bank": {…stato aggiornato…}}`. Il rinnovo del consenso resta sul sito (`renew_path`).
+
 ## Per l'MVP 2 (non ancora implementate)
 
 - `GET /api/v1/review` — movimenti/esercenti da rivedere.

@@ -27,6 +27,8 @@ final class APIClient: ObservableObject {
     @Published var cash: CashResponse?
     @Published var accounts: [Account] = []
     @Published var budgets: BudgetsResponse?
+    @Published var report: ReportResponse?
+    @Published var bank: BankResponse?
     @Published var categories: [CategoryItem] = []
     /// Conto scelto nell'app: nil = quello predefinito del server, "all" = tutti i conti, altrimenti l'id.
     @Published var selectedAccount: String? = UserDefaults.standard.string(forKey: "accountSelection") {
@@ -231,6 +233,7 @@ final class APIClient: ObservableObject {
         await refreshCash()
         await refreshBudgets()
         await refreshCategories()
+        if report != nil { await refreshReport(month: report?.month) }
     }
 
     func refreshBudgets(month: String? = nil) async {
@@ -239,6 +242,38 @@ final class APIClient: ObservableObject {
             budgets = try await perform(BudgetsResponse.self, path: path("/api/v1/budgets", items))
         } catch {
             errorMessage = (error as? APIError)?.message ?? error.localizedDescription
+        }
+    }
+
+    func refreshReport(month: String? = nil, months: Int? = nil) async {
+        do {
+            var items = accountItem
+            if let month { items.append(URLQueryItem(name: "month", value: month)) }
+            items.append(URLQueryItem(name: "months", value: "\(months ?? report?.months ?? 6)"))
+            report = try await perform(ReportResponse.self, path: path("/api/v1/report", items))
+        } catch {
+            errorMessage = (error as? APIError)?.message ?? error.localizedDescription
+        }
+    }
+
+    func refreshBank() async {
+        do {
+            bank = try await perform(BankResponse.self, path: "/api/v1/bank")
+        } catch {
+            errorMessage = (error as? APIError)?.message ?? error.localizedDescription
+        }
+    }
+
+    /// «Sincronizza ora»: sola lettura dalla banca; poi aggiorna tutti i dati dell'app.
+    func syncBank() async -> BankSyncResponse? {
+        do {
+            let res = try await perform(BankSyncResponse.self, path: "/api/v1/bank/sync", method: "POST")
+            if let b = res.bank { bank = b }
+            await refreshAll()
+            return res
+        } catch {
+            errorMessage = (error as? APIError)?.message ?? error.localizedDescription
+            return nil
         }
     }
 

@@ -206,6 +206,102 @@ struct BudgetsResponse: Decodable {
     let this_month: String?
 }
 
+struct ReportRow: Decodable, Identifiable {
+    var id: String { name }
+    let category_id: Int?
+    let name: String
+    let amounts: [Int]            // uno per mese del periodo
+    let average: Int
+    let avg_months: Int
+    let total: Int
+    let last: Int
+    let prev: Int
+    let vs_prev: Int?
+    let vs_prev_new: Bool
+    let vs_avg: Int?
+}
+
+struct ReportResponse: Decodable {
+    struct Coverage: Decodable {
+        let nodata: [String]
+        let partial_first: String?
+        let in_progress: String?
+    }
+    struct Split: Decodable, Identifiable {
+        var id: String { month }
+        let month: String
+        let cash: Int
+        let electronic: Int
+        let total: Int
+        let cash_pct: Int
+    }
+    let month: String
+    let months: Int
+    let account_id: Int?
+    let period: [String]
+    let coverage: Coverage
+    let col_max: Int
+    let rows: [ReportRow]
+    let split: [Split]
+}
+
+struct BankQuota: Decodable {
+    let used: Int
+    let quota: Int
+    let exhausted: Bool
+    let free_at: String?
+    let last_limit: String?
+}
+
+struct BankAccount: Decodable, Identifiable {
+    let id: Int
+    let name: String
+    let kind: String
+    let label: String?
+    let enabled: Bool
+    let quota: BankQuota?
+}
+
+struct BankConnection: Decodable, Identifiable {
+    let id: Int
+    let name: String
+    let mode: String
+    let status: String
+    let status_label: String
+    let valid_until: String?
+    let days_left: Int?
+    let last_sync: String?
+    let covered_until: String?
+    let last_error: String?
+    let enriched: Int
+    let enrich_total: Int
+    let history_pending: Bool
+    let can_sync: Bool
+    let renew_path: String
+    let accounts: [BankAccount]
+}
+
+struct BankRun: Decodable {
+    let kind: String
+    let status: String
+    let started: String?
+    let tx_new: Int
+    let tx_dup: Int
+    let error: String?
+}
+
+struct BankResponse: Decodable {
+    let configured: Bool
+    let connections: [BankConnection]
+    let runs: [BankRun]
+}
+
+struct BankSyncResponse: Decodable {
+    let ok: Bool
+    let message: String
+    let bank: BankResponse?
+}
+
 struct TransactionsResponse: Decodable {
     let total: Int
     let total_cents: Int
@@ -287,6 +383,18 @@ enum EUR {
         f.usesGroupingSeparator = true
         f.minimumGroupingDigits = 1
         return f.string(from: NSNumber(value: value)) ?? "\(Int(value))"
+    }
+
+    /// Importo senza il simbolo dell'euro (tabelle strette): 1.234,56
+    static func plain(cents: Int) -> String {
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "it_IT")
+        f.numberStyle = .decimal
+        f.minimumFractionDigits = 2
+        f.maximumFractionDigits = 2
+        f.usesGroupingSeparator = true
+        f.minimumGroupingDigits = 1
+        return f.string(from: NSNumber(value: Double(cents) / 100)) ?? "\(cents)"
     }
 
     /// Importo con il segno sempre visibile (+1.928,18 €), come sul sito.

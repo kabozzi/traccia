@@ -103,3 +103,12 @@ Senza icona l'app si installa comunque, con l'icona generica.
   via email/iMessage dal server).
 - Widget per la schermata Home e uso offline (oggi serve la connessione
   al server).
+
+## Provare nel simulatore con dati finti
+
+```bash
+.venv/bin/python ios/tools/fake_server.py                      # server di prova su 127.0.0.1:8799, solo dati finti
+ios/tools/shot.sh /tmp/panoramica.png chiaro none              # avvia l'app (build Debug) e salva una schermata
+ios/tools/shot.sh /tmp/report.png scuro none TRACCIA_DEBUG_TAB=4
+```
+L'accesso automatico esiste solo nelle build Debug e solo con le variabili `TRACCIA_DEBUG_*` passate al lancio.
