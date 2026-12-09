@@ -22,7 +22,39 @@
 		100000000000000000000014 /* BankView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000014 /* BankView.swift */; };
 		100000000000000000000015 /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000015 /* ReviewView.swift */; };
 		100000000000000000000016 /* ManageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000016 /* ManageViews.swift */; };
+		100000000000000000000017 /* WatchShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000017 /* WatchShared.swift */; };
+		100000000000000000000018 /* WatchBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000018 /* WatchBridge.swift */; };
+		100000000000000000000019 /* TracciaWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000019 /* TracciaWatchApp.swift */; };
+		100000000000000000000020 /* WatchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000020 /* WatchViews.swift */; };
+		100000000000000000000021 /* WatchShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000017 /* WatchShared.swift */; };
+		100000000000000000000022 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000002 /* Models.swift */; };
+		100000000000000000000023 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000021 /* Assets.xcassets */; };
+		100000000000000000000024 /* TracciaWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 200000000000000000000022 /* TracciaWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		900000000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 600000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 500000000000000000000002;
+			remoteInfo = TracciaWatch;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		300000000000000000000014 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				100000000000000000000024 /* TracciaWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		200000000000000000000001 /* TracciaApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TracciaApp.swift; sourceTree = "<group>"; };
@@ -41,10 +73,23 @@
 		200000000000000000000014 /* BankView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BankView.swift; sourceTree = "<group>"; };
 		200000000000000000000015 /* ReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewView.swift; sourceTree = "<group>"; };
 		200000000000000000000016 /* ManageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManageViews.swift; sourceTree = "<group>"; };
+		200000000000000000000017 /* WatchShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchShared.swift; sourceTree = "<group>"; };
+		200000000000000000000018 /* WatchBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchBridge.swift; sourceTree = "<group>"; };
+		200000000000000000000019 /* TracciaWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TracciaWatchApp.swift; sourceTree = "<group>"; };
+		200000000000000000000020 /* WatchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchViews.swift; sourceTree = "<group>"; };
+		200000000000000000000021 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		200000000000000000000022 /* TracciaWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TracciaWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		300000000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		300000000000000000000012 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -65,6 +110,8 @@
 				200000000000000000000006 /* OverviewView.swift */,
 				200000000000000000000007 /* TransactionsView.swift */,
 				200000000000000000000008 /* CashView.swift */,
+				200000000000000000000017 /* WatchShared.swift */,
+				200000000000000000000018 /* WatchBridge.swift */,
 				200000000000000000000016 /* ManageViews.swift */,
 				200000000000000000000015 /* ReviewView.swift */,
 				200000000000000000000014 /* BankView.swift */,
@@ -80,6 +127,7 @@
 			isa = PBXGroup;
 			children = (
 				200000000000000000000010 /* Traccia.app */,
+				200000000000000000000022 /* TracciaWatch.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -88,8 +136,19 @@
 			isa = PBXGroup;
 			children = (
 				400000000000000000000001 /* Traccia */,
+				400000000000000000000004 /* TracciaWatch */,
 				400000000000000000000002 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		400000000000000000000004 /* TracciaWatch */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000019 /* TracciaWatchApp.swift */,
+				200000000000000000000020 /* WatchViews.swift */,
+				200000000000000000000021 /* Assets.xcassets */,
+			);
+			path = TracciaWatch;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -102,14 +161,33 @@
 				300000000000000000000002 /* Sources */,
 				300000000000000000000001 /* Frameworks */,
 				300000000000000000000003 /* Resources */,
+				300000000000000000000014 /* Embed Watch Content */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				900000000000000000000002 /* PBXTargetDependency */,
+			);
+			name = Traccia;
+			productName = Traccia;
+			productReference = 200000000000000000000010 /* Traccia.app */;
+			productType = "com.apple.product-type.application";
+		};
+		500000000000000000000002 /* TracciaWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 700000000000000000000003 /* Build configuration list for PBXNativeTarget "TracciaWatch" */;
+			buildPhases = (
+				300000000000000000000011 /* Sources */,
+				300000000000000000000012 /* Frameworks */,
+				300000000000000000000013 /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
-			name = Traccia;
-			productName = Traccia;
-			productReference = 200000000000000000000010 /* Traccia.app */;
+			name = TracciaWatch;
+			productName = TracciaWatch;
+			productReference = 200000000000000000000022 /* TracciaWatch.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -123,6 +201,9 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					500000000000000000000001 = {
+						CreatedOnToolsVersion = 26.0;
+					};
+					500000000000000000000002 = {
 						CreatedOnToolsVersion = 26.0;
 					};
 				};
@@ -141,9 +222,18 @@
 			projectRoot = "";
 			targets = (
 				500000000000000000000001 /* Traccia */,
+				500000000000000000000002 /* TracciaWatch */,
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXTargetDependency section */
+		900000000000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 500000000000000000000002 /* TracciaWatch */;
+			targetProxy = 900000000000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXResourcesBuildPhase section */
 		300000000000000000000003 /* Resources */ = {
@@ -151,6 +241,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				100000000000000000000009 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		300000000000000000000013 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000023 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -169,12 +267,25 @@
 				100000000000000000000006 /* OverviewView.swift in Sources */,
 				100000000000000000000007 /* TransactionsView.swift in Sources */,
 				100000000000000000000008 /* CashView.swift in Sources */,
+				100000000000000000000017 /* WatchShared.swift in Sources */,
+				100000000000000000000018 /* WatchBridge.swift in Sources */,
 				100000000000000000000016 /* ManageViews.swift in Sources */,
 				100000000000000000000015 /* ReviewView.swift in Sources */,
 				100000000000000000000014 /* BankView.swift in Sources */,
 				100000000000000000000013 /* ReportView.swift in Sources */,
 				100000000000000000000012 /* BudgetView.swift in Sources */,
 				100000000000000000000011 /* TransactionDetailView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		300000000000000000000011 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000019 /* TracciaWatchApp.swift in Sources */,
+				100000000000000000000020 /* WatchViews.swift in Sources */,
+				100000000000000000000021 /* WatchShared.swift in Sources */,
+				100000000000000000000022 /* Models.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -343,6 +454,62 @@
 			};
 			name = Release;
 		};
+		800000000000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = traccia;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKApplication = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = it.kabozzi.traccia;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = it.kabozzi.traccia.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Debug;
+		};
+		800000000000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = traccia;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKApplication = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = it.kabozzi.traccia;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = it.kabozzi.traccia.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -360,6 +527,15 @@
 			buildConfigurations = (
 				800000000000000000000003 /* Debug */,
 				800000000000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		700000000000000000000003 /* Build configuration list for PBXNativeTarget "TracciaWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				800000000000000000000005 /* Debug */,
+				800000000000000000000006 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

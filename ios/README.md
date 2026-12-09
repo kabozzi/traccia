@@ -120,3 +120,27 @@ ogni volta che torna in primo piano; se il volto non viene riconosciuto vale il 
 locale in più: la sessione sul server resta quella di sempre (password + codice 2FA, 30 giorni con «Resta
 collegato»), quindi password e codice servono solo quando la sessione scade. Nel simulatore:
 `TRACCIA_DEBUG_LOCK=real` con la biometria registrata (`notifyutil -p com.apple.BiometricKit_Sim.pearl.match`).
+
+## Apple Watch
+
+Nello stesso progetto c'è il target **TracciaWatch** (watchOS 26, cartella
+`Traccia/TracciaWatch/`), incluso nell'app iPhone: installando l'app sul
+telefono arriva anche sull'orologio abbinato.
+
+- **Nessun accesso sull'orologio**: niente password, 2FA o collegamento al
+  server. L'iPhone fa da ponte con WatchConnectivity (`WatchBridge.swift`):
+  manda un riepilogo dei dati che l'app ha già scaricato (`WatchShared.swift`)
+  e salva per conto dell'orologio le spese in contanti.
+- **Cosa mostra**: saldo totale e movimenti da rivedere; entrate, uscite
+  (con il mese scorso) e risparmio del mese; budget della categoria con più
+  spesa; pulsante «+» per una spesa in contanti (importo, descrizione,
+  categoria). Se l'iPhone non è raggiungibile la spesa resta in coda e parte
+  da sola.
+- **Prove nel simulatore** (solo build di debug, dati finti):
+  `TRACCIA_WATCH_DEMO=1` riempie le schermate, `TRACCIA_WATCH_PAGE=0..2`,
+  `TRACCIA_WATCH_SHEET=1|filled|keypad`; `TRACCIA_WATCH_SEND="3,50|caffè"`
+  manda una spesa attraverso l'iPhone simulato abbinato (con
+  `tools/fake_server.py`). L'app Watch va installata sul simulatore **dopo**
+  aver abbinato i due simulatori (`xcrun simctl pair`).
+- Build senza firma:
+  `xcodebuild -scheme TracciaWatch -destination 'generic/platform=watchOS' CODE_SIGNING_ALLOWED=NO build`

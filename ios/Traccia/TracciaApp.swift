@@ -6,7 +6,15 @@ import SwiftUI
 /// con l'API JSON v1 del server (vedi docs/api-v1.md).
 @main
 struct TracciaApp: App {
-    @StateObject private var api = APIClient()
+    @StateObject private var api: APIClient
+    /// Ponte con l'Apple Watch: attivo dall'avvio, così l'orologio può chiedere dati anche con l'app in sottofondo.
+    @StateObject private var watch: WatchBridge
+
+    init() {
+        let client = APIClient()
+        _api = StateObject(wrappedValue: client)
+        _watch = StateObject(wrappedValue: WatchBridge(api: client))
+    }
 
     var body: some Scene {
         WindowGroup {

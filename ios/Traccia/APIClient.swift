@@ -237,6 +237,7 @@ final class APIClient: ObservableObject {
     // MARK: - Dati MVP 1
 
     func refreshAll() async {
+        if let res = try? await perform(AccountsResponse.self, path: "/api/v1/accounts") { accounts = res.accounts }
         await refreshOverview()
         await refreshTransactions()
         await refreshCash()
@@ -453,7 +454,7 @@ final class APIClient: ObservableObject {
     }
 
     /// Nuova spesa in contanti. `amountText` es. "12,50".
-    func addCashExpense(amountText: String, text: String, category: String?) async -> Bool {
+    func addCashExpense(amountText: String, text: String, category: String?, entryId: String? = nil) async -> Bool {
         guard EUR.cents(from: amountText) != nil else {
             errorMessage = "Importo non valido."
             return false
@@ -461,7 +462,8 @@ final class APIClient: ObservableObject {
         errorMessage = nil
         var entry: [String: Any] = [
             "v": 1,
-            "id": "ios-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))",
+            // stesso id = stessa voce: se una spesa dall'orologio arriva due volte il server la salva una volta sola
+            "id": entryId ?? "ios-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))",
             "type": "expense",
             "text": "\(amountText) \(text)".trimmingCharacters(in: .whitespaces),
             "description": text,
