@@ -1,0 +1,2 @@
+# lo spot non serve sul server: resta fuori dalla pubblicazione sulla VM (git archive)
+promo export-ignore
