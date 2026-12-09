@@ -176,7 +176,7 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
     @app.get("/api/v1/meta")
     def meta():
         return {"app": "traccia", "api": 1, "mvp": 1,
-                "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank"]}
+                "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank", "manage"]}
 
     # ------------------------------------------------------------------ auth
     @app.post("/api/v1/auth/login")
@@ -371,7 +371,8 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
     def api_transactions(request: Request, month: str | None = None, account: str | None = None,
                          category: str | None = None, q_: str | None = Query(None, alias="q"),
                          direction: str | None = None, sort: str = "data", dir: str = "desc",
-                         limit: int = 50, offset: int = 0, conn=Depends(c.get_conn)):
+                         limit: int = 50, offset: int = 0, review: str | None = None,
+                         conn=Depends(c.get_conn)):
         if month is not None and month != "" and _valid_month(month) is None:
             return _err("Mese non valido: usa YYYY-MM.", 400)
         if direction not in (None, "", "in", "out"):
@@ -390,7 +391,7 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
                 return _err("category non valido.", 400)
             cat_id = int(category)
         f = {"month": month or None, "account_id": acc_id, "category_id": cat_id,
-             "q": (q_ or "").strip() or None, "review_only": False,
+             "q": (q_ or "").strip() or None, "review_only": review in ("1", "true"),
              "direction": {"in": "in", "out": "out"}.get(direction or "")}
         total_n, total_sum = q.count_transactions(conn, **f)
         rows = q.list_transactions(conn, limit=limit, offset=offset, sort=sort,
@@ -639,3 +640,9 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
         return {"ok": True, "status": res.status, "summary": res.summary,
                 "needs_review": res.needs_review, "transaction_id": res.transaction_id,
                 "reconciliation_id": res.reconciliation.id if res.reconciliation else None}
+
+    # Sezioni di gestione (budget, ricorrenze, da rivedere, categorie, regole, import): modulo a parte.
+    from budget.web import api_v1_manage
+
+    api_v1_manage.register(app, c, api_user=api_user, json_body=_json, err=_err,
+                           account_param=_account_id_param, valid_month=_valid_month)

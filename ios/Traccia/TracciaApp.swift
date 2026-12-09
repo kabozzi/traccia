@@ -61,19 +61,19 @@ struct MainTabs: View {
     var body: some View {
         // Ogni scheda ha la sua pila di navigazione: selettore del conto, ingranaggio e pagine di dettaglio.
         TabView(selection: $tab) {
-            Tab("Panoramica", systemImage: "square.grid.2x2", value: 0) {
+            Tab("Panoramica", image: "tab-dashboard", value: 0) {
                 NavigationStack { OverviewView().toolbar { chrome } }
             }
-            Tab("Movimenti", systemImage: "receipt", value: 1) {
+            Tab("Movimenti", image: "tab-receipt-long", value: 1) {
                 NavigationStack(path: $movementsPath) { TransactionsView().toolbar { chrome } }
             }
-            Tab("Contanti", systemImage: "banknote", value: 2) {
+            Tab("Contanti", image: "tab-payments", value: 2) {
                 NavigationStack { CashView().toolbar { chrome } }
             }
-            Tab("Budget", systemImage: "chart.bar.doc.horizontal", value: 3) {
+            Tab("Budget", image: "tab-savings", value: 3) {
                 NavigationStack { BudgetView().toolbar { chrome } }
             }
-            Tab("Report", systemImage: "chart.bar", value: 4) {
+            Tab("Report", image: "tab-bar-chart", value: 4) {
                 NavigationStack { ReportView().toolbar { chrome } }
             }
         }
@@ -151,14 +151,6 @@ struct SettingsSheet: View {
     @State private var saved = false
     @State private var path = NavigationPath()
 
-    /// Sezioni che per ora restano sul sito (si aprono nel browser).
-    private let siteLinks: [(String, String, String)] = [
-        ("Imposta budget", "slider.horizontal.3", "/budget/imposta"), ("Ricorrenze", "repeat", "/ricorrenze"),
-        ("Da rivedere", "checklist", "/da-rivedere"), ("Categorie", "square.grid.2x2", "/categorie"),
-        ("Regole", "list.bullet.rectangle", "/regole"), ("Importa da Excel", "square.and.arrow.down", "/importa"),
-        ("Sicurezza", "lock.shield", "/sicurezza"),
-    ]
-
     var body: some View {
         NavigationStack(path: $path) {
             Form {
@@ -168,35 +160,36 @@ struct SettingsSheet: View {
                     }
                     .pickerStyle(.segmented)
                 }
-                Section("Conti") {
-                    NavigationLink(value: "bank") {
-                        HStack {
-                            Label("Banca", systemImage: "building.columns")
-                            Spacer()
-                            if let d = api.bank?.connections.first(where: { $0.mode != "enrich" })?.days_left {
-                                Text("consenso: \(d) giorni")
-                                    .font(.caption)
-                                    .foregroundStyle(d <= 7 ? AnyShapeStyle(Palette.warn) : AnyShapeStyle(.secondary))
+                Section("Gestione") {
+                    ForEach([ManageRoute.review, .budgetSet, .recurring, .bank, .categories, .rules, .importFile], id: \.self) { route in
+                        NavigationLink(value: route) {
+                            HStack {
+                                Label(route.title, systemImage: route.icon)
+                                Spacer()
+                                if route == .bank, let d = api.bank?.connections.first(where: { $0.mode != "enrich" })?.days_left {
+                                    Text("consenso: \(d) giorni")
+                                        .font(.caption)
+                                        .foregroundStyle(d <= 7 ? AnyShapeStyle(Palette.warn) : AnyShapeStyle(.secondary))
+                                }
+                                if route == .review, let n = api.overview?.review_count, n > 0 {
+                                    Text("\(n)").font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
                 }
                 Section {
-                    ForEach(siteLinks, id: \.2) { title, icon, path in
-                        if let url = api.webURL(path) {
-                            Link(destination: url) {
-                                HStack {
-                                    Label(title, systemImage: icon)
-                                    Spacer()
-                                    Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
-                                }
+                    if let url = api.webURL("/sicurezza") {
+                        Link(destination: url) {
+                            HStack {
+                                Label("Sicurezza", systemImage: "lock.shield")
+                                Spacer()
+                                Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
-                } header: {
-                    Text("Sul sito")
                 } footer: {
-                    Text("Queste sezioni si aprono nel browser: non sono ancora nell'app.")
+                    Text("Password, verifica in due passaggi e sessioni si gestiscono dal sito.")
                 }
                 Section("Server") {
                     TextField("Indirizzo del server", text: $serverURL)
@@ -227,12 +220,12 @@ struct SettingsSheet: View {
                     Button("Fine") { dismiss() }
                 }
             }
-            .navigationDestination(for: String.self) { _ in BankView() }
+            .tracciaDestinations()
             .onAppear { serverURL = api.serverURLString }
             .task {
                 await api.refreshBank()
                 #if DEBUG
-                if APIClient.debugEnv["TRACCIA_DEBUG_PAGE"] == "bank" { path.append("bank") }
+                if let r = APIClient.debugEnv["TRACCIA_DEBUG_PAGE"].flatMap(ManageRoute.init(rawValue:)) { path.append(r) }
                 #endif
             }
         }

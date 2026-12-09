@@ -215,14 +215,12 @@ struct OverviewView: View {
                 }
                 .buttonStyle(.plain)
             }
-            if let url = api.webURL("/da-rivedere") {
-                Link(destination: url) {
-                    SmallTile(label: "Da rivedere", value: "\(o.review_count)") {
-                        Text("movimenti da confermare →")
-                    }
+            NavigationLink(value: ManageRoute.review) {
+                SmallTile(label: "Da rivedere", value: "\(o.review_count)") {
+                    Text("movimenti da confermare →")
                 }
-                .buttonStyle(.plain)
             }
+            .buttonStyle(.plain)
         }
         .sheet(isPresented: $showForecastCalc) {
             if let f = o.forecast { ForecastSheet(forecast: f).environmentObject(api) }

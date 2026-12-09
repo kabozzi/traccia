@@ -27,15 +27,22 @@ def api_login(c: TestClient):
 def test_meta_is_public_and_api_requires_auth(client):
     assert client.get("/api/v1/meta").json() == {
         "app": "traccia", "api": 1, "mvp": 1,
-        "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank"]}
+        "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank", "manage"]}
     for p in ("/api/v1/accounts", "/api/v1/overview", "/api/v1/transactions",
               "/api/v1/transactions/1", "/api/v1/categories", "/api/v1/cash", "/api/v1/budgets",
-              "/api/v1/report", "/api/v1/bank"):
+              "/api/v1/report", "/api/v1/bank", "/api/v1/budgets/settings", "/api/v1/recurring", "/api/v1/review",
+              "/api/v1/categories/tree", "/api/v1/rules", "/api/v1/import"):
         r = client.get(p)
         assert r.status_code == 401, (p, r.status_code, r.text)
         assert r.json() == {"error": "sessione scaduta"}
     assert client.post("/api/v1/cash/entries", json={}).status_code == 401
     assert client.post("/api/v1/bank/sync").status_code == 401
+    for p in ("/api/v1/budgets", "/api/v1/recurring/refresh", "/api/v1/recurring/1", "/api/v1/review/merchant",
+              "/api/v1/review/confirm", "/api/v1/review/confirm-confident", "/api/v1/categories", "/api/v1/categories/1",
+              "/api/v1/rules", "/api/v1/rules/apply", "/api/v1/rules/1", "/api/v1/import/confirm", "/api/v1/import/cancel"):
+        assert client.post(p, json={}).status_code == 401, p
+    assert client.post("/api/v1/import/preview", data={"account": "MPS"},
+                       files={"file": ("x.xlsx", b"x", "application/octet-stream")}).status_code == 401
     for p in ("note", "category", "store"):
         assert client.post(f"/api/v1/transactions/1/{p}", json={}).status_code == 401
     assert client.post("/api/v1/auth/logout").status_code == 401
@@ -328,3 +335,147 @@ def test_bank_state_and_sync_with_fake_bank(client, monkeypatch):
     assert r["bank"]["connections"][0]["accounts"][0]["quota"]["used"] == used + 2       # saldo + movimenti
     assert psu_seen[-1] and psu_seen[-1]["Psu-Ip-Address"]                               # utente presente
     assert r["bank"]["runs"][0]["kind"] == "manual" and r["bank"]["runs"][0]["status"] == "ok"
+
+
+def test_manage_budget_settings_and_set(client):
+    tok = login(client)
+    _import(client, tok)
+    rows = client.get("/api/v1/budgets/settings", params={"month": "2026-03"}).json()["rows"]
+    spesa = next(r for r in rows if r["name"] == "Spesa alimentare" and r["is_parent"])
+    assert spesa["limit_cents"] is None and all(r["name"] != "Entrate" for r in rows)       # solo categorie di spesa
+    r = client.post("/api/v1/budgets", json={"category_id": spesa["category_id"], "amount": "50", "valid_from": "2026-03"})
+    assert r.json() == {"ok": True, "message": "Budget impostato: 50,00 € al mese."}
+    rows = client.get("/api/v1/budgets/settings", params={"month": "2026-03"}).json()["rows"]
+    assert next(x for x in rows if x["category_id"] == spesa["category_id"])["limit_cents"] == 5000
+    assert "50,00" in client.get("/budget/imposta?month=2026-03").text                   # si vede anche sul sito
+    r = client.post("/api/v1/budgets", json={"category_id": spesa["category_id"], "amount": "", "valid_from": "2026-03"})
+    assert r.json()["message"] == "Budget rimosso da questo mese."
+    assert client.post("/api/v1/budgets", json={"category_id": spesa["category_id"], "amount": "abc", "valid_from": "2026-03"}).status_code == 400
+    assert client.post("/api/v1/budgets", json={"category_id": spesa["category_id"], "amount": "5", "valid_from": "boh"}).status_code == 400
+
+
+def test_manage_recurring(client):
+    from datetime import date
+    from budget.core.db.connection import connect, transaction
+    from tests.core.test_planning import tx
+
+    login(client)
+    today = date.today()
+    conn = connect(client.app.state.settings.db_path)
+    with transaction(conn):
+        for k in range(1, 5):          # stesso addebito per quattro mesi: una ricorrenza
+            i = today.year * 12 + today.month - 1 - k
+            tx(conn, date(i // 12, i % 12 + 1, 10).isoformat(), -2990, "Abbonamento Finto", "tempo-libero/abbonamenti-digitali")
+    conn.close()
+    r = client.post("/api/v1/recurring/refresh").json()
+    assert r["ok"] and "nuove ricorrenze proposte" in r["message"] and r["rows"]
+    row = r["rows"][0]
+    assert row["name"] == "Abbonamento Finto" and row["status"] == "proposed" and row["cadence"] == "mensile"
+    assert row["amount_cents"] == -2990 and len(row["history"]) == 4
+    assert "Abbonamento Finto" in client.get("/ricorrenze").text
+    r = client.post(f"/api/v1/recurring/{row['id']}", json={"status": "confirmed"}).json()
+    assert r["rows"][0]["status"] == "confirmed"
+    assert client.post(f"/api/v1/recurring/{row['id']}", json={"status": "boh"}).status_code == 400
+    assert client.get("/api/v1/recurring").json()["upcoming"][0]["name"] == "Abbonamento Finto"
+
+
+def test_manage_review_by_merchant(client):
+    from budget.core.categorize.engine import save_ai_proposal
+    from budget.core.db.connection import connect, transaction
+
+    tok = login(client)
+    _import(client, tok)
+    r = client.get("/api/v1/review").json()
+    keys = [g["key"] for g in r["groups"]]
+    assert "NEGOZIO SCONOSCIUTO XYZ" in keys and r["total"] == len(keys) and r["confident"] == 0 and r["tx_total"] >= 1
+    g = next(g for g in r["groups"] if g["key"] == "NEGOZIO SCONOSCIUTO XYZ")
+    assert g["count"] == 1 and g["total_cents"] == -2000 and not g["has_proposal"] and "Negozio Sconosciuto" in g["sample"]
+    # elenco «per movimento»
+    per_tx = client.get("/api/v1/transactions", params={"review": "1"}).json()
+    assert per_tx["total"] == r["tx_total"] and all(i["needs_review"] for i in per_tx["items"])
+    cats = [c for c in client.get("/api/v1/categories").json()["categories"] if not c["is_parent"]]
+    sup = next(c for c in cats if c["label"] == "Spesa alimentare › Supermercato")
+    # proposta in attesa: mai applicata finché non la confermi; poi conferma delle sicure
+    conn = connect(client.app.state.settings.db_path)
+    with transaction(conn):
+        save_ai_proposal(conn, "NEGOZIO SCONOSCIUTO XYZ", brand="Bottega Finta", activity="alimentari", category_id=sup["id"],
+                         ai_category="x", confidence=0.95, reason="motivo finto",
+                         sources_json='["https://esempio.invalid/fonte", "javascript:alert(1)"]', grounded=True)
+    conn.close()
+    r = client.get("/api/v1/review").json()
+    g = r["groups"][0]
+    assert g["key"] == "NEGOZIO SCONOSCIUTO XYZ" and g["has_proposal"] and g["confidence"] == 0.95 and r["confident"] == 1
+    assert g["sources"] == ["https://esempio.invalid/fonte"] and g["proposal_category"] == "Spesa alimentare › Supermercato"
+    out = client.post("/api/v1/review/confirm-confident").json()
+    assert out["confirmed"] == 1 and out["applied"] == 1
+    assert "NEGOZIO SCONOSCIUTO XYZ" not in [x["key"] for x in client.get("/api/v1/review").json()["groups"]]
+    # scelta tua per un altro esercente
+    other = client.get("/api/v1/review").json()["groups"][0]
+    out = client.post("/api/v1/review/merchant", json={"key": other["key"], "category_id": sup["id"], "brand": " Nome  Finto "}).json()
+    assert out["ok"] and out["applied"] >= 1 and "«Nome Finto»" in out["message"]
+    assert client.post("/api/v1/review/merchant", json={"key": "X"}).status_code == 400
+    assert client.post("/api/v1/review/confirm", json={"key": "NESSUNA"}).status_code == 400
+
+
+def test_manage_categories_and_rules(client):
+    tok = login(client)
+    _import(client, tok)
+    tree = client.get("/api/v1/categories/tree").json()["tree"]
+    spesa = next(p for p in tree if p["name"] == "Spesa alimentare")
+    assert spesa["children"] and any(p["is_system"] for p in tree) and any(ch["count"] > 0 for ch in spesa["children"])
+    r = client.post("/api/v1/categories", json={"name": " Enoteca finta ", "parent_id": spesa["id"]}).json()
+    new = next(ch for p in r["tree"] if p["id"] == spesa["id"] for ch in p["children"] if ch["name"] == "Enoteca finta")
+    assert "Enoteca finta" in client.get("/categorie").text
+    assert client.post("/api/v1/categories", json={"name": "Enoteca finta", "parent_id": spesa["id"]}).status_code == 400   # doppione
+    r = client.post(f"/api/v1/categories/{new['id']}", json={"action": "rename", "name": "Enoteca"}).json()
+    assert r["ok"]
+    r = client.post(f"/api/v1/categories/{new['id']}", json={"action": "toggle"}).json()
+    assert not next(ch for p in r["tree"] if p["id"] == spesa["id"] for ch in p["children"] if ch["id"] == new["id"])["is_active"]
+    system = next(p for p in tree if p["is_system"])
+    assert client.post(f"/api/v1/categories/{system['id']}", json={"action": "toggle"}).status_code == 400
+
+    rules = client.get("/api/v1/rules").json()
+    assert rules["rules"] and {f["value"] for f in rules["fields"]} == {"description", "merchant", "counterparty", "bank_category"}
+    cats = [c for c in client.get("/api/v1/categories").json()["categories"] if not c["is_parent"]]
+    hobby = next(c for c in cats if c["label"] == "Tempo libero › Hobby")
+    r = client.post("/api/v1/rules", json={"field": "merchant", "match_type": "contains", "pattern": "sconosciuto",
+                                           "category_id": hobby["id"], "direction": "out"}).json()
+    assert r["message"] == "Regola creata e applicata a 1 movimenti."
+    mine = next(x for x in r["rules"] if x["pattern"] == "sconosciuto")
+    assert mine["origin_label"] == "tua" and mine["category"] == "Tempo libero › Hobby" and mine["enabled"]
+    assert "sconosciuto" in client.get("/regole").text
+    assert client.post("/api/v1/rules", json={"field": "boh", "match_type": "contains", "pattern": "x",
+                                              "category_id": hobby["id"]}).status_code == 400
+    assert client.post("/api/v1/rules/apply", json={"dry_run": True}).json()["dry_run"] is True
+    r = client.post(f"/api/v1/rules/{mine['id']}", json={"action": "toggle"}).json()
+    assert not next(x for x in r["rules"] if x["id"] == mine["id"])["enabled"]
+    r = client.post(f"/api/v1/rules/{mine['id']}", json={"action": "delete"}).json()
+    assert all(x["id"] != mine["id"] for x in r["rules"])
+    assert client.post(f"/api/v1/rules/{mine['id']}", json={"action": "delete"}).status_code == 404
+    assert client.post("/api/v1/rules/apply", json={}).json()["dry_run"] is False
+
+
+def test_manage_import_preview_confirm(client):
+    from tests.conftest import build_mps_xlsx
+
+    login(client)
+    info = client.get("/api/v1/import").json()
+    assert "MPS" in info["accounts"] and info["batches"] == []
+    data = build_mps_xlsx()
+    f = {"file": ("movimenti.xlsx", data, "application/octet-stream")}
+    r = client.post("/api/v1/import/preview", data={"account": "MPS"}, files=f).json()
+    assert r["ok"] and r["report"]["rows_new"] == 8 and len(r["new_rows"]) >= 8 and len(r["token"]) == 64
+    assert client.get("/api/v1/transactions").json()["total"] == 0                       # anteprima: nulla salvato
+    out = client.post("/api/v1/import/confirm", json={"token": r["token"]}).json()
+    assert out["ok"] and out["report"]["rows_new"] == 8 and "Importati 8 movimenti" in out["message"]
+    assert client.get("/api/v1/transactions").json()["total"] >= 8
+    assert client.post("/api/v1/import/confirm", json={"token": r["token"]}).status_code == 400    # già consumato
+    again = client.post("/api/v1/import/preview", data={"account": "MPS"}, files=f).json()
+    assert again["report"]["rows_new"] == 0 and again["report"]["rows_duplicate"] == 8        # niente doppioni
+    assert client.post("/api/v1/import/cancel", json={"token": again["token"]}).json() == {"ok": True}
+    assert client.post("/api/v1/import/confirm", json={"token": again["token"]}).status_code == 400
+    assert client.post("/api/v1/import/confirm", json={"token": "../../etc/passwd"}).status_code == 400
+    bad = client.post("/api/v1/import/preview", data={"account": "MPS"},
+                      files={"file": ("x.xlsx", b"non un excel", "application/octet-stream")})
+    assert bad.status_code == 400 and "Import non possibile" in bad.json()["error"]
+    assert client.get("/api/v1/import").json()["batches"][0]["rows_new"] == 8

@@ -20,6 +20,8 @@
 		100000000000000000000012 /* BudgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000012 /* BudgetView.swift */; };
 		100000000000000000000013 /* ReportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000013 /* ReportView.swift */; };
 		100000000000000000000014 /* BankView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000014 /* BankView.swift */; };
+		100000000000000000000015 /* ReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000015 /* ReviewView.swift */; };
+		100000000000000000000016 /* ManageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000016 /* ManageViews.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -37,6 +39,8 @@
 		200000000000000000000012 /* BudgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetView.swift; sourceTree = "<group>"; };
 		200000000000000000000013 /* ReportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportView.swift; sourceTree = "<group>"; };
 		200000000000000000000014 /* BankView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BankView.swift; sourceTree = "<group>"; };
+		200000000000000000000015 /* ReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewView.swift; sourceTree = "<group>"; };
+		200000000000000000000016 /* ManageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManageViews.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -61,6 +65,8 @@
 				200000000000000000000006 /* OverviewView.swift */,
 				200000000000000000000007 /* TransactionsView.swift */,
 				200000000000000000000008 /* CashView.swift */,
+				200000000000000000000016 /* ManageViews.swift */,
+				200000000000000000000015 /* ReviewView.swift */,
 				200000000000000000000014 /* BankView.swift */,
 				200000000000000000000013 /* ReportView.swift */,
 				200000000000000000000012 /* BudgetView.swift */,
@@ -163,6 +169,8 @@
 				100000000000000000000006 /* OverviewView.swift in Sources */,
 				100000000000000000000007 /* TransactionsView.swift in Sources */,
 				100000000000000000000008 /* CashView.swift in Sources */,
+				100000000000000000000016 /* ManageViews.swift in Sources */,
+				100000000000000000000015 /* ReviewView.swift in Sources */,
 				100000000000000000000014 /* BankView.swift in Sources */,
 				100000000000000000000013 /* ReportView.swift in Sources */,
 				100000000000000000000012 /* BudgetView.swift in Sources */,

@@ -17,6 +17,7 @@ import budget.adapters.factory as factory
 from budget.config import load_settings
 from budget.core.categorize import engine
 from budget.core.db.connection import connect, transaction
+from budget.core.planning import recurring as rec
 from budget.core.planning.budgets import set_budget
 from budget.core.security import totp
 from budget.web.app import create_app
@@ -84,6 +85,16 @@ with transaction(conn):
                  " VALUES (?, 'daily', ?, ?, 'ok', 3, 12, 0, 1, ?)", (cid, today.isoformat(), today.isoformat(), now))
     conn.execute("INSERT INTO bank_requests(at, account_uid, endpoint, status, source) VALUES (?, 'uid-finto','balances','ok','auto'),"
                  " (?, 'uid-finto','transactions','ok','auto')", (now, now))
+    rec.refresh(conn)                                   # ricorrenze proposte dai movimenti finti
+    key = conn.execute("SELECT merchant_key FROM transactions WHERE id=?", (review,)).fetchone()[0]
+    cat = conn.execute("SELECT id FROM categories WHERE slug='spesa-alimentare/negozi-e-mercato'").fetchone()[0]
+    engine.save_ai_proposal(conn, key, brand="Forno Aurora", activity="panetteria", category_id=cat, ai_category="Spesa alimentare › Negozi e mercato",
+                            confidence=0.93, reason="Il nome corrisponde a una panetteria (dato finto).",
+                            sources_json='["https://esempio.invalid/a"]', grounded=True)
+    for j in range(2):                                  # altri movimenti da rivedere, senza proposta
+        i = tx(conn, date(y, m, min(today.day, 3 + j)).isoformat(), -1990 - j * 500, "GAMMA SERVIZI 4471", None)
+        conn.execute("UPDATE transactions SET needs_review=1, bank_category='Addebito Incasso Direct Debit' WHERE id=?", (i,))
+        engine.refresh_key(conn, i)
     first = "%04d-%02d" % ym(7)
     for slug, cents in (("spesa-alimentare", 40000), ("bar-e-ristoranti", 7000), ("trasporti", 6500), ("tempo-libero", 9000), ("casa", 60000)):
         set_budget(conn, conn.execute("SELECT id FROM categories WHERE slug=?", (slug,)).fetchone()[0], cents, first)

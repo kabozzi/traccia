@@ -10,6 +10,7 @@ extension View {
     func tracciaDestinations() -> some View {
         self.navigationDestination(for: TxFilter.self) { FilteredTransactionsView(filter: $0) }
             .navigationDestination(for: TxRoute.self) { TransactionDetailView(txId: $0.id) }
+            .navigationDestination(for: ManageRoute.self) { $0.view }
     }
 }
 

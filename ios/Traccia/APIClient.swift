@@ -283,6 +283,57 @@ final class APIClient: ObservableObject {
         }
     }
 
+    // MARK: - Sezioni di gestione (budget, ricorrenze, da rivedere, categorie, regole, import)
+
+    /// GET generico: restituisce i dati oppure il messaggio di errore del server.
+    func get<T: Decodable>(_ type: T.Type, _ base: String, _ items: [URLQueryItem] = [],
+                           withAccount: Bool = false) async -> (T?, String?) {
+        do {
+            return (try await perform(type, path: path(base, items + (withAccount ? accountItem : []))), nil)
+        } catch {
+            return (nil, (error as? APIError)?.message ?? error.localizedDescription)
+        }
+    }
+
+    /// POST generico con corpo JSON.
+    func post<T: Decodable>(_ type: T.Type, _ base: String, _ body: [String: Any] = [:],
+                            withAccount: Bool = false) async -> (T?, String?) {
+        do {
+            return (try await perform(type, path: path(base, withAccount ? accountItem : []), method: "POST", jsonBody: body), nil)
+        } catch {
+            return (nil, (error as? APIError)?.message ?? error.localizedDescription)
+        }
+    }
+
+    /// Carica un file (Excel della banca) per l'anteprima dell'import.
+    func uploadImport(data: Data, filename: String, account: String) async -> (ImportPreview?, String?) {
+        guard let base = baseURL else { return (nil, "Indirizzo del server non valido.") }
+        let boundary = "traccia-\(UUID().uuidString)"
+        var body = Data()
+        func add(_ s: String) { body.append(s.data(using: .utf8)!) }
+        add("--\(boundary)\r\nContent-Disposition: form-data; name=\"account\"\r\n\r\n\(account)\r\n")
+        let safeName = filename.replacingOccurrences(of: "\"", with: "")
+        add("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(safeName)\"\r\n")
+        add("Content-Type: application/octet-stream\r\n\r\n")
+        body.append(data)
+        add("\r\n--\(boundary)--\r\n")
+        var req = URLRequest(url: base.appendingPathComponent("/api/v1/import/preview"))
+        req.httpMethod = "POST"
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        req.setValue("Traccia-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        do {
+            let (out, response) = try await session.upload(for: req, from: body)
+            guard let http = response as? HTTPURLResponse else { return (nil, "Nessuna risposta dal server.") }
+            if http.statusCode == 401 { authState = .loggedOut }
+            guard (200...299).contains(http.statusCode) else {
+                return (nil, (try? decode(APIErrorBody.self, from: out).error) ?? "Errore \(http.statusCode).")
+            }
+            return (try decode(ImportPreview.self, from: out), nil)
+        } catch {
+            return (nil, error.localizedDescription)
+        }
+    }
+
     // MARK: - Dettaglio e modifiche di un movimento (come il pannello «Dettaglio» del sito)
 
     func fetchTransaction(id: Int) async -> Transaction? {
@@ -363,12 +414,15 @@ final class APIClient: ObservableObject {
     /// Movimenti filtrati (categoria, verso, conto) senza toccare l'elenco della scheda Movimenti:
     /// usato dalla Panoramica quando si tocca una categoria o un riquadro.
     func fetchTransactions(month: String?, categoryId: Int? = nil, direction: String? = nil,
-                           accountId: Int? = nil, offset: Int = 0) async -> TransactionsResponse? {
+                           accountId: Int? = nil, query: String? = nil, reviewOnly: Bool = false,
+                           offset: Int = 0) async -> TransactionsResponse? {
         var items: [URLQueryItem] = [URLQueryItem(name: "limit", value: "50"),
                                      URLQueryItem(name: "offset", value: "\(offset)")]
         if let month { items.append(URLQueryItem(name: "month", value: month)) }
         if let categoryId { items.append(URLQueryItem(name: "category", value: "\(categoryId)")) }
         if let direction { items.append(URLQueryItem(name: "direction", value: direction)) }
+        if let query, !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
+        if reviewOnly { items.append(URLQueryItem(name: "review", value: "1")) }
         if let accountId { items.append(URLQueryItem(name: "account", value: "\(accountId)")) } else { items += accountItem }
         var comps = URLComponents(string: "/api/v1/transactions")
         comps?.queryItems = items

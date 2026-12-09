@@ -118,10 +118,24 @@ Pagina Banca del sito. `GET`: `configured`, `connections` (`id`, `name`, `mode`,
 `POST /api/v1/bank/sync` = «Sincronizza ora» (sola lettura dalla banca, con i dati dell'utente presente):
 `{"ok", "message", "bank": {…stato aggiornato…}}`. Il rinnovo del consenso resta sul sito (`renew_path`).
 
-## Per l'MVP 2 (non ancora implementate)
+## Sezioni di gestione (`src/budget/web/api_v1_manage.py`)
 
-- `GET /api/v1/review` — movimenti/esercenti da rivedere.
-- `POST /api/v1/auth/2fa/enroll` — configurazione 2FA in-app (oggi solo web).
+Le stesse pagine del sito, con le stesse funzioni. Le risposte dei POST hanno `ok` e, quando serve, `message`
+e lo stato aggiornato; gli errori sono `400 {"error": "…"}`.
+
+| Sezione | Rotte |
+|---|---|
+| Imposta budget | `GET /api/v1/budgets/settings?month=&account=` (categorie di spesa con `limit_cents`); `POST /api/v1/budgets` `{"category_id", "amount": "50", "valid_from": "YYYY-MM", "account_id"?}` (importo vuoto o 0 = toglie il budget da quel mese) |
+| Ricorrenze | `GET /api/v1/recurring?account=` (`rows`, `upcoming` entro fine mese); `POST /api/v1/recurring/refresh`; `POST /api/v1/recurring/{id}` `{"status": "confirmed"|"ignored"|"proposed"}` |
+| Da rivedere | `GET /api/v1/review?account=&offset=` (una scheda per esercente: `groups`, `total`, `tx_total`, `confident`); `POST /api/v1/review/merchant` `{"key", "category_id", "brand"?}`; `POST /api/v1/review/confirm` `{"key"}`; `POST /api/v1/review/confirm-confident`. Elenco per movimento: `GET /api/v1/transactions?review=1` |
+| Categorie | `GET /api/v1/categories/tree` (anche disattivate, con `count`); `POST /api/v1/categories` `{"name", "parent_id"?, "kind"?}`; `POST /api/v1/categories/{id}` `{"action": "rename"|"toggle", "name"?}` |
+| Regole | `GET /api/v1/rules` (regole ed etichette dei campi); `POST /api/v1/rules` `{"field", "match_type", "pattern", "category_id", "direction"?, "priority"?, "amount_min"?, "amount_max"?}`; `POST /api/v1/rules/{id}` `{"action": "toggle"|"delete"}`; `POST /api/v1/rules/apply` `{"dry_run": true}` |
+| Importa da Excel | `GET /api/v1/import` (conti, ultimi import); `POST /api/v1/import/preview` (multipart: `file`, `account`; simulazione, nulla salvato; restituisce `token`, `report`, `new_rows`); `POST /api/v1/import/confirm` `{"token"}`; `POST /api/v1/import/cancel` `{"token"}` |
+
+## Non nell'API (restano sul sito)
+
+- Sicurezza: password, configurazione della 2FA, sessioni.
+- Collegamento e rinnovo del consenso bancario (passano dal sito della banca), attivazione dei conti.
 
 ## Sicurezza
 
