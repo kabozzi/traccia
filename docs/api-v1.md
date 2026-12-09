@@ -1,0 +1,94 @@
+# API JSON v1 (app iOS, MVP 1)
+
+Base: `https://budget-zaballi.duckdns.org` (in locale: `http://127.0.0.1:8766`).
+Tutte le risposte sono JSON. Gli importi sono in **centesimi** (`amount_cents`,
+negativi per le uscite). Le date sono `YYYY-MM-DD`, i mesi `YYYY-MM`.
+
+## Autenticazione (stessa della dashboard)
+
+Sessione sul server, cookie `budget_session` (12 ore, 30 giorni con
+`remember`). La 2FA è obbligatoria; la prima configurazione si fa dal sito
+web (QR code), poi l'app usa solo password + codice.
+
+| Passo | Richiesta | Risposta |
+|---|---|---|
+| 1. Password | `POST /api/v1/auth/login` `{"password": "..."}` | `200 {"stage": "password_ok"}` oppure `{"stage": "enrolling", "needs_enrollment": true}` |
+| 2. Codice 2FA | `POST /api/v1/auth/2fa` `{"code": "123456"}` oppure `{"recovery": "XXXX-XXXX-XXXX"}` e facoltativo `"remember": true` | `200 {"ok": true, "remember": false, "recovery_codes_left": 10, "password_weak": false}` |
+| Uscita | `POST /api/v1/auth/logout` | `200 {"ok": true}` |
+
+Errori: `401 {"error": "Password errata."}` / `{"error": "Codice non valido."}`,
+`409 {"error": "Sessione scaduta: inserisci di nuovo la password."}` (serve
+rifare il passo 1), `429 {"error": "Troppi tentativi…", "wait_seconds": N,
+"locked": true}` dopo 5 errori (blocco 15 minuti, come sul web).
+Senza sessione attiva le rotte dati rispondono `401 {"error": "sessione scaduta"}`.
+
+L'app iOS deve conservare i cookie (`URLSession` con `HTTPCookieStorage`
+condiviso) e inviare `Content-Type: application/json`. Niente token
+Bearer qui: il token Bearer esiste solo per `POST /api/v1/cash`
+(Comandi Rapidi) ed è un endpoint diverso.
+
+## Rotte dati (serve sessione attiva)
+
+### `GET /api/v1/meta`
+Versione, pubblica: `{"app": "traccia", "api": 1, "mvp": 1, "features": [...]}`.
+
+### `GET /api/v1/accounts`
+`{"accounts": [{"id", "name", "kind", "iban_masked", "balance_cents",
+"shown_cents", "available_cents", "bank_balance_cents", "last_tx_date"}],
+"total_cents": …}`.
+
+### `GET /api/v1/overview?month=YYYY-MM&account=<id|all>`
+Mese predefinito: l'ultimo con dati (o il conto selezionato sul web).
+Risposta: `month`, `accounts`, `total_cents`, `income_cents`,
+`expense_cents`, `net_cents`, `prev_income_cents`, `prev_expense_cents`,
+`categories` (`category_id`, `name`, `amount_cents`, `pct`),
+`months` (12 mesi: `month`, `income_cents`, `expense_cents`),
+`review_count`, `latest_month`, `months_with_data`.
+
+### `GET /api/v1/transactions?month=&account=&category=&q=&direction=in|out&sort=data&dir=desc&limit=50&offset=0`
+`limit` 1–100 (predefinito 50). Risposta: `total`, `total_cents`,
+`items`, `limit`, `offset`, `has_more`. Ogni voce: `id`, `booking_date`,
+`value_date`, `account_id`, `account`, `description`, `merchant`,
+`counterparty`, `category_id`, `category` (percorso, es. `Spesa › Bar`),
+`kind`, `amount_cents`, `needs_review`, `note`, `bank_category`.
+Senza `month` elenca gli ultimi movimenti di tutti i mesi.
+
+### `GET /api/v1/transactions/{id}`
+Dettaglio di un movimento (stessi campi, più `source` e `category_name`).
+`404 {"error": "Movimento non trovato."}` se non esiste.
+
+### `GET /api/v1/categories`
+`{"categories": [{"id", "label", "group", "is_parent"}]}` (albero appiattito).
+
+### `GET /api/v1/cash`
+`{"account_id", "balance_cents", "items" (ultimi 50 movimenti contanti),
+"reconciliations" (ultime 10), "categories" (solo sottocategorie)}`.
+
+### `POST /api/v1/cash/entries`
+Voce in contanti, stesso formato JSON v1 dei Comandi Rapidi
+(`src/budget/core/cash/ingest.py`):
+```json
+{"v": 1, "id": "ios-20261209-120000-ab12cd34", "type": "expense",
+ "text": "12,50 caffè", "occurred_at": "2026-12-09T12:00:00+01:00"}
+```
+`type` può essere `expense`, `income` o `reconcile` (in quel caso `amount`
+è il contante nel portafoglio, es. `"35,50"`). `category` è il nome o il
+percorso della sottocategoria. Risposta: `{"ok": true, "status":
+"imported"|"duplicate", "summary": "…", "needs_review": false,
+"transaction_id": 123}`. Stesso `id` → `duplicate`, nessun doppio
+inserimento. Errori di validazione: `400 {"error": "…"}`.
+Non confondere con `POST /api/v1/cash` (Comandi Rapidi, token Bearer).
+
+## Per l'MVP 2 (non ancora implementate)
+
+- `GET /api/v1/budgets?month=` — stato dei budget mensili.
+- `GET /api/v1/review` — movimenti/esercenti da rivedere.
+- `POST /api/v1/auth/2fa/enroll` — configurazione 2FA in-app (oggi solo web).
+
+## Sicurezza
+
+- `/docs`, `/redoc`, `/openapi.json` disattivati; niente dettagli tecnici
+  negli errori.
+- Le rotte API non richiedono il token CSRF (sessione `SameSite=Strict`,
+  come per l'endpoint contanti esistente); i POST non-API lo richiedono.
+- Solo HTTPS in produzione (Caddy); in locale solo `127.0.0.1`.

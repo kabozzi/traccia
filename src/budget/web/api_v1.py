@@ -1,0 +1,408 @@
+"""API JSON v1 per l'app iOS nativa (MVP 1: Panoramica, Movimenti, Contanti).
+
+Stessa sicurezza della dashboard web, nessuna scorciatoia:
+- login in due passaggi (password + 2FA TOTP obbligatoria, codici di recupero),
+  stessi limiti di tentativi (attesa crescente, blocco dopo 5 errori) e stesse
+  sessioni sul server (cookie ``budget_session``, 12 ore o 30 giorni con
+  «resta collegato»); la 2FA va configurata la prima volta dal sito web.
+- Tutte le rotte dati richiedono una sessione attiva (dipendenza
+  ``api_user`` qui sotto): senza sessione rispondono
+  ``401 {"error": "sessione scaduta"}``, mai HTML e mai dati. Non si usa
+  la dipendenza ``user`` della dashboard perché il suo handler
+  ``LoginRequired`` reindirizza a /login (401 solo per le fetch web).
+- Niente CSRF sui POST ``/api/``: la sessione è ``SameSite=Strict`` e
+  l'app iOS non è un sito web (stessa scelta dell'endpoint contanti
+  ``/api/v1/cash`` per i Comandi Rapidi, che usa un token Bearer).
+- I dati sono solo quelli del database locale, con le stesse query del
+  nucleo (``core.reports.queries``, ``core.accounts``, ``core.cash``):
+  nessuna logica duplicata, nessun segreto in risposta.
+- ``/docs``, ``/redoc`` e ``/openapi.json`` restano disattivati (vedi
+  ``create_app``): l'API è documentata in ``docs/api-v1.md``.
+
+Estensibilità (MVP 2): Budget e Da rivedere si aggiungono come nuove
+rotte ``/api/v1/budgets`` e ``/api/v1/review`` nello stesso modulo,
+riusando ``c.user`` e le query esistenti; i client devono tollerare
+campi aggiuntivi nelle risposte.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from types import SimpleNamespace
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from budget.core import accounts as acc
+from budget.core.cash.ingest import CashEntryError, ingest_entry, parse_entry
+from budget.core.cash.reconcile import computed_balance
+from budget.core.db.connection import connect, transaction
+from budget.core.reports import queries as q
+from budget.core.security import auth
+
+_MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+_MAX_LIMIT = 100
+
+
+def _err(message: str, status: int = 400) -> JSONResponse:
+    return JSONResponse({"error": message}, status_code=status)
+
+
+def _account_dict(b: acc.AccountBalance) -> dict:
+    return {
+        "id": b.id,
+        "name": b.name,
+        "kind": b.kind,
+        "iban_masked": b.iban_masked,
+        "balance_cents": b.balance_cents,
+        "shown_cents": b.shown_cents,
+        "available_cents": b.available_cents,
+        "bank_balance_cents": b.bank_balance_cents,
+        "last_tx_date": b.last_tx_date,
+    }
+
+
+def _tx_dict(row: dict) -> dict:
+    return {
+        "id": row["id"],
+        "booking_date": row.get("booking_date"),
+        "value_date": row.get("value_date"),
+        "account_id": row.get("account_id"),
+        "account": row.get("account"),
+        "description": row.get("description_clean") or row.get("bank_category") or "",
+        "merchant": row.get("merchant"),
+        "counterparty": row.get("counterparty"),
+        "category_id": row.get("category_id"),
+        "category": row.get("category_path"),
+        "kind": row.get("kind"),
+        "amount_cents": row.get("amount_cents"),
+        "needs_review": bool(row.get("needs_review")),
+        "note": row.get("note"),
+        "bank_category": row.get("bank_category"),
+    }
+
+
+def _valid_month(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return value if _MONTH_RE.match(value) else None
+
+
+def _account_id_param(conn, value: str | None, default: int | None) -> int | None:
+    """Parametro ``account``: assente -> conto selezionato; ``all`` -> tutti;
+    numero -> quel conto (400 se non esiste)."""
+    if value is None or value == "":
+        return default
+    if value == "all":
+        return None
+    if not value.isdigit():
+        raise ValueError("conto non valido")
+    acc_id = int(value)
+    row = conn.execute("SELECT 1 FROM accounts WHERE id=? AND is_active=1", (acc_id,)).fetchone()
+    if not row:
+        raise ValueError("conto non trovato")
+    return acc_id
+
+
+def register(app: FastAPI, c: SimpleNamespace) -> None:
+    """c: settings, user, get_conn, selected_account, nav_accounts, client_ip,
+    country_of, notifiers (facoltativo)."""
+    s = c.settings
+    secret = s.session_secret
+
+    def db():
+        return connect(s.db_path)
+
+    def ua(request: Request) -> str:
+        return request.headers.get("user-agent", "")[:300]
+
+    def _notify(title: str, body: str, minimal: str) -> None:
+        try:
+            from budget.core.notify import notify
+            from budget.core.ports import Message
+
+            notify(None, c.notifiers(), Message(kind="security", title=title, body=body,
+                                                 minimal=minimal,
+                                                 link=(s.get("BUDGET_PUBLIC_URL") or "") + "/sicurezza",
+                                                 dedup_key=None))
+        except Exception:
+            pass
+
+    async def _json(request: Request) -> dict | None:
+        try:
+            body = await request.json()
+        except Exception:
+            return None
+        return body if isinstance(body, dict) else None
+
+    def _throttled(conn, request: Request):
+        ip = c.client_ip(request)
+        t = auth.throttle(conn, ip)
+        if t.allowed:
+            return None
+        msg = (f"Troppi tentativi: accesso bloccato per {max(1, t.wait_seconds // 60)} minuti."
+               if t.locked else f"Attendi {t.wait_seconds} secondi prima di riprovare.")
+        return JSONResponse({"error": msg, "wait_seconds": t.wait_seconds, "locked": t.locked},
+                            status_code=429)
+
+    class ApiAuthRequired(Exception):
+        """Sessione assente, scaduta o non ancora attiva (solo password)."""
+
+    @app.exception_handler(ApiAuthRequired)
+    async def _api_auth_required(request: Request, exc: ApiAuthRequired):
+        return JSONResponse({"error": "sessione scaduta"}, status_code=401)
+
+    def api_user(request: Request) -> bool:
+        """Come la dipendenza ``user`` della dashboard, ma 401 JSON invece
+        del reindirizzamento a /login. Non blocca se la password è debole:
+        l'app mostra l'avviso dopo il login (campo ``password_weak``)."""
+        conn = db()
+        try:
+            sess = auth.get_session(conn, request.session.get("sid"))
+            if sess and sess.stage == "active":
+                auth.touch_session(conn, sess.id, c.client_ip(request))
+                request.state.auth_session_id = sess.id
+                return True
+        finally:
+            conn.close()
+        raise ApiAuthRequired()
+
+    # ------------------------------------------------------------------ meta
+    @app.get("/api/v1/meta")
+    def meta():
+        return {"app": "traccia", "api": 1, "mvp": 1,
+                "features": ["overview", "transactions", "cash"]}
+
+    # ------------------------------------------------------------------ auth
+    @app.post("/api/v1/auth/login")
+    async def api_login(request: Request):
+        body = await _json(request)
+        password = (body or {}).get("password")
+        if not isinstance(password, str) or not password:
+            return _err("Password mancante.", 400)
+        ip = c.client_ip(request)
+        conn = db()
+        try:
+            with transaction(conn):
+                blocked = _throttled(conn, request)
+                if blocked is not None:
+                    return blocked
+                if not auth.verify_password(conn, password, s.web_password_hash):
+                    auth.record_attempt(conn, ip, "password", False, "password errata",
+                                        c.country_of(ip), ua(request))
+                    return _err("Password errata.", 401)
+                auth.record_attempt(conn, ip, "password", True, "", c.country_of(ip), ua(request))
+                stage = "password_ok" if auth.totp_enabled(conn) else "enrolling"
+                token = auth.create_session(conn, stage, ip, ua(request), c.country_of(ip))
+                if stage == "enrolling":
+                    auth.set_session_stage(conn, token, "enrolling")
+        finally:
+            conn.close()
+        request.session.clear()
+        request.session["sid"] = token
+        return {"stage": stage,
+                "needs_enrollment": stage == "enrolling",
+                "enrollment_hint": ("La 2FA non è ancora configurata: configurala dal sito web, "
+                                    "poi accedi dall'app.") if stage == "enrolling" else None}
+
+    @app.post("/api/v1/auth/2fa")
+    async def api_2fa(request: Request):
+        body = await _json(request)
+        code = str((body or {}).get("code") or "")
+        recovery = str((body or {}).get("recovery") or "")
+        remember = bool((body or {}).get("remember"))
+        ip = c.client_ip(request)
+        token = request.session.get("sid")
+        conn = db()
+        try:
+            sess = auth.get_session(conn, token)
+            if not sess or sess.stage != "password_ok":
+                return _err("Sessione scaduta: inserisci di nuovo la password.", 409)
+            with transaction(conn):
+                blocked = _throttled(conn, request)
+                if blocked is not None:
+                    return blocked
+                if recovery.strip():
+                    ok, stage = auth.use_recovery_code(conn, recovery), "recovery"
+                else:
+                    ok, stage = auth.verify_totp(conn, secret, code), "totp"
+                if not ok:
+                    auth.record_attempt(conn, ip, stage, False, "codice errato",
+                                        c.country_of(ip), ua(request))
+                    return _err("Codice non valido.", 401)
+                auth.record_attempt(conn, ip, stage, True, "", c.country_of(ip), ua(request))
+                auth.activate_session(conn, token, remember)
+                left = auth.recovery_codes_left(conn)
+                weak = auth.password_is_weak(conn)
+        finally:
+            conn.close()
+        _notify("Budget: nuovo accesso",
+                f"Accesso riuscito dall'app iOS, IP {auth.approx_ip(ip)} "
+                f"({c.country_of(ip) or '?'})"
+                f"{', con codice di recupero' if stage == 'recovery' else ''}"
+                f"{', resta collegato 30 giorni' if remember else ''}. "
+                "Se non eri tu, chiudi tutte le sessioni e cambia password.",
+                "Budget: nuovo accesso alla dashboard.")
+        return {"ok": True, "remember": remember, "recovery_codes_left": left,
+                "password_weak": weak,
+                "recovery_hint": (f"Hai usato un codice di recupero: ne restano {left}.")
+                                 if stage == "recovery" else None}
+
+    @app.post("/api/v1/auth/logout", dependencies=[Depends(api_user)])
+    def api_logout(request: Request):
+        conn = db()
+        try:
+            with transaction(conn):
+                auth.revoke_token(conn, request.session.get("sid"))
+        finally:
+            conn.close()
+        request.session.clear()
+        return {"ok": True}
+
+    # ------------------------------------------------------------------ conti
+    @app.get("/api/v1/accounts", dependencies=[Depends(api_user)])
+    def api_accounts(conn=Depends(c.get_conn)):
+        bals = acc.balances(conn)
+        return {"accounts": [_account_dict(b) for b in bals],
+                "total_cents": acc.total_shown(bals)}
+
+    # ------------------------------------------------------------------ panoramica
+    @app.get("/api/v1/overview", dependencies=[Depends(api_user)])
+    def api_overview(request: Request, month: str | None = None, account: str | None = None,
+                     conn=Depends(c.get_conn)):
+        if month is not None and _valid_month(month) is None:
+            return _err("Mese non valido: usa YYYY-MM.", 400)
+        try:
+            acc_id = _account_id_param(conn, account, c.selected_account(request))
+        except ValueError as exc:
+            return _err(str(exc), 400)
+        month = month or q.latest_month(conn, acc_id)
+        bals = acc.balances(conn)
+        shown = [b for b in bals if b.id == acc_id] if acc_id else bals
+        totals = q.monthly_totals(conn, month, 12, account_id=acc_id)
+        cur, prev = totals[-1], totals[-2]
+        cats = q.spend_by_category(conn, month, account_id=acc_id)
+        cat_total = sum(x.amount_cents for x in cats) or 1
+        return {
+            "month": month,
+            "accounts": [_account_dict(b) for b in shown],
+            "total_cents": acc.total_shown(shown),
+            "income_cents": cur.income_cents,
+            "expense_cents": cur.expense_cents,
+            "net_cents": cur.net_cents,
+            "prev_income_cents": prev.income_cents,
+            "prev_expense_cents": prev.expense_cents,
+            "categories": [{"category_id": x.category_id, "name": x.name,
+                            "amount_cents": x.amount_cents,
+                            "pct": round(x.amount_cents * 100 / cat_total)} for x in cats],
+            "months": [{"month": t.month, "income_cents": t.income_cents,
+                        "expense_cents": t.expense_cents} for t in totals],
+            "review_count": q.review_count(conn, acc_id),
+            "latest_month": q.latest_month(conn, acc_id),
+            "months_with_data": q.months_with_data(conn, acc_id),
+        }
+
+    # ------------------------------------------------------------------ movimenti
+    @app.get("/api/v1/transactions", dependencies=[Depends(api_user)])
+    def api_transactions(request: Request, month: str | None = None, account: str | None = None,
+                         category: str | None = None, q_: str | None = None,
+                         direction: str | None = None, sort: str = "data", dir: str = "desc",
+                         limit: int = 50, offset: int = 0, conn=Depends(c.get_conn)):
+        if month is not None and month != "" and _valid_month(month) is None:
+            return _err("Mese non valido: usa YYYY-MM.", 400)
+        if direction not in (None, "", "in", "out"):
+            return _err("direction non valido: in oppure out.", 400)
+        if sort not in q.TX_SORTS:
+            return _err("sort non valido.", 400)
+        limit = max(1, min(_MAX_LIMIT, limit))
+        offset = max(0, offset)
+        try:
+            acc_id = _account_id_param(conn, account, c.selected_account(request))
+        except ValueError as exc:
+            return _err(str(exc), 400)
+        cat_id = None
+        if category:
+            if not category.isdigit():
+                return _err("category non valido.", 400)
+            cat_id = int(category)
+        f = {"month": month or None, "account_id": acc_id, "category_id": cat_id,
+             "q": (q_ or "").strip() or None, "review_only": False,
+             "direction": {"in": "in", "out": "out"}.get(direction or "")}
+        total_n, total_sum = q.count_transactions(conn, **f)
+        rows = q.list_transactions(conn, limit=limit, offset=offset, sort=sort,
+                                   desc=(dir != "asc"), **f)
+        return {"total": total_n, "total_cents": total_sum,
+                "items": [_tx_dict(dict(r)) for r in rows],
+                "limit": limit, "offset": offset,
+                "has_more": offset + len(rows) < total_n}
+
+    @app.get("/api/v1/transactions/{tx_id}", dependencies=[Depends(api_user)])
+    def api_transaction(tx_id: int, conn=Depends(c.get_conn)):
+        row = conn.execute(
+            "SELECT t.*, a.name account, c.name category_name,"
+            " CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END category_path"
+            " FROM transactions t JOIN accounts a ON a.id=t.account_id"
+            " LEFT JOIN categories c ON c.id=t.category_id LEFT JOIN categories p ON p.id=c.parent_id"
+            " WHERE t.id=?", (tx_id,)).fetchone()
+        if not row:
+            return _err("Movimento non trovato.", 404)
+        d = _tx_dict(dict(row))
+        d["source"] = row["source"]
+        d["category_name"] = row["category_name"]
+        return d
+
+    @app.get("/api/v1/categories", dependencies=[Depends(api_user)])
+    def api_categories(conn=Depends(c.get_conn)):
+        out = []
+        for p in q.category_tree(conn):
+            out.append({"id": p["id"], "label": p["name"], "group": p["name"], "is_parent": True})
+            out += [{"id": ch["id"], "label": f"{p['name']} › {ch['name']}",
+                     "group": p["name"], "is_parent": False} for ch in p["children"]]
+        return {"categories": out}
+
+    # ------------------------------------------------------------------ contanti
+    @app.get("/api/v1/cash", dependencies=[Depends(api_user)])
+    def api_cash(conn=Depends(c.get_conn)):
+        from budget.core.cash.ingest import cash_account_id
+
+        acc_id = cash_account_id(conn)
+        rows = q.list_transactions(conn, account_id=acc_id, limit=50)
+        recs = conn.execute("SELECT * FROM reconciliations WHERE account_id=? ORDER BY at DESC LIMIT 10",
+                            (acc_id,)).fetchall()
+        cats = []
+        for p in q.category_tree(conn):
+            cats += [{"id": ch["id"], "label": f"{p['name']} › {ch['name']}",
+                      "group": p["name"]} for ch in p["children"]]
+        return {
+            "account_id": acc_id,
+            "balance_cents": computed_balance(conn, acc_id, "9999-12-31"),
+            "items": [_tx_dict(dict(r)) for r in rows],
+            "reconciliations": [{"id": r["id"], "at": r["at"], "declared_cents": r["declared_cents"],
+                                 "computed_cents": r["computed_cents"], "diff_cents": r["diff_cents"]}
+                                for r in recs],
+            "categories": cats,
+        }
+
+    @app.post("/api/v1/cash/entries", dependencies=[Depends(api_user)])
+    async def api_cash_entry(request: Request, conn=Depends(c.get_conn)):
+        """Voce in contanti dall'app iOS, stesso formato JSON v1 dei Comandi Rapidi
+        (vedi core/cash/ingest.py). Idempotente: stesso ``id`` -> ``duplicate``.
+        Percorso diverso da POST /api/v1/cash (Comandi Rapidi, token Bearer)."""
+        body = await _json(request)
+        if body is None:
+            return _err("Il corpo deve essere un oggetto JSON.", 400)
+        now = datetime.now().astimezone()
+        entry = dict(body)
+        entry.setdefault("source", "ios-app")
+        if not entry.get("id"):
+            import uuid
+
+            entry["id"] = f"ios-{now:%Y%m%d%H%M%S}-{uuid.uuid4().hex[:8]}"
+        try:
+            with transaction(conn):
+                res = ingest_entry(conn, parse_entry(entry, now), today=now.date())
+        except CashEntryError as exc:
+            return _err(str(exc), 400)
+        return {"ok": True, "status": res.status, "summary": res.summary,
+                "needs_review": res.needs_review, "transaction_id": res.transaction_id,
+                "reconciliation_id": res.reconciliation.id if res.reconciliation else None}

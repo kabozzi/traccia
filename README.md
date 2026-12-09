@@ -371,5 +371,20 @@ Obiettivo: far girare l'app anche a Mac spento su una VM gratuita (es. Google Cl
 **Verificato il 27/11/2026**: tutti i test passano su Debian 12 / Python 3.11 (macchina e2-micro).
 Va fatto sulla VM con `.venv/bin/pip install -e ".[dev]" && .venv/bin/pytest -q` prima di spostare i job.
 
+## App iOS nativa (MVP 1)
+
+L'app per iPhone è in `ios/` (SwiftUI, iOS 26, Liquid Glass): Panoramica,
+Movimenti e Contanti. Parla con l'**API JSON v1** del server, documentata in
+[docs/api-v1.md](docs/api-v1.md): stessa autenticazione della dashboard
+(password + 2FA TOTP, sessioni sul server), nessun segreto nell'app.
+
+- Compilare e installare in sideload con SideStore (niente account Apple
+  Developer): vedi [ios/README.md](ios/README.md).
+- Le rotte API sono in `src/budget/web/api_v1.py`, con test in
+  `tests/web/test_api_v1.py` (solo dati finti).
+- MVP 2 (Budget e Da rivedere) richiede le API `/api/v1/budgets` e
+  `/api/v1/review`, da aggiungere nello stesso modulo.
+
 ## Prossime sezioni
 - Etichetta Gmail «Bollette» *(fase 4)*
+

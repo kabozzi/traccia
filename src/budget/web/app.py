@@ -1237,4 +1237,13 @@ def create_app(settings: Settings) -> FastAPI:
         verify_form_csrf=verify_form_csrf, client_ip=client_ip, country_of=country_of, user=user,
         notifiers=_notifiers, geo_enabled=geo_enabled, geo_spec=geo_spec, geo_ready=geo.available))
 
+    # API JSON v1 per l'app iOS nativa (MVP 1: Panoramica, Movimenti, Contanti).
+    # Stessa autenticazione della dashboard (password + 2FA, sessioni sul server);
+    # i POST /api/ non richiedono il token CSRF (sessione SameSite=Strict).
+    from budget.web import api_v1
+
+    api_v1.register(app, SimpleNamespace(
+        settings=settings, user=user, get_conn=get_conn, selected_account=selected_account,
+        nav_accounts=nav_accounts, client_ip=client_ip, country_of=country_of, notifiers=_notifiers))
+
     return app
