@@ -17,6 +17,15 @@ struct TransactionsView: View {
         ZStack {
             TracciaBackground()
             List {
+                if let n = api.overview?.review_count, n > 0 {
+                    Section {
+                        NavigationLink(value: ManageRoute.review) {
+                            Text("\(n)").bold() + Text(n == 1 ? " movimento da rivedere" : " movimenti da rivedere")
+                        }
+                        .foregroundStyle(Palette.warn)
+                    }
+                    .listRowBackground(Palette.warnFill.opacity(0.14))
+                }
                 Section {
                     Picker("Tipo", selection: $direction) {
                         ForEach(DirectionFilter.allCases, id: \.self) { d in

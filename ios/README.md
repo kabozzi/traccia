@@ -112,3 +112,11 @@ ios/tools/shot.sh /tmp/panoramica.png chiaro none              # avvia l'app (bu
 ios/tools/shot.sh /tmp/report.png scuro none TRACCIA_DEBUG_TAB=4
 ```
 L'accesso automatico esiste solo nelle build Debug e solo con le variabili `TRACCIA_DEBUG_*` passate al lancio.
+
+## Blocco con Face ID
+
+Con «Blocca con Face ID» attivo (Impostazioni › Account, acceso di base) l'app chiede il volto a ogni apertura e
+ogni volta che torna in primo piano; se il volto non viene riconosciuto vale il codice del telefono. È un blocco
+locale in più: la sessione sul server resta quella di sempre (password + codice 2FA, 30 giorni con «Resta
+collegato»), quindi password e codice servono solo quando la sessione scade. Nel simulatore:
+`TRACCIA_DEBUG_LOCK=real` con la biometria registrata (`notifyutil -p com.apple.BiometricKit_Sim.pearl.match`).

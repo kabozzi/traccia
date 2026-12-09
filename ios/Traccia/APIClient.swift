@@ -26,6 +26,8 @@ final class APIClient: ObservableObject {
     @Published var transactionsHasMore = false
     @Published var cash: CashResponse?
     @Published var accounts: [Account] = []
+    /// true subito dopo un accesso con password e codice (non quando la sessione era già valida): serve al blocco Face ID.
+    var justLoggedIn = false
     @Published var budgets: BudgetsResponse?
     @Published var report: ReportResponse?
     @Published var bank: BankResponse?
@@ -191,6 +193,7 @@ final class APIClient: ObservableObject {
                                                        method: "POST",
                                                        jsonBody: ["code": code, "remember": remember])
             guard res.ok else { throw APIError("Codice non valido.") }
+            justLoggedIn = true
             authState = .authenticated
             if res.password_weak == true {
                 errorMessage = "Password debole: cambiala dal sito web (Sicurezza)."

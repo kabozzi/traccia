@@ -1,3 +1,4 @@
+import LocalAuthentication
 import SwiftUI
 
 /// Traccia — app iOS nativa (MVP 1: Panoramica, Movimenti, Contanti).
@@ -37,18 +38,126 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
 struct ContentView: View {
     @EnvironmentObject private var api: APIClient
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("theme") private var theme = AppTheme.system.rawValue
+    @AppStorage("faceIDLock") private var lockEnabled = true
+    @StateObject private var lock = AppLock()
+    @State private var wasInBackground = false
 
     var body: some View {
-        Group {
-            if api.isAuthenticated {
-                MainTabs()
-            } else {
-                LoginView()
+        ZStack {
+            Group {
+                if api.isAuthenticated {
+                    MainTabs()
+                } else {
+                    LoginView()
+                }
+            }
+            // Blocco all'apertura: i dati restano coperti finché non ti riconosce (e nell'elenco delle app aperte).
+            if api.isAuthenticated && lockEnabled && (lock.locked || scenePhase != .active) {
+                LockView(lock: lock)
+                    .transition(.opacity)
             }
         }
         .tint(Color("AccentColor"))
         .preferredColorScheme((AppTheme(rawValue: theme) ?? .system).scheme)
+        .onChange(of: scenePhase) { _, phase in
+            guard lockEnabled, api.isAuthenticated else { return }
+            if phase == .background {
+                lock.lockNow()
+                wasInBackground = true
+            }
+            // si chiede il volto solo tornando dallo sfondo: non a ogni riattivazione (es. dopo la richiesta stessa)
+            if phase == .active && wasInBackground {
+                wasInBackground = false
+                Task { await lock.unlock() }
+            }
+        }
+        .onChange(of: api.isAuthenticated) { _, authenticated in
+            guard authenticated, lockEnabled else { return }
+            if api.justLoggedIn {
+                // accesso appena fatto con password e codice: non serve chiedere anche il volto
+                api.justLoggedIn = false
+                lock.locked = false
+            } else {
+                // sessione ancora valida dall'ultima volta: all'apertura si chiede il volto
+                Task { await lock.unlock() }
+            }
+        }
+    }
+}
+
+/// Blocco dell'app con Face ID (o Touch ID / codice del telefono se il volto non viene riconosciuto).
+/// È un blocco locale in più: la sessione sul server resta quella di sempre (password + codice, 30 giorni).
+@MainActor
+final class AppLock: ObservableObject {
+    @Published var locked = true
+    @Published var failed = false
+    private var asking = false
+
+    init() {
+        #if DEBUG
+        // prove nel simulatore: niente blocco, a meno che non lo si voglia vedere
+        // (TRACCIA_DEBUG_LOCK=1: solo la schermata; =real: comportamento vero, con la biometria del simulatore)
+        if APIClient.debugEnv["TRACCIA_DEBUG_SERVER"] != nil { locked = APIClient.debugEnv["TRACCIA_DEBUG_LOCK"] != nil }
+        #endif
+    }
+
+    func lockNow() {
+        #if DEBUG
+        if APIClient.debugEnv["TRACCIA_DEBUG_SERVER"] != nil, APIClient.debugEnv["TRACCIA_DEBUG_LOCK"] != "real" { return }
+        #endif
+        locked = true
+        failed = false
+    }
+
+    func unlock() async {
+        guard locked, !asking else { return }
+        #if DEBUG
+        if APIClient.debugEnv["TRACCIA_DEBUG_LOCK"] == "1" { return }
+        #endif
+        asking = true
+        defer { asking = false }
+        let context = LAContext()
+        var error: NSError?
+        // senza volto né codice sul telefono non c'è modo di sbloccare: in quel caso l'app non si blocca
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            locked = false
+            return
+        }
+        do {
+            let ok = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Sblocca traccia")
+            locked = !ok
+            failed = !ok
+        } catch {
+            failed = true
+        }
+    }
+}
+
+struct LockView: View {
+    @ObservedObject var lock: AppLock
+
+    var body: some View {
+        ZStack {
+            TracciaBackground()
+            VStack(spacing: 16) {
+                Image("Logo").resizable().scaledToFit().frame(width: 76, height: 76)
+                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                Text("traccia").font(.largeTitle.bold())
+                if lock.locked {
+                    Button {
+                        Task { await lock.unlock() }
+                    } label: {
+                        Label("Sblocca con Face ID", systemImage: "faceid")
+                    }
+                    .buttonStyle(.glassProminent)
+                    if lock.failed {
+                        Text("Non ti ho riconosciuto: riprova.").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -143,53 +252,95 @@ struct MainTabs: View {
     }
 }
 
+/// Icona colorata delle impostazioni: stessa icona e stesso colore del sito.
+private struct SettingIcon: View {
+    let image: String
+    let color: Color
+
+    var body: some View {
+        Image(image)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 18, height: 18)
+            .foregroundStyle(.white)
+            .frame(width: 30, height: 30)
+            .background(color, in: .rect(cornerRadius: 8))
+    }
+}
+
+/// Impostazioni, nello stesso ordine della pagina del sito su iPhone:
+/// Pianificazione, Dati, Account, Aspetto, Esci (più il server, che esiste solo nell'app).
 struct SettingsSheet: View {
     @EnvironmentObject private var api: APIClient
     @Environment(\.dismiss) private var dismiss
     @AppStorage("theme") private var theme = AppTheme.system.rawValue
+    @AppStorage("faceIDLock") private var lockEnabled = true
     @State private var serverURL = ""
     @State private var saved = false
     @State private var path = NavigationPath()
 
+    private func hex(_ v: UInt32) -> Color {
+        Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+    }
+
+    private func row(_ route: ManageRoute, _ image: String, _ color: UInt32) -> some View {
+        NavigationLink(value: route) {
+            HStack(spacing: 12) {
+                SettingIcon(image: image, color: hex(color))
+                Text(route == .importFile ? "Importa" : route.title)
+                Spacer()
+                if route == .bank, let d = api.bank?.connections.first(where: { $0.mode != "enrich" })?.days_left {
+                    Text("consenso: \(d) giorni")
+                        .font(.caption)
+                        .foregroundStyle(d <= 7 ? AnyShapeStyle(Palette.warn) : AnyShapeStyle(.secondary))
+                }
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             Form {
-                Section("Aspetto") {
-                    Picker("Tema", selection: $theme) {
-                        ForEach(AppTheme.allCases) { t in Text(t.label).tag(t.rawValue) }
-                    }
-                    .pickerStyle(.segmented)
+                Section("Pianificazione") {
+                    row(.budgetSet, "ic-tune", 0x315CFF)
+                    row(.recurring, "ic-event-repeat", 0x0E7C7E)
                 }
-                Section("Gestione") {
-                    ForEach([ManageRoute.review, .budgetSet, .recurring, .bank, .categories, .rules, .importFile], id: \.self) { route in
-                        NavigationLink(value: route) {
-                            HStack {
-                                Label(route.title, systemImage: route.icon)
-                                Spacer()
-                                if route == .bank, let d = api.bank?.connections.first(where: { $0.mode != "enrich" })?.days_left {
-                                    Text("consenso: \(d) giorni")
-                                        .font(.caption)
-                                        .foregroundStyle(d <= 7 ? AnyShapeStyle(Palette.warn) : AnyShapeStyle(.secondary))
-                                }
-                                if route == .review, let n = api.overview?.review_count, n > 0 {
-                                    Text("\(n)").font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
+                Section("Dati") {
+                    row(.bank, "ic-account-balance", 0x1F2937)
+                    row(.importFile, "ic-upload-file", 0x64748B)
+                    row(.categories, "ic-category", 0xB45309)
+                    row(.rules, "ic-rule", 0x7C3AED)
                 }
                 Section {
                     if let url = api.webURL("/sicurezza") {
                         Link(destination: url) {
-                            HStack {
-                                Label("Sicurezza", systemImage: "lock.shield")
+                            HStack(spacing: 12) {
+                                SettingIcon(image: "ic-shield", color: hex(0x15803D))
+                                Text("Sicurezza").foregroundStyle(.primary)
                                 Spacer()
                                 Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
+                    Toggle(isOn: $lockEnabled) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "faceid")
+                                .foregroundStyle(.white)
+                                .frame(width: 30, height: 30)
+                                .background(hex(0x315CFF), in: .rect(cornerRadius: 8))
+                            Text("Blocca con Face ID")
+                        }
+                    }
+                } header: {
+                    Text("Account")
                 } footer: {
-                    Text("Password, verifica in due passaggi e sessioni si gestiscono dal sito.")
+                    Text("Con il blocco attivo l'app chiede il volto a ogni apertura. Password e codice dell'app di autenticazione servono solo quando la sessione scade (30 giorni con «Resta collegato»). Password, verifica in due passaggi e sessioni si gestiscono dal sito.")
+                }
+                Section("Aspetto") {
+                    Picker("Tema", selection: $theme) {
+                        ForEach([AppTheme.light, .dark, .system]) { t in Text(t.label).tag(t.rawValue) }
+                    }
+                    .pickerStyle(.segmented)
                 }
                 Section("Server") {
                     TextField("Indirizzo del server", text: $serverURL)
