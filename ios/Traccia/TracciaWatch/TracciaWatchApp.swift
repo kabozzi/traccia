@@ -20,6 +20,13 @@ enum WatchColors {
     static let accent = Color(red: 0.42, green: 0.53, blue: 1.0)      // cobalto del marchio, schiarito per lo schermo nero
     static let income = Color(red: 0.08, green: 0.66, blue: 0.68)     // verde acqua
     static let expense = Color(red: 0.85, green: 0.47, blue: 0.02)    // ambra
+    // sfumature dei riquadri colorati: le stesse dell'app iPhone (Palette.tileAccent, tileIn, tileOut)
+    static let tileAccentA = Color(red: 0.173, green: 0.333, blue: 0.961)
+    static let tileAccent = [tileAccentA, Color(red: 0.192, green: 0.361, blue: 1.0), Color(red: 0.275, green: 0.451, blue: 1.0)]
+    static let tileIn = [Color(red: 0.043, green: 0.420, blue: 0.427), Color(red: 0.055, green: 0.486, blue: 0.494),
+                         Color(red: 0.067, green: 0.537, blue: 0.545)]
+    static let tileOut = [Color(red: 0.612, green: 0.282, blue: 0.027), Color(red: 0.706, green: 0.325, blue: 0.035),
+                          Color(red: 0.761, green: 0.369, blue: 0.043)]
     static let warn = Color(red: 0.94, green: 0.71, blue: 0.16)
     static let bad = Color(red: 0.94, green: 0.42, blue: 0.42)
 }

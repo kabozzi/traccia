@@ -1,28 +1,24 @@
 import SwiftUI
 
-/// Tre pagine a scorrimento verticale (saldo, mese, budget) e il pulsante per aggiungere una spesa in contanti.
+/// Una colonna di riquadri come la Panoramica dell'iPhone (saldo in cobalto, entrate e uscite colorate,
+/// gli altri in vetro) e il pulsante per aggiungere una spesa in contanti.
 struct WatchRootView: View {
     @EnvironmentObject private var store: WatchStore
-    @State private var page = WatchRootView.initialPage
     @State private var adding = WatchRootView.initialAdding
 
     var body: some View {
         NavigationStack {
             Group {
                 if store.snapshot.loggedIn {
-                    TabView(selection: $page) {
-                        BalancePage().tag(0)
-                        MonthPage().tag(1)
-                        BudgetPage().tag(2)
-                    }
-                    .tabViewStyle(.verticalPage)
+                    Dashboard()
                 } else {
                     NotReadyView()
                 }
             }
+            .background { WatchBackground() }
             .toolbar {
                 if store.snapshot.loggedIn {
-                    ToolbarItem(placement: .bottomBar) {
+                    ToolbarItem(placement: .topBarLeading) {   // in alto a sinistra: in basso coprirebbe i riquadri
                         Button {
                             adding = true
                         } label: {
@@ -37,18 +33,144 @@ struct WatchRootView: View {
         }
     }
 
-    private static var initialPage: Int {
-        #if DEBUG
-        if let p = ProcessInfo.processInfo.environment["TRACCIA_WATCH_PAGE"].flatMap(Int.init) { return p }
-        #endif
-        return 0
-    }
-
     private static var initialAdding: Bool {
         #if DEBUG
         if ProcessInfo.processInfo.environment["TRACCIA_WATCH_SHEET"] != nil { return true }
         #endif
         return false
+    }
+}
+
+/// Sfondo come sull'iPhone: nero con alone cobalto in alto e verde acqua di lato.
+private struct WatchBackground: View {
+    var body: some View {
+        ZStack {
+            Color.black
+            LinearGradient(colors: [WatchColors.tileAccentA.opacity(0.42), WatchColors.tileAccentA.opacity(0.14), .clear],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [WatchColors.income.opacity(0.18), .clear], center: .topTrailing,
+                           startRadius: 10, endRadius: 190)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+/// I riquadri, dall'alto: saldo, entrate e uscite, risparmio, budget, da rivedere.
+private struct Dashboard: View {
+    @EnvironmentObject private var store: WatchStore
+
+    var body: some View {
+        let s = store.snapshot
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 6) {
+                    ColorTile(colors: WatchColors.tileAccent) {
+                        Text("Saldo totale").font(.caption2).opacity(0.86)
+                        Text(EUR.string(cents: s.totalCents))
+                            .font(.system(size: 25, weight: .bold, design: .rounded))
+                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+                        Text("tutti i conti").font(.caption2).opacity(0.86)
+                    }
+                    .id("saldo")
+
+                    Text("\(EUR.monthShort(s.month)) · \(s.scope)")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 6).padding(.top, 2)
+                        .id("mese")
+                    HStack(spacing: 6) {
+                        MonthTile(label: "Entrate", cents: s.incomeCents, prev: s.prevIncomeCents, colors: WatchColors.tileIn)
+                        MonthTile(label: "Uscite", cents: s.expenseCents, prev: s.prevExpenseCents, colors: WatchColors.tileOut)
+                    }
+                    GlassTile {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Risparmio").font(.caption2).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(EUR.signed(cents: s.netCents))
+                                .font(.system(size: 16, weight: .bold, design: .rounded))
+                                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                        }
+                    }
+
+                    BudgetTile().id("budget")
+
+                    GlassTile {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checklist").foregroundStyle(s.reviewCount > 0 ? WatchColors.warn : .secondary)
+                            Text("Da rivedere").font(.caption2).foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(s.reviewCount)").font(.system(size: 16, weight: .bold, design: .rounded)).monospacedDigit()
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(s.reviewCount == 1 ? "1 movimento da rivedere" : "\(s.reviewCount) movimenti da rivedere")
+                    }
+                    Updated().padding(.top, 2)
+                }
+                .padding(.horizontal, 2)
+                .padding(.bottom, 4)
+            }
+            #if DEBUG
+            .onAppear {
+                // prove nel simulatore: TRACCIA_WATCH_PAGE=1 parte dal mese, 2 dal budget
+                switch ProcessInfo.processInfo.environment["TRACCIA_WATCH_PAGE"] {
+                case "1": proxy.scrollTo("mese", anchor: .top)
+                case "2": proxy.scrollTo("budget", anchor: .top)
+                default: break
+                }
+            }
+            #endif
+        }
+    }
+}
+
+/// Riquadro colorato con sfumatura piena e testo bianco (saldo, entrate, uscite), come sull'iPhone.
+private struct ColorTile<Content: View>: View {
+    let colors: [Color]
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) { content }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 9).padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: .rect(cornerRadius: 16))
+    }
+}
+
+/// Riquadro in vetro (Liquid Glass), come quelli piccoli della Panoramica.
+private struct GlassTile<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) { content }
+            .padding(.horizontal, 9).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassEffect(.regular, in: .rect(cornerRadius: 16))
+    }
+}
+
+/// Entrate o Uscite del mese, con sotto l'importo del mese scorso.
+private struct MonthTile: View {
+    let label: String
+    let cents: Int
+    let prev: Int
+    let colors: [Color]
+
+    var body: some View {
+        ColorTile(colors: colors) {
+            Text(label).font(.caption2).opacity(0.86)
+            Text(EUR.string(cents: cents))
+                .font(.system(size: 15, weight: .bold, design: .rounded))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
+            Text("mese scorso").font(.system(size: 10)).opacity(0.8).padding(.top, 2)
+            Text(EUR.string(cents: prev)).font(.system(size: 11, weight: .medium)).monospacedDigit().opacity(0.92)
+                .lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(label) \(EUR.string(cents: cents)), mese scorso \(EUR.string(cents: prev))")
+        .accessibilityIdentifier(label.lowercased())
     }
 }
 
@@ -70,44 +192,6 @@ private struct NotReadyView: View {
             }
             .padding(.horizontal, 4)
         }
-    }
-}
-
-private struct PageTitle: View {
-    let text: String
-
-    var body: some View {
-        Text(text).font(.footnote.weight(.semibold)).foregroundStyle(.tint)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// Pagina 1: saldo totale e movimenti da rivedere.
-private struct BalancePage: View {
-    @EnvironmentObject private var store: WatchStore
-
-    var body: some View {
-        let s = store.snapshot
-        VStack(alignment: .leading, spacing: 4) {
-            PageTitle(text: "Saldo totale")
-            Text(EUR.string(cents: s.totalCents))
-                .font(.system(size: 30, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-            Text("tutti i conti").font(.caption2).foregroundStyle(.secondary)
-            Spacer(minLength: 2)
-            HStack(spacing: 6) {
-                Image(systemName: "checklist").foregroundStyle(s.reviewCount > 0 ? WatchColors.warn : .secondary)
-                Text(s.reviewCount == 1 ? "1 movimento da rivedere" : "\(s.reviewCount) movimenti da rivedere")
-                    .font(.footnote)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-            }
-            Updated()
-        }
-        .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
@@ -133,68 +217,35 @@ private struct Updated: View {
     }
 }
 
-/// Pagina 2: entrate e uscite del mese con il mese scorso, e risparmio.
-private struct MonthPage: View {
+/// Budget della categoria con più spesa nel mese: barra cobalto, ambra dall'80%, rossa dal 100%.
+private struct BudgetTile: View {
     @EnvironmentObject private var store: WatchStore
 
     var body: some View {
-        let s = store.snapshot
-        VStack(alignment: .leading, spacing: 3) {
-            PageTitle(text: "\(EUR.monthShort(s.month)) · \(s.scope)")
-            row("Entrate", s.incomeCents, s.prevIncomeCents, WatchColors.income)
-            row("Uscite", s.expenseCents, s.prevExpenseCents, WatchColors.expense)
-            Divider()
-            HStack {
-                Text("Risparmio").font(.footnote).foregroundStyle(.secondary)
-                Spacer()
-                Text(EUR.signed(cents: s.netCents)).font(.footnote.weight(.semibold)).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.7)
-            }
-        }
-        .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    private func row(_ label: String, _ cents: Int, _ prev: Int, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(label).font(.footnote).foregroundStyle(color)
-                Spacer()
-                Text(EUR.string(cents: cents)).font(.body.weight(.semibold)).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.7)
-            }
-            Text("mese scorso \(EUR.string(cents: prev))").font(.caption2).foregroundStyle(.secondary)
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-        }
-    }
-}
-
-/// Pagina 3: budget della categoria con più spesa nel mese.
-private struct BudgetPage: View {
-    @EnvironmentObject private var store: WatchStore
-
-    var body: some View {
-        let s = store.snapshot
-        VStack(alignment: .leading, spacing: 4) {
-            PageTitle(text: "Budget · \(EUR.monthShort(s.month))")
-            if let b = s.topBudget {
+        GlassTile {
+            if let b = store.snapshot.topBudget {
                 let color = b.level == "over" ? WatchColors.bad : b.level == "warn" ? WatchColors.warn : WatchColors.accent
-                Text(b.category).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
-                Gauge(value: Double(min(b.pct, 100)), in: 0...100) { EmptyView() }
-                    .gaugeStyle(.accessoryLinearCapacity)
-                    .tint(color)
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Budget").font(.caption2).foregroundStyle(.secondary)
+                    Spacer()
+                    Text(b.level == "over" ? "\(b.pct)% superato" : "\(b.pct)%")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(color)
+                }
+                Text(b.category).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.16))
+                        Capsule().fill(color).frame(width: max(3, geo.size.width * CGFloat(min(b.pct, 100)) / 100))
+                    }
+                }
+                .frame(height: 6)
                 Text("\(EUR.string(cents: b.spentCents)) / \(EUR.string(cents: b.limitCents))")
-                    .font(.footnote).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                Text(b.level == "over" ? "\(b.pct)% · superato" : "\(b.pct)% speso")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(color)
+                    .font(.caption2).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
             } else {
-                Text("Nessun budget con spese questo mese.").font(.footnote).foregroundStyle(.secondary)
-                Text("I budget si impostano dall'app sull'iPhone.").font(.caption2).foregroundStyle(.secondary)
+                Text("Budget").font(.caption2).foregroundStyle(.secondary)
+                Text("Nessun budget con spese questo mese.").font(.caption2)
             }
         }
-        .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
