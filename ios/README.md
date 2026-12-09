@@ -134,7 +134,8 @@ telefono arriva anche sull'orologio abbinato.
 - **Cosa mostra**: una colonna di riquadri come la Panoramica dell'iPhone
   (saldo totale in cobalto, entrate e uscite colorate con il mese scorso,
   risparmio, budget della categoria con più spesa e movimenti da rivedere in
-  vetro); pulsante «+» in alto per una spesa in contanti (importo,
+  vetro); in alto il selettore del conto («Tutti i conti» o un conto: l'iPhone
+  manda i numeri di ciascuno, la scelta resta sull'orologio); pulsante «+» in alto per una spesa in contanti (importo,
   descrizione, categoria). Se l'iPhone non è raggiungibile la spesa resta in coda e parte
   da sola.
 - **Prove nel simulatore** (solo build di debug, dati finti):

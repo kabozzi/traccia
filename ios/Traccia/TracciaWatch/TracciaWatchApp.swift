@@ -38,7 +38,27 @@ final class WatchStore: NSObject, ObservableObject, WCSessionDelegate {
     @Published var reachable = false
     @Published var refreshing = false
 
+    /// Conto scelto sull'orologio ("all" o l'id); nil = lo stesso dell'iPhone.
+    @Published var selectedScope: String? = UserDefaults.standard.string(forKey: "scope") {
+        didSet { UserDefaults.standard.set(selectedScope, forKey: "scope") }
+    }
+
     private static let storeKey = "lastSnapshot"
+
+    /// I conti tra cui scegliere (vuoto con un'app iPhone non aggiornata).
+    var scopes: [WatchSnapshot.Scope] { snapshot.scopes ?? [] }
+
+    /// I numeri da mostrare: il conto scelto qui, altrimenti quello dell'iPhone.
+    var current: WatchSnapshot.Scope {
+        let s = snapshot
+        if let hit = scopes.first(where: { $0.id == selectedScope }) ?? scopes.first(where: { $0.id == s.defaultScope }) {
+            return hit
+        }
+        return .init(id: "", name: s.scope, title: "Saldo totale", balanceCents: s.totalCents, month: s.month,
+                     incomeCents: s.incomeCents, expenseCents: s.expenseCents, prevIncomeCents: s.prevIncomeCents,
+                     prevExpenseCents: s.prevExpenseCents, netCents: s.netCents, topBudget: s.topBudget,
+                     reviewCount: s.reviewCount)
+    }
 
     override init() {
         super.init()
@@ -132,7 +152,6 @@ final class WatchStore: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     #if DEBUG
-    /// Dati finti per le prove nel simulatore.
     /// Stato con dati finti per l'anteprima di Xcode.
     static var preview: WatchStore {
         let store = WatchStore()
@@ -140,12 +159,35 @@ final class WatchStore: NSObject, ObservableObject, WCSessionDelegate {
         return store
     }
 
+    /// Dati finti per le prove nel simulatore.
     static let demo = WatchSnapshot(loggedIn: true, updatedAt: Date(), totalCents: 355054, scope: "Banca Demo", month: "2026-12",
                                     incomeCents: 185000, expenseCents: 110850, prevIncomeCents: 194000, prevExpenseCents: 122660,
                                     netCents: 74150,
                                     topBudget: .init(category: "Casa", spentCents: 65000, limitCents: 60000, pct: 108, level: "over"),
                                     reviewCount: 3,
                                     cashCategories: ["Bar e ristoranti › Bar e caffè", "Spesa alimentare › Negozi e mercato",
-                                                     "Trasporti › Parcheggi e pedaggi"])
+                                                     "Trasporti › Parcheggi e pedaggi"],
+                                    scopes: [
+                                        .init(id: "all", name: "Tutti i conti", title: "Saldo totale", balanceCents: 355054,
+                                              month: "2026-12", incomeCents: 185000, expenseCents: 128400,
+                                              prevIncomeCents: 194000, prevExpenseCents: 139900, netCents: 56600,
+                                              topBudget: .init(category: "Casa", spentCents: 65000, limitCents: 60000, pct: 108, level: "over"),
+                                              reviewCount: 3),
+                                        .init(id: "1", name: "Banca Demo", title: "Disponibile Banca Demo", balanceCents: 346604,
+                                              month: "2026-12", incomeCents: 185000, expenseCents: 110850,
+                                              prevIncomeCents: 194000, prevExpenseCents: 122660, netCents: 74150,
+                                              topBudget: .init(category: "Casa", spentCents: 65000, limitCents: 60000, pct: 108, level: "over"),
+                                              reviewCount: 3),
+                                        .init(id: "2", name: "Contanti", title: "Saldo Contanti", balanceCents: 8450,
+                                              month: "2026-12", incomeCents: 0, expenseCents: 9650,
+                                              prevIncomeCents: 0, prevExpenseCents: 7240, netCents: -9650,
+                                              topBudget: .init(category: "Bar e ristoranti", spentCents: 4200, limitCents: 8000, pct: 52, level: "ok"),
+                                              reviewCount: 0),
+                                        .init(id: "3", name: "Carta Demo", title: "Saldo Carta Demo", balanceCents: -7900,
+                                              month: "2026-12", incomeCents: 0, expenseCents: 7900,
+                                              prevIncomeCents: 0, prevExpenseCents: 10000, netCents: -7900,
+                                              topBudget: nil, reviewCount: 0),
+                                    ],
+                                    defaultScope: "1")
     #endif
 }

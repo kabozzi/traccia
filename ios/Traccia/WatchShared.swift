@@ -14,6 +14,22 @@ struct WatchSnapshot: Codable, Equatable {
         let level: String          // ok | warn | over
     }
 
+    /// Un conto (o «tutti i conti») con i suoi numeri del mese: l'orologio sceglie quale mostrare.
+    struct Scope: Codable, Equatable, Identifiable {
+        let id: String             // "all" oppure l'id del conto
+        let name: String           // «Tutti i conti» o il nome del conto
+        let title: String          // scritta sopra il saldo, come sull'iPhone («Disponibile …», «Saldo …»)
+        let balanceCents: Int
+        let month: String
+        let incomeCents: Int
+        let expenseCents: Int
+        let prevIncomeCents: Int
+        let prevExpenseCents: Int
+        let netCents: Int
+        let topBudget: TopBudget?
+        let reviewCount: Int
+    }
+
     var loggedIn: Bool
     var updatedAt: Date
     var totalCents: Int            // saldo totale, tutti i conti
@@ -27,6 +43,8 @@ struct WatchSnapshot: Codable, Equatable {
     var topBudget: TopBudget?      // budget della categoria con più spesa nel mese
     var reviewCount: Int
     var cashCategories: [String]   // categorie per le spese in contanti
+    var scopes: [Scope]? = nil     // tutti i conti e ogni conto, per il selettore dell'orologio
+    var defaultScope: String? = nil  // conto scelto sull'iPhone: vale finché sull'orologio non se ne sceglie uno
 
     static let empty = WatchSnapshot(loggedIn: false, updatedAt: .distantPast, totalCents: 0, scope: "", month: "",
                                      incomeCents: 0, expenseCents: 0, prevIncomeCents: 0, prevExpenseCents: 0,

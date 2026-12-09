@@ -35,7 +35,16 @@ struct WatchRootView: View {
 
     private static var initialAdding: Bool {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["TRACCIA_WATCH_SHEET"] != nil { return true }
+        if let v = ProcessInfo.processInfo.environment["TRACCIA_WATCH_SHEET"], v != "conto" { return true }
+        #endif
+        return false
+    }
+}
+
+private extension Dashboard {
+    static var initialChoosing: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["TRACCIA_WATCH_SHEET"] == "conto" { return true }
         #endif
         return false
     }
@@ -58,22 +67,49 @@ private struct WatchBackground: View {
 /// I riquadri, dall'alto: saldo, entrate e uscite, risparmio, budget, da rivedere.
 private struct Dashboard: View {
     @EnvironmentObject private var store: WatchStore
+    @State private var choosing = Dashboard.initialChoosing
 
     var body: some View {
-        let s = store.snapshot
+        let s = store.current
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 6) {
+                    if !store.scopes.isEmpty {
+                        // selettore del conto, come la pastiglia in alto sull'iPhone
+                        Button {
+                            choosing = true
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(s.name).lineLimit(1).minimumScaleFactor(0.7)
+                                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tint)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .glassEffect(.regular, in: .capsule)
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel("Conto: \(s.name)")
+                        .accessibilityIdentifier("conto")
+                    }
                     ColorTile(colors: WatchColors.tileAccent) {
-                        Text("Saldo totale").font(.caption2).opacity(0.86)
-                        Text(EUR.string(cents: s.totalCents))
+                        Text(s.title).font(.caption2).opacity(0.86).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(EUR.string(cents: s.balanceCents))
                             .font(.system(size: 25, weight: .bold, design: .rounded))
                             .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
-                        Text("tutti i conti").font(.caption2).opacity(0.86)
+                            .accessibilityIdentifier("saldo")
+                        if s.id != "all", s.id != "" {
+                            Text("totale \(EUR.string(cents: store.snapshot.totalCents))").font(.caption2).opacity(0.86)
+                                .lineLimit(1).minimumScaleFactor(0.7)
+                        } else {
+                            Text("tutti i conti").font(.caption2).opacity(0.86)
+                        }
                     }
                     .id("saldo")
 
-                    Text("\(EUR.monthShort(s.month)) · \(s.scope)")
+                    Text(EUR.monthShort(s.month))
                         .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                         .lineLimit(1).minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -110,6 +146,7 @@ private struct Dashboard: View {
                 .padding(.horizontal, 2)
                 .padding(.bottom, 4)
             }
+            .sheet(isPresented: $choosing) { ScopePicker() }
             #if DEBUG
             .onAppear {
                 // prove nel simulatore: TRACCIA_WATCH_PAGE=1 parte dal mese, 2 dal budget
@@ -120,6 +157,35 @@ private struct Dashboard: View {
                 }
             }
             #endif
+        }
+    }
+}
+
+/// Elenco dei conti: «Tutti i conti» e ogni conto con il suo saldo. La scelta resta sull'orologio.
+private struct ScopePicker: View {
+    @EnvironmentObject private var store: WatchStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List(store.scopes) { scope in
+                Button {
+                    store.selectedScope = scope.id
+                    dismiss()
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(scope.name).lineLimit(1).minimumScaleFactor(0.7)
+                            Text(EUR.string(cents: scope.balanceCents)).font(.caption2).monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if scope.id == store.current.id { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                    }
+                }
+                .accessibilityIdentifier("conto-\(scope.id)")
+            }
+            .navigationTitle("Conto")
         }
     }
 }
@@ -223,7 +289,7 @@ private struct BudgetTile: View {
 
     var body: some View {
         GlassTile {
-            if let b = store.snapshot.topBudget {
+            if let b = store.current.topBudget {
                 let color = b.level == "over" ? WatchColors.bad : b.level == "warn" ? WatchColors.warn : WatchColors.accent
                 HStack(alignment: .firstTextBaseline) {
                     Text("Budget").font(.caption2).foregroundStyle(.secondary)
