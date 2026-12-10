@@ -27,11 +27,11 @@ def api_login(c: TestClient):
 def test_meta_is_public_and_api_requires_auth(client):
     assert client.get("/api/v1/meta").json() == {
         "app": "traccia", "api": 1, "mvp": 1,
-        "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank", "manage"]}
+        "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank", "manage", "stats"]}
     for p in ("/api/v1/accounts", "/api/v1/overview", "/api/v1/transactions",
               "/api/v1/transactions/1", "/api/v1/categories", "/api/v1/cash", "/api/v1/budgets",
               "/api/v1/report", "/api/v1/bank", "/api/v1/budgets/settings", "/api/v1/recurring", "/api/v1/review",
-              "/api/v1/categories/tree", "/api/v1/rules", "/api/v1/import"):
+              "/api/v1/categories/tree", "/api/v1/rules", "/api/v1/import", "/api/v1/stats"):
         r = client.get(p)
         assert r.status_code == 401, (p, r.status_code, r.text)
         assert r.json() == {"error": "sessione scaduta"}
@@ -295,6 +295,130 @@ def test_report_same_as_site_page(client):
     assert set(r["coverage"]) == {"nodata", "partial_first", "in_progress"}
     assert client.get("/api/v1/report", params={"months": 99}).json()["months"] == 24      # come sul sito: 2–24
     assert client.get("/api/v1/report", params={"month": "x"}).status_code == 400
+
+
+def _import_more_months(c, tok):
+    """Altri movimenti finti a gennaio e febbraio 2026, oltre a quelli di marzo di _import."""
+    from tests.conftest import build_mps_xlsx, pos, sdd, stipendio
+    lines = [pos("2026-01-10", "Supermercato Esselunga Finto", -80.00), pos("2026-02-03", "Bar Del Corso Finto", -3.00),
+             pos("2026-02-14", "Supermercato Esselunga Finto", -60.50), stipendio("2026-02-27", 1500.00),
+             sdd("2026-01-15", "Paypal Europe S.a.r.l. Et Cie S.c.a", -10.99)]
+    r = c.post("/importa", data={"csrf": tok, "account": "MPS"},
+               files={"file": ("m.xlsx", build_mps_xlsx(lines, as_of="28/02/26"), "application/octet-stream")})
+    assert r.status_code == 200 and "<dt>Nuovi movimenti</dt><dd>5</dd>" in r.text
+    assert c.post("/importa/conferma", data={"csrf": tok}, follow_redirects=False).status_code == 303
+
+
+def _all_tx(c, month):
+    return c.get("/api/v1/transactions", params={"month": month, "account": "all", "limit": 100}).json()["items"]
+
+
+def test_stats_totals_filters_and_transactions(client):
+    tok = login(client)
+    _import(client, tok)
+    _import_more_months(client, tok)
+    months = ["2026-01", "2026-02", "2026-03"]
+    # valori attesi ricavati dai Movimenti (altra strada): spese e entrate vere, trasferimenti esclusi
+    tx = [t for m in months for t in _all_tx(client, m) if t["kind"] != "transfer"]
+    spese = [t for t in tx if t["amount_cents"] < 0]
+    s = client.get("/api/v1/stats", params={"months": 3, "account": "all"}).json()
+    assert s["period"] == months and s["months"] == 3 and (s["month_from"], s["month_to"]) == ("2026-01", "2026-03")
+    assert s["expense_total_cents"] == -sum(t["amount_cents"] for t in spese) == 23578
+    assert s["expense_count"] == len(spese) == 10
+    assert s["income_total_cents"] == sum(t["amount_cents"] for t in tx if t["amount_cents"] > 0 and t["kind"] != "adjustment")
+    for row in s["monthly"]:
+        del_mese = [t for t in tx if t["booking_date"].startswith(row["month"])]
+        assert row["expense_cents"] == -sum(t["amount_cents"] for t in del_mese if t["amount_cents"] < 0)
+        assert row["income_cents"] == sum(t["amount_cents"] for t in del_mese if t["amount_cents"] > 0)
+    # media mensile: gennaio è parziale (i dati iniziano il 10) e non entra, come nel Report
+    assert s["coverage"]["partial_first"] == "2026-01" and s["average_months"] == 2
+    assert s["monthly_average_cents"] == round((s["monthly"][1]["expense_cents"] + s["monthly"][2]["expense_cents"]) / 2)
+    # spesa più alta
+    piu_alta = min(spese, key=lambda t: t["amount_cents"])
+    assert s["max_expense"]["id"] == piu_alta["id"] and s["max_expense"]["amount_cents"] == -8000
+    # ripartizione per sottocategoria: somma = totale, percentuali sul totale
+    assert sum(r["amount_cents"] for r in s["by_subcategory"]) == s["expense_total_cents"]
+    assert s["by_subcategory"][0]["name"] == "Supermercato" and s["by_subcategory"][0]["parent"] == "Spesa alimentare"
+    for r in s["by_subcategory"]:
+        assert r["pct"] == round(r["amount_cents"] * 100 / s["expense_total_cents"])
+        assert r["amount_cents"] == -sum(t["amount_cents"] for t in spese if t["category_id"] == r["category_id"])
+    # top esercenti, in ordine di spesa
+    top = s["top_merchants"]
+    assert [m["amount_cents"] for m in top] == sorted((m["amount_cents"] for m in top), reverse=True)
+    assert top[0]["label"] == "Supermercato Esselunga Finto" and top[0]["amount_cents"] == 18570 and top[0]["count"] == 3
+    assert {m["key"] for m in top} <= {m["key"] for m in s["merchant_options"]}
+    # elenco dei movimenti filtrati: entrate e uscite, dal più recente
+    assert s["transactions"]["total"] == len(tx) and len(s["transactions"]["items"]) == len(tx)
+    dates = [t["booking_date"] for t in s["transactions"]["items"]]
+    assert dates == sorted(dates, reverse=True)
+
+    # filtro categoria (principale) e sottocategoria
+    cat = s["by_subcategory"][0]
+    f = client.get("/api/v1/stats", params={"months": 3, "account": "all", "category": cat["parent_id"]}).json()
+    assert f["expense_total_cents"] == cat["amount_cents"] and f["category_id"] == cat["parent_id"]
+    assert all(t["category_id"] == cat["category_id"] for t in f["transactions"]["items"])
+    g = client.get("/api/v1/stats", params={"months": 3, "account": "all", "subcategory": cat["category_id"]}).json()
+    assert g["category_id"] == cat["parent_id"] and g["subcategory_id"] == cat["category_id"]     # categoria dedotta
+    assert g["expense_total_cents"] == cat["amount_cents"] and [r["pct"] for r in g["by_subcategory"]] == [100]
+    # filtro esercente: resta tra le scelte anche se è l'unico
+    bar = next(m for m in top if m["label"] == "Bar Del Corso Finto")
+    h = client.get("/api/v1/stats", params={"months": 3, "account": "all", "merchant": bar["key"]}).json()
+    assert h["expense_total_cents"] == 600 and h["expense_count"] == 3 and h["transactions"]["total"] == 3
+    assert [m["key"] for m in h["top_merchants"]] == [bar["key"]]
+    assert len(h["merchant_options"]) == len(s["merchant_options"])
+    # intervallo libero (anche in ordine inverso) e pagine
+    r = client.get("/api/v1/stats", params={"from": "2026-02", "to": "2026-02", "account": "all"}).json()
+    assert r["period"] == ["2026-02"] and r["months"] is None and r["expense_total_cents"] == 6350
+    r2 = client.get("/api/v1/stats", params={"from": "2026-03", "to": "2026-02", "account": "all", "limit": 2, "offset": 2}).json()
+    assert r2["period"] == ["2026-02", "2026-03"]
+    assert r2["transactions"]["has_more"] and len(r2["transactions"]["items"]) == 2 and r2["transactions"]["offset"] == 2
+    # nessun dato: tutto a zero, niente errori
+    z = client.get("/api/v1/stats", params={"from": "2020-01", "to": "2020-03", "account": "all"}).json()
+    assert z["expense_total_cents"] == 0 and z["max_expense"] is None and z["by_subcategory"] == [] and z["average_months"] == 0
+
+
+def test_stats_validation(client):
+    tok = login(client)
+    _import(client, tok)
+    for params in ({"months": 5}, {"from": "2026-01"}, {"from": "2026-01", "to": "x"}, {"category": "abc"},
+                   {"category": 999999}, {"subcategory": 999999}, {"account": "999"}):
+        assert client.get("/api/v1/stats", params=params).status_code == 400, params
+    s = client.get("/api/v1/stats", params={"account": "all"}).json()
+    child = next(r for r in s["by_subcategory"] if not r["is_parent"])
+    other = next(r for r in s["by_subcategory"] if r["parent_id"] not in (None, child["parent_id"]))
+    assert client.get("/api/v1/stats", params={"category": other["parent_id"], "subcategory": child["category_id"]}).status_code == 400
+    assert client.get("/api/v1/stats", params={"category": child["category_id"]}).status_code == 400   # non è una principale
+
+
+def test_stats_same_as_site_report_section(client):
+    from budget.core.money import format_eur
+
+    tok = login(client)
+    _import(client, tok)
+    _import_more_months(client, tok)
+    s = client.get("/api/v1/stats", params={"months": 3}).json()
+    page = client.get("/report?s_periodo=3").text
+    assert 'id="statistiche"' in page and "Spesa per categoria, mese per mese" in page      # il Report resta com'è
+    sect = page[page.index('id="statistiche"'):]
+    for cents in (s["expense_total_cents"], s["monthly_average_cents"], -s["max_expense"]["amount_cents"], s["income_total_cents"]):
+        assert format_eur(cents) in sect
+    for r in s["by_subcategory"]:
+        assert r["name"] in sect and format_eur(r["amount_cents"]) in sect
+    for m in s["top_merchants"]:
+        assert m["label"] in sect
+    assert sect.count('class="txlink"') == s["transactions"]["total"] and "<svg class=\"chart\"" in sect
+    # stessi filtri sul sito: esercente e sottocategoria
+    bar = next(m for m in s["top_merchants"] if m["label"] == "Bar Del Corso Finto")
+    f = client.get("/api/v1/stats", params={"months": 3, "merchant": bar["key"]}).json()
+    sect = client.get("/report", params={"s_periodo": 3, "s_esercente": bar["key"]}).text.split('id="statistiche"')[1]
+    assert format_eur(f["expense_total_cents"]) in sect and sect.count('class="txlink"') == f["transactions"]["total"] == 3
+    sub = s["by_subcategory"][0]
+    sect = client.get("/report", params={"s_periodo": "libero", "s_da": "2026-02", "s_a": "2026-03",
+                                         "s_cat": sub["parent_id"], "s_sub": sub["category_id"]}).text.split('id="statistiche"')[1]
+    f = client.get("/api/v1/stats", params={"from": "2026-02", "to": "2026-03", "subcategory": sub["category_id"]}).json()
+    assert format_eur(f["expense_total_cents"]) in sect and "feb 26 – mar 26" in sect
+    # intervallo libero incompleto: avviso, niente errore
+    assert "Intervallo libero: scegli" in client.get("/report?s_periodo=libero").text
 
 
 def test_bank_state_and_sync_with_fake_bank(client, monkeypatch):

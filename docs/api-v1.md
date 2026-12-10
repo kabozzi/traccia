@@ -111,6 +111,34 @@ Pagina Report del sito: `month`, `months` (2–24), `account_id`, `period` (mesi
 `avg_months`, `total`, `last`, `prev`, `vs_prev`, `vs_prev_new`, `vs_avg`), `split` (contanti vs elettronico:
 `month`, `cash`, `electronic`, `total`, `cash_pct`; sempre su tutti i conti).
 
+### `GET /api/v1/stats?months=6&from=&to=&account=&category=&subcategory=&merchant=&limit=50&offset=0`
+
+Statistiche di spesa su un periodo, con filtri. Sono gli stessi dati della sezione «Statistiche» della pagina
+Report del sito (una sola funzione: `budget.core.reports.stats`). Regole come Report e Movimenti: i trasferimenti
+non contano, su «tutti i conti» le carte sono escluse.
+
+Parametri (tutti facoltativi):
+
+| parametro | valore |
+|---|---|
+| `months` | `3`, `6` (predefinito), `12`, `24`: ultimi N mesi fino all'ultimo mese con movimenti |
+| `from`, `to` | `YYYY-MM` entrambi: intervallo libero (al massimo 60 mesi); hanno la precedenza su `months` |
+| `account` | come nelle altre rotte (`all`, id, assente = conto scelto) |
+| `category` | id di una categoria principale |
+| `subcategory` | id di una sottocategoria (la categoria viene dedotta) |
+| `merchant` | chiave esercente, presa da `merchant_options[].key` o `top_merchants[].key` |
+| `limit`, `offset` | pagina dell'elenco movimenti (limit 1–100, predefinito 50) |
+
+Risposta: `period` (mesi), `month_from`, `month_to`, `months` (N oppure `null` per l'intervallo libero), i filtri
+applicati, `expense_total_cents`, `expense_count`, `income_total_cents`, `monthly_average_cents` con
+`average_months` (media sui mesi coperti dai dati: esclusi i mesi senza dati e il primo mese parziale, come nel
+Report), `coverage`, `max_expense` (movimento, o `null`), `top_merchants` (fino a 8: `key`, `label`,
+`amount_cents`, `count`), `by_subcategory` (`category_id`, `name`, `parent_id`, `parent`, `is_parent`,
+`amount_cents`, `count`, `pct` sul totale speso), `monthly` (`month`, `income_cents`, `expense_cents`),
+`merchant_options` (esercenti tra cui scegliere, senza il filtro esercente) e `transactions`
+(`items`, `total`, `limit`, `offset`, `has_more`: entrate e uscite del periodo con gli stessi filtri, senza
+trasferimenti, dal più recente). Errori 400 per mese, periodo, categoria o conto non validi.
+
 ### `GET /api/v1/bank` e `POST /api/v1/bank/sync`
 Pagina Banca del sito. `GET`: `configured`, `connections` (`id`, `name`, `mode`, `status`, `status_label`,
 `valid_until`, `days_left`, `last_sync`, `covered_until`, `last_error`, `enriched`, `enrich_total`,

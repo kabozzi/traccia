@@ -146,3 +146,11 @@ telefono arriva anche sull'orologio abbinato.
   aver abbinato i due simulatori (`xcrun simctl pair`).
 - Build senza firma:
   `xcodebuild -scheme TracciaWatch -destination 'generic/platform=watchOS' CODE_SIGNING_ALLOWED=NO build`
+
+## Report e Statistiche
+
+La voce Report ha due schede in alto: **Report** (com'era) e **Statistiche** (`GET /api/v1/stats`, gli stessi
+dati della sezione Statistiche della pagina Report del sito): filtri per periodo (ultimi 3, 6, 12, 24 mesi o
+intervallo libero), categoria, sottocategoria ed esercente; totale speso, media mensile, spesa più alta, top
+esercenti, ripartizione per sottocategoria, grafico per mese e movimenti filtrati. Prove nel simulatore:
+`TRACCIA_DEBUG_REPORT=stats`, `TRACCIA_DEBUG_STATS_PERIOD=24`, `TRACCIA_DEBUG_SCROLL=sub|chart|list`.

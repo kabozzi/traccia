@@ -899,6 +899,24 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
 
 /* iPhone: struttura da app nativa. La pagina non scorre: scorre solo il contenuto in mezzo, le barre restano ferme.
    Così iOS non sposta la barra a schede in base alla lunghezza della pagina e non sfuma la barra in alto. */
+/* Statistiche (pagina Report) */
+.statform { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-end; margin-bottom: var(--s4); }
+.statform label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); color: var(--text-3); min-width: 0; }
+.statform select, .statform input[type=month] { max-width: 220px; }
+.statform .s-range.off { display: none; }
+.statperiod { margin: 0 0 var(--s3); }
+.stats h3 { font-size: var(--fs-md, 15px); margin: var(--s4) 0 var(--s2); }
+.stats .tiles .tile .sub { overflow: hidden; text-overflow: ellipsis; }
+.statgrid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s5, 24px); }
+.statgrid > div { min-width: 0; }
+.statchart-in.w12 { min-width: 560px; } .statchart-in.w24 { min-width: 1080px; } .statchart-in.w60 { min-width: 2400px; }
+.stattx .raw { color: var(--text-3); font-size: var(--fs-xs); }
+@media (max-width: 900px) { .statgrid { grid-template-columns: 1fr; gap: 0; } }
+@media (max-width: 760px) {
+  .statform label { flex: 1 1 44%; } .statform select, .statform input[type=month] { max-width: none; width: 100%; }
+  .stattx .c-cat { display: none; }
+}
+
 @media (max-width: 760px) {
   html, body { height: 100%; overflow: hidden; }
   body { display: flex; flex-direction: column; height: 100dvh; }

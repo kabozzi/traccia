@@ -38,6 +38,7 @@ from budget.core.cash.ingest import CashEntryError, ingest_entry, parse_entry
 from budget.core.cash.reconcile import computed_balance
 from budget.core.db.connection import connect, transaction
 from budget.core.reports import queries as q
+from budget.core.reports import stats
 from budget.core.security import auth
 
 _MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -176,7 +177,7 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
     @app.get("/api/v1/meta")
     def meta():
         return {"app": "traccia", "api": 1, "mvp": 1,
-                "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank", "manage"]}
+                "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank", "manage", "stats"]}
 
     # ------------------------------------------------------------------ auth
     @app.post("/api/v1/auth/login")
@@ -537,6 +538,43 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
                        "cash_pct": r["cash_pct"]} for r in q.cash_vs_electronic(conn, month, months)],
             "months_with_data": q.months_with_data(conn, acc_id),
         }
+
+    # ------------------------------------------------------------------ statistiche
+    @app.get("/api/v1/stats", dependencies=[Depends(api_user)])
+    def api_stats(request: Request, months: int = 6, month_from: str | None = Query(None, alias="from"),
+                  month_to: str | None = Query(None, alias="to"), account: str | None = None,
+                  category: str | None = None, subcategory: str | None = None, merchant: str | None = None,
+                  limit: int = 50, offset: int = 0, conn=Depends(c.get_conn)):
+        """Statistiche di spesa su un periodo (ultimi N mesi o intervallo libero) con filtri per categoria,
+        sottocategoria ed esercente: gli stessi dati della sezione Statistiche della pagina Report del sito."""
+        month_from, month_to = month_from or None, month_to or None
+        if (month_from is None) != (month_to is None):
+            return _err("Intervallo libero: servono sia from sia to (YYYY-MM).", 400)
+        if month_from and (_valid_month(month_from) is None or _valid_month(month_to) is None):
+            return _err("Mese non valido: usa YYYY-MM.", 400)
+        if not month_from and months not in stats.PERIODS:
+            return _err("months non valido: 3, 6, 12 o 24.", 400)
+        for name, value in (("category", category), ("subcategory", subcategory)):
+            if value and not value.isdigit():
+                return _err(f"{name} non valido.", 400)
+        try:
+            acc_id = _account_id_param(conn, account, c.selected_account(request))
+            cat_id, sub_id = stats.resolve_categories(conn, int(category) if category else None,
+                                                      int(subcategory) if subcategory else None)
+        except ValueError as exc:
+            return _err(str(exc), 400)
+        limit = max(1, min(_MAX_LIMIT, limit))
+        offset = max(0, offset)
+        ms, n = stats.resolve_period(conn, months, month_from, month_to, acc_id)
+        f = {"account_id": acc_id, "category_id": cat_id, "subcategory_id": sub_id,
+             "merchant": (merchant or "").strip() or None}
+        out = stats.compute(conn, ms, **f)
+        rows, total = stats.transactions(conn, ms, limit=limit, offset=offset, **f)
+        out["months"] = n
+        out["max_expense"] = _tx_dict(out["max_expense"]) if out["max_expense"] else None
+        out["transactions"] = {"items": [_tx_dict(dict(r)) for r in rows], "total": total, "limit": limit,
+                               "offset": offset, "has_more": offset + len(rows) < total}
+        return out
 
     # ------------------------------------------------------------------ banca
     BANK_STATUS = {"active": "attivo", "pending": "in attesa", "expired": "consenso scaduto",

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+import re
 import secrets
 import time
 from collections import defaultdict, deque
@@ -27,6 +28,7 @@ from budget.core.importing.mps_file import ParseError, parse_file
 from budget.core.importing.service import ImportError_, import_statement, sha256_bytes
 from budget.core.money import AmountError, format_eur, parse_amount
 from budget.core.reports import queries as q
+from budget.core.reports import stats
 from budget.core.reports.export import prepare_tx_rows, to_csv, to_xlsx
 from budget.core.transactions import TxError, reapply_rules, set_category
 from budget.web.charts import income_expense_svg
@@ -954,9 +956,48 @@ def create_app(settings: Settings) -> FastAPI:
         return RedirectResponse("/ricorrenze", status_code=303)
 
     # ------------------------------------------------------------- report
+    def _stats_section(conn, acc_id, periodo: str, da: str, a: str, cat: str, sub: str, esercente: str, righe: int) -> dict:
+        """Sezione Statistiche della pagina Report: stessa funzione dell'API /api/v1/stats (core.reports.stats)."""
+        month_ok = lambda v: bool(re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", v or ""))
+        free = periodo == "libero" and month_ok(da) and month_ok(a)
+        n = int(periodo) if periodo.isdigit() and int(periodo) in stats.PERIODS else 6
+        error = None
+        if periodo == "libero" and not free:
+            error = "Intervallo libero: scegli il mese di inizio e quello di fine."
+        try:
+            cat_id, sub_id = stats.resolve_categories(conn, int(cat) if cat.isdigit() else None,
+                                                      int(sub) if sub.isdigit() else None)
+        except ValueError:
+            cat_id, sub_id = (int(cat) if cat.isdigit() else None), None      # sottocategoria di un'altra categoria
+            try:
+                cat_id, _ = stats.resolve_categories(conn, cat_id, None)
+            except ValueError:
+                cat_id = None
+        ms, n_used = stats.resolve_period(conn, n, da if free else None, a if free else None, acc_id)
+        f = {"account_id": acc_id, "category_id": cat_id, "subcategory_id": sub_id,
+             "merchant": esercente.strip() or None}
+        data = stats.compute(conn, ms, **f)
+        righe = max(50, min(500, righe))
+        rows, total = stats.transactions(conn, ms, limit=righe, **f)
+        tree = q.category_tree(conn)
+        params = [("s_periodo", "libero" if free else str(n_used))]
+        if free:
+            params += [("s_da", ms[0]), ("s_a", ms[-1])]
+        params += [(k, str(v)) for k, v in (("s_cat", cat_id), ("s_sub", sub_id), ("s_esercente", f["merchant"])) if v]
+        totals = [q.MonthTotals(r["month"], r["income_cents"], r["expense_cents"]) for r in data["monthly"]]
+        top_max = max([m["amount_cents"] for m in data["top_merchants"]] + [1])
+        return {"d": data, "rows": rows, "total": total, "shown": len(rows), "more": righe + 50 if total > len(rows) else None,
+                "free": free, "n": n_used, "periodo": "libero" if (free or periodo == "libero") else str(n_used),
+                "da": da if month_ok(da) else ms[0], "a": a if month_ok(a) else ms[-1], "error": error,
+                "tree": tree, "children": next((p["children"] for p in tree if p["id"] == cat_id), []),
+                "params": params, "top_max": top_max,
+                "chart": income_expense_svg(totals, width=max(760, 46 * len(totals) + 80)),
+                "wide": "w60" if len(ms) > 24 else "w24" if len(ms) > 12 else "w12" if len(ms) > 6 else ""}
+
     @app.get("/report", response_class=HTMLResponse, dependencies=[Depends(user)])
     def report_page(request: Request, month: str | None = None, months: int = 6, format: str | None = None,
-                    table: str = "categorie", conn=Depends(get_conn)):
+                    table: str = "categorie", s_periodo: str = "6", s_da: str = "", s_a: str = "", s_cat: str = "",
+                    s_sub: str = "", s_esercente: str = "", s_righe: int = 50, conn=Depends(get_conn)):
         acc_id = selected_account(request)
         month = month or q.latest_month(conn, acc_id)
         months = max(2, min(24, months))
@@ -983,7 +1024,8 @@ def create_app(settings: Settings) -> FastAPI:
                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
         col_max = max([max(r["months"].values()) for r in trend] + [1])
         return render(request, "report.html", month=month, months=months, ms=ms, trend=trend, split=split, cov=cov,
-                      col_max=col_max, acc_id=acc_id, data_months=",".join(q.months_with_data(conn, acc_id)),
+                      col_max=col_max, acc_id=acc_id,
+                      st=_stats_section(conn, acc_id, s_periodo, s_da, s_a, s_cat, s_sub, s_esercente, s_righe), data_months=",".join(q.months_with_data(conn, acc_id)),
                       this_month=date.today().strftime("%Y-%m"), prev_month=q.shift_month(month, -1),
                       next_month=q.shift_month(month, 1))
 

@@ -3,10 +3,10 @@
 {% block content %}
 <div class="head"><h1>Report<span class="h1acc">{% for a in nav_accounts if a.id == current_account %} · {{ a.name }}{% endfor %}</span></h1>
   <div class="row headctl">
-    <form method="get" class="row"><input type="hidden" name="month" value="{{ month }}">
+    <form method="get" class="row"><input type="hidden" name="month" value="{{ month }}">{% for k, v in st.params %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
       <select name="months" aria-label="periodo" class="autosubmit">{% for n in (3, 6, 12, 24) %}<option value="{{ n }}" {{ 'selected' if months == n }}>ultimi {{ n }} mesi fino a</option>{% endfor %}</select>
       <noscript><button class="ghost">Aggiorna</button></noscript></form>
-    {{ monthnav("/report?months=" ~ months ~ "&month=", month, data_months, this_month) }}
+    {{ monthnav("/report?months=" ~ months ~ ("&" ~ st.params|urlencode if st.params else "") ~ "&month=", month, data_months, this_month) }}
   </div>
 </div>
 
@@ -42,5 +42,88 @@
       <span class="val">{{ r.total|eur }}</span><span class="delta">{{ r.cash_pct }}% contanti</span>
     </div>{% endfor %}</div>
   <p class="muted">Questo confronto non segue il conto scelto in alto: mette a confronto il conto Contanti con i conti bancari. I prelievi bancomat non contano come spesa: contano le spese registrate sul conto Contanti e la voce «Contanti non tracciati» delle riconciliazioni.</p>
+</section>
+
+{# ------------------------------------------------------------------ Statistiche (stessi dati di /api/v1/stats) #}
+{% set d = st.d %}
+{% set sq = "month=" ~ month ~ "&months=" ~ months %}
+{% macro slink(extra) %}?{{ sq }}&{{ (st.params + extra)|urlencode }}#statistiche{% endmacro %}
+<section class="card stats" id="statistiche">
+  <div class="cardhead"><h2>Statistiche<span class="h1acc"> · {{ month_label(d.month_from) }} – {{ month_label(d.month_to) }}</span></h2></div>
+  <form method="get" action="/report#statistiche" class="statform">
+    <input type="hidden" name="month" value="{{ month }}"><input type="hidden" name="months" value="{{ months }}">
+    <label>Periodo
+      <select name="s_periodo" class="autosubmit" id="s_periodo">{% for n in (3, 6, 12, 24) %}<option value="{{ n }}" {{ 'selected' if st.periodo == n|string }}>ultimi {{ n }} mesi</option>{% endfor %}
+        <option value="libero" {{ 'selected' if st.periodo == 'libero' }}>intervallo libero</option></select></label>
+    <label class="s-range{{ '' if st.periodo == 'libero' else ' off' }}">Da <input type="month" name="s_da" value="{{ st.da }}"></label>
+    <label class="s-range{{ '' if st.periodo == 'libero' else ' off' }}">A <input type="month" name="s_a" value="{{ st.a }}"></label>
+    <label>Categoria
+      <select name="s_cat" class="autosubmit"><option value="">tutte</option>{% for p in st.tree %}<option value="{{ p.id }}" {{ 'selected' if p.id == d.category_id }}>{{ p.name }}</option>{% endfor %}</select></label>
+    <label>Sottocategoria
+      <select name="s_sub" class="autosubmit" {{ 'disabled' if not st.children }}><option value="">tutte</option>{% for ch in st.children %}<option value="{{ ch.id }}" {{ 'selected' if ch.id == d.subcategory_id }}>{{ ch.name }}</option>{% endfor %}</select></label>
+    <label>Esercente
+      <select name="s_esercente" class="autosubmit"><option value="">tutti</option>{% for m in d.merchant_options %}<option value="{{ m.key }}" {{ 'selected' if m.key == d.merchant }}>{{ m.label }}</option>{% endfor %}</select></label>
+    <button class="ghost s-apply">Applica</button>
+    {% if d.category_id or d.merchant or st.periodo != '6' %}<a class="ghost" href="?{{ sq }}#statistiche">Azzera filtri</a>{% endif %}
+  </form>
+  <p class="muted statperiod">Periodo: {{ month_label(d.month_from) }} – {{ month_label(d.month_to) }}{% for a in nav_accounts if a.id == current_account %} · {{ a.name }}{% else %} · tutti i conti{% endfor %}</p>
+  {% if st.error %}<p class="warn">{{ st.error }} Intanto vedi gli ultimi {{ st.n }} mesi.</p>{% endif %}
+
+  <div class="tiles">
+    <div class="tile t-out"><span class="lbl">Totale speso</span><span class="big">{{ d.expense_total_cents|eur }}</span>
+      <span class="sub">{{ d.expense_count }} {{ 'spesa' if d.expense_count == 1 else 'spese' }} in {{ d.period|length }} {{ 'mese' if d.period|length == 1 else 'mesi' }}</span></div>
+    <div class="tile" tabindex="0" data-tip="Media sui mesi coperti dai dati: esclusi i mesi senza dati del conto e il primo mese parziale"><span class="lbl">Media mensile</span><span class="big">{{ d.monthly_average_cents|eur if d.average_months else '–' }}</span>
+      <span class="sub">{% if d.average_months %}su {{ d.average_months }} {{ 'mese' if d.average_months == 1 else 'mesi' }} con dati{% else %}nessun mese con dati{% endif %}</span></div>
+    {% if d.max_expense %}<a class="tile link" href="/movimenti/{{ d.max_expense.id }}"><span class="lbl">Spesa più alta</span><span class="big">{{ (-d.max_expense.amount_cents)|eur }}</span>
+      <span class="sub">{{ d.max_expense.brand or d.max_expense.description_clean or d.max_expense.bank_category }} · {{ d.max_expense.booking_date|date_it }}</span></a>
+    {% else %}<div class="tile"><span class="lbl">Spesa più alta</span><span class="big">–</span><span class="sub">nessuna spesa</span></div>{% endif %}
+    <div class="tile t-in"><span class="lbl">Entrate nel periodo</span><span class="big">{{ d.income_total_cents|eur }}</span>
+      <span class="sub">con gli stessi filtri</span></div>
+  </div>
+
+  <div class="statgrid">
+    <div>
+      <h3>Ripartizione per sottocategoria</h3>
+      {% if d.by_subcategory %}<div class="hbars">
+        {% for r in d.by_subcategory %}
+        <a class="hbar" data-tip-tap="off" data-tip="{{ (r.parent ~ ' › ' if r.parent and not r.is_parent else '') ~ r.name }}: {{ r.amount_cents|eur }} ({{ r.pct }}%) · {{ r.count }} {{ 'spesa' if r.count == 1 else 'spese' }}"
+           href="{% if r.category_id and not r.is_parent %}?{{ sq }}&{{ (st.params|rejectattr(0, 'in', ['s_cat', 's_sub'])|list + [('s_cat', r.parent_id), ('s_sub', r.category_id)])|urlencode }}#statistiche{% elif r.is_parent %}?{{ sq }}&{{ (st.params|rejectattr(0, 'in', ['s_cat', 's_sub'])|list + [('s_cat', r.category_id)])|urlencode }}#statistiche{% else %}#statistiche{% endif %}">
+          <span class="name">{{ r.name }}{% if r.is_parent %} <span class="muted">(generale)</span>{% elif r.parent and not d.category_id %} <span class="muted">· {{ r.parent }}</span>{% endif %}</span>
+          <span class="track"><span class="fill" data-w="{{ r.pct }}"></span></span>
+          <span class="val num">{{ r.amount_cents|eur }}</span><span class="delta">{{ r.pct }}%</span></a>
+        {% endfor %}</div>
+      {% else %}<p class="muted">Nessuna spesa con questi filtri.</p>{% endif %}
+    </div>
+    <div>
+      <h3>Top esercenti</h3>
+      {% if d.top_merchants %}<div class="hbars">
+        {% for m in d.top_merchants %}
+        <a class="hbar" data-tip-tap="off" data-tip="{{ m.label }}: {{ m.amount_cents|eur }} · {{ m.count }} {{ 'spesa' if m.count == 1 else 'spese' }}"
+           href="?{{ sq }}&{{ (st.params|rejectattr(0, 'equalto', 's_esercente')|list + [('s_esercente', m.key)])|urlencode }}#statistiche">
+          <span class="name">{{ m.label }}</span>
+          <span class="track"><span class="fill" data-w="{{ (m.amount_cents * 100 / st.top_max)|round|int }}"></span></span>
+          <span class="val num">{{ m.amount_cents|eur }}</span><span class="delta">{{ m.count }}×</span></a>
+        {% endfor %}</div>
+      {% else %}<p class="muted">Nessun esercente con questi filtri.</p>{% endif %}
+    </div>
+  </div>
+
+  <h3>Entrate e uscite per mese</h3>
+  <div class="legend"><span><i class="sw s1"></i>Entrate</span><span><i class="sw s2"></i>Uscite</span></div>
+  <p class="muted small">Tocca o passa sopra un mese per il dettaglio{% if d.period|length > 6 %}; su schermi piccoli scorri di lato per i mesi precedenti{% endif %}.</p>
+  <div class="scrollx statchart"><div class="statchart-in {{ st.wide }}">{{ st.chart|safe }}</div></div>
+
+  <h3>Movimenti filtrati</h3>
+  <p class="muted">{{ st.total }} movimenti{% if st.total > st.shown %} · mostrati {{ st.shown }}{% endif %} · entrate e uscite, senza trasferimenti</p>
+  {% if st.rows %}<div class="scrollx"><table class="data stattx">
+    <thead><tr><th>Data</th><th>Descrizione</th><th class="c-cat">Categoria</th><th class="num">Importo</th></tr></thead>
+    <tbody>{% for t in st.rows %}<tr>
+      <td class="c-date">{{ t.booking_date|date_it }}</td>
+      <td class="c-desc"><a class="txlink" href="/movimenti/{{ t.id }}">{{ t.brand or t.description_clean or t.bank_category }}</a>
+        <div class="raw">{{ t.account }}{% if t.bank_category %} · {{ t.bank_category }}{% endif %}</div></td>
+      <td class="c-cat">{{ t.category_path or 'Da categorizzare' }}</td>
+      <td class="num c-amt {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</td></tr>{% endfor %}</tbody></table></div>
+  {% if st.more %}<div class="more"><a class="ghost" href="{{ slink([('s_righe', st.more)]) }}">Mostra altri 50</a></div>{% endif %}
+  {% endif %}
 </section>
 {% endblock %}

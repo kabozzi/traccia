@@ -285,7 +285,15 @@
   }
 
   // Selettore del conto: cambia subito al cambio di selezione
-  document.querySelectorAll("select.autosubmit").forEach(sel => sel.addEventListener("change", () => sel.form.submit()));
+  document.querySelectorAll("select.autosubmit").forEach(sel => sel.addEventListener("change", () => {
+    // Statistiche: «intervallo libero» mostra i due mesi e aspetta «Applica»; cambiando categoria si azzera la sottocategoria
+    if (sel.id === "s_periodo" && sel.value === "libero") {
+      sel.form.querySelectorAll(".s-range").forEach(el => el.classList.remove("off"));
+      return;
+    }
+    if (sel.name === "s_cat" && sel.form.elements.s_sub) sel.form.elements.s_sub.value = "";
+    sel.form.submit();
+  }));
 
   // Selettore del mese: pannello con anno e 12 mesi
   const mbtn = document.getElementById("monthbtn"), mpop = document.getElementById("monthpop");
@@ -342,6 +350,9 @@
     document.addEventListener("click", close);
     document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
   }
+
+  // Statistiche: il grafico con molti mesi parte dai più recenti (a destra)
+  document.querySelectorAll(".statchart").forEach(el => { el.scrollLeft = el.scrollWidth; });
 
   // Larghezze delle barre orizzontali (niente stili inline: CSP)
   document.querySelectorAll(".hbar .fill[data-w], .mfill[data-w], .split .seg[data-w]")

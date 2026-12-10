@@ -114,12 +114,30 @@ TX_COLUMNS = [
 ]
 
 
-def _tx_where(month=None, account_id=None, category_id=None, q=None, review_only=False, direction=None):
+# Esercente di un movimento, per raggruppare e filtrare: la chiave esercente se c'è, altrimenti il nome
+# dell'esercente o della controparte (senza maiuscole e accenti). NULL se il movimento non ne ha.
+MERCHANT_KEY_SQL = ("COALESCE(t.merchant_key, 'm:' || NULLIF(norm(t.merchant), ''),"
+                    " 'c:' || NULLIF(norm(t.counterparty), ''))")
+
+
+def _tx_where(month=None, account_id=None, category_id=None, q=None, review_only=False, direction=None,
+              month_from=None, month_to=None, subcategory_id=None, merchant=None, no_transfers=False):
     where, params = ["1=1"], []
     if month:
         start, end = month_bounds(month)
         where.append("t.booking_date >= ? AND t.booking_date < ?")
         params += [start, end]
+    if month_from and month_to:      # periodo di più mesi (Statistiche)
+        where.append("t.booking_date >= ? AND t.booking_date < ?")
+        params += [month_bounds(month_from)[0], month_bounds(month_to)[1]]
+    if subcategory_id:
+        where.append("t.category_id = ?")
+        params.append(subcategory_id)
+    if merchant:
+        where.append(MERCHANT_KEY_SQL + " = ?")
+        params.append(merchant)
+    if no_transfers:
+        where.append("t.kind != 'transfer'")
     if account_id:
         where.append("t.account_id = ?")
         params.append(account_id)
@@ -156,8 +174,8 @@ _TX_FROM = (" FROM transactions t JOIN accounts a ON a.id = t.account_id"
 def list_transactions(conn: sqlite3.Connection, *, month: str | None = None, account_id: int | None = None,
                       category_id: int | None = None, q: str | None = None, review_only: bool = False,
                       direction: str | None = None, limit: int | None = 500, offset: int = 0,
-                      sort: str = "data", desc: bool = True) -> list[dict]:
-    where, params = _tx_where(month, account_id, category_id, q, review_only, direction)
+                      sort: str = "data", desc: bool = True, **extra) -> list[dict]:
+    where, params = _tx_where(month, account_id, category_id, q, review_only, direction, **extra)
     sql = (
         "SELECT t.*, a.name account, c.name category_name, c.slug category_slug,"
         " (SELECT mr.brand FROM merchant_rules mr WHERE mr.merchant_key=t.merchant_key AND mr.status='confermata') brand,"
@@ -173,9 +191,9 @@ def list_transactions(conn: sqlite3.Connection, *, month: str | None = None, acc
 
 def count_transactions(conn: sqlite3.Connection, *, month: str | None = None, account_id: int | None = None,
                        category_id: int | None = None, q: str | None = None, review_only: bool = False,
-                       direction: str | None = None) -> tuple[int, int]:
+                       direction: str | None = None, **extra) -> tuple[int, int]:
     """Numero e somma di TUTTI i movimenti filtrati (non solo quelli mostrati nella pagina)."""
-    where, params = _tx_where(month, account_id, category_id, q, review_only, direction)
+    where, params = _tx_where(month, account_id, category_id, q, review_only, direction, **extra)
     r = conn.execute("SELECT COUNT(*), COALESCE(SUM(t.amount_cents),0)" + _TX_FROM + f" WHERE {where}", params).fetchone()
     return r[0], r[1]
 
