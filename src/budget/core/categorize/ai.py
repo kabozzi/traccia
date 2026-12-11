@@ -288,10 +288,9 @@ def build_prompt(items: list[dict], categories_text: str, grounding: bool) -> st
         "- Usa solo coppie presenti nell'elenco: non inventare categorie o sottocategorie nuove.\n"
         "- Se non è chiaro che attività è, NON indovinare: metti «categoria»: \"Altro\", «sottocategoria»: \"\" e "
         "confidenza sotto 0,5 (la proposta resterà senza categoria e deciderà la persona).\n"
-        "- Associazioni, gruppi di volontariato, parrocchie ed enti: scegli la coppia dell'elenco più adatta a ciò "
-        "che è stato pagato (per esempio una sagra o una cena → bar e ristoranti; un corso o un'attività → la voce "
-        "corrispondente) e spiega la scelta in «motivazione»; se non si capisce cosa è stato pagato, usa \"Altro\" "
-        "con confidenza sotto 0,5.\n"
+        "- Associazioni, gruppi di volontariato, parrocchie ed enti: se è chiaro cosa è stato pagato scegli quella "
+        "voce (per esempio un corso sportivo → la voce dello sport); altrimenti usa la voce dell'elenco dedicata ad "
+        "associazioni e volontariato o alle donazioni, se c'è. Spiega la scelta in «motivazione».\n"
         "- Negli altri casi, se non sei ragionevolmente sicuro metti confidenza sotto 0,7. «motivazione»: una frase breve.\n"
         "Rispondi con un oggetto JSON {\"risultati\": [...]} con un elemento per ogni id.\n\n"
         f"Esercenti:\n{righe}")

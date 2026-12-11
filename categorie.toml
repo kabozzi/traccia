@@ -145,6 +145,14 @@ sottocategorie = [
 ]
 
 [[categoria]]
+nome = "Donazioni e associazioni"
+tipo = "uscita"
+sottocategorie = [
+  { nome = "Associazioni e volontariato", aiuto = "quote associative, tesseramenti e contributi ad associazioni, gruppi di volontariato, pro loco, parrocchie, comitati ed enti senza scopo di lucro, comprese le loro feste e sagre quando non è chiaro cosa si è comprato" },
+  { nome = "Donazioni", aiuto = "donazioni e offerte a enti benefici, ONLUS, ricerca, raccolte fondi, chiese; non acquisti di beni o servizi" },
+]
+
+[[categoria]]
 nome = "Tabacchi"
 tipo = "uscita"
 aiuto = "tabaccherie, sigarette, sigarette elettroniche"

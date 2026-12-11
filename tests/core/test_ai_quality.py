@@ -251,3 +251,24 @@ def test_cli_ricollega_makes_no_ai_call(tmp_path, monkeypatch, capsys):
     assert "cancellata: RAPPORTI INTERNI SPORTELLO (operazione interna della banca)" in out
     assert "PEDAGGIO FINTO EST | Autostrada Finta | Trasporti › Parcheggi e pedaggi | confidenza 0.95 | ricollegata ora" in out
     assert "Nessuna chiamata all'AI." in out
+
+
+def test_donations_and_associations_category_exists_for_ai(conn):
+    text, idx = ai.category_catalog(conn)
+    assert "- Donazioni e associazioni › Associazioni e volontariato: quote associative" in text
+    assert "- Donazioni e associazioni › Donazioni: donazioni e offerte" in text
+    a = ai.resolve_category(idx, "Donazioni e associazioni", "Associazioni e volontariato")
+    d = ai.resolve_category(idx, "Donazioni e associazioni", "Donazioni e associazioni › Donazioni")
+    assert a and d and a != d
+    rows = conn.execute("SELECT c.slug, c.kind, c.is_system, c.is_active FROM categories c JOIN categories p ON p.id=c.parent_id"
+                        " WHERE p.slug='donazioni-e-associazioni' ORDER BY c.sort_order").fetchall()
+    assert [tuple(r) for r in rows] == [("donazioni-e-associazioni/associazioni-e-volontariato", "expense", 0, 1),
+                                        ("donazioni-e-associazioni/donazioni", "expense", 0, 1)]
+    # le categorie di prima ci sono ancora, e la migrazione rieseguita non crea doppioni
+    assert ai.resolve_category(idx, "Animali", "Veterinario") and ai.resolve_category(idx, "Trasporti", "Carburante")
+    import importlib
+    m = importlib.import_module("budget.core.db.migrations.0020_categoria_donazioni_associazioni")
+    before = conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0]
+    m.upgrade(conn)
+    assert conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == before
+    assert "associazioni e volontariato o alle donazioni" in ai.build_prompt([], text, False)
