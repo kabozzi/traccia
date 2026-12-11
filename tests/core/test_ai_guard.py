@@ -355,3 +355,78 @@ def test_scheduled_job_respects_suspension_and_sends_alerts(conn):
     assert "AI sospesa fino alle" in out and len(note.sent) == 1
     run_job(conn, s, notifiers=[note])
     assert len(note.sent) == 1
+
+
+def test_max_requests_limits_a_single_run(conn):
+    _keys(conn, 5)
+    clock = Clock()
+    cfg = _cfg(batch_size=1)
+    fake = ai.FakeProvider()
+    r = ai.run_ai(conn, fake, cfg, guard=_guard(conn, cfg, clock), max_requests=2)
+    assert len(fake.requests) == 2 and r.calls == 2 and r.saved == 2
+    assert r.stopped == "limite di 2 richieste per questo giro raggiunto"
+    assert ai_guard.usage(conn, now=clock.now())["calls"] == 2 and len(ai.keys_new(conn)) == 3
+    again = ai.FakeProvider()                                  # il giro dopo riparte da dove si era fermato
+    r2 = ai.run_ai(conn, again, cfg, guard=_guard(conn, cfg, clock), max_requests=2)
+    assert len(again.requests) == 2 and len(ai.keys_new(conn)) == 1
+    rest = ai.FakeProvider()                                   # senza limite per giro: come prima
+    r3 = ai.run_ai(conn, rest, cfg, guard=_guard(conn, cfg, clock))
+    assert len(rest.requests) == 1 and r3.stopped is None and ai.keys_new(conn) == []
+    zero = ai.FakeProvider()
+    _keys(conn, 1, "Farmacia Finta")
+    assert ai.run_ai(conn, zero, cfg, guard=_guard(conn, cfg, clock), max_requests=0).calls == 0 and zero.requests == []
+
+
+def test_max_requests_counts_failed_requests_and_never_exceeds_daily_cap(conn):
+    _keys(conn, 4)
+    clock = Clock()
+    cfg = _cfg(batch_size=1)
+    bad = ai.FakeProvider(fail=True)                           # anche le richieste fallite contano nel limite del giro
+    r = ai.run_ai(conn, bad, cfg, guard=_guard(conn, cfg, clock), max_requests=3)
+    assert len(bad.requests) == 3 and r.saved == 0 and "limite di 3 richieste" in r.stopped
+    conn.execute("DELETE FROM ai_usage")
+    cfg2 = _cfg(batch_size=1, free_daily_calls=2)              # il tetto giornaliero vince sul limite del giro
+    fake = ai.FakeProvider()
+    r2 = ai.run_ai(conn, fake, cfg2, guard=_guard(conn, cfg2, clock), max_requests=10)
+    assert len(fake.requests) == 2 and r2.stopped == "tetto giornaliero di 2 richieste raggiunto"
+    limited = ai.FakeProvider(rate_limit_after=0)              # e la sospensione dopo un 429 resta
+    conn.execute("DELETE FROM ai_usage")
+    r3 = ai.run_ai(conn, limited, cfg, guard=_guard(conn, cfg, clock), max_requests=5)
+    assert len(limited.requests) == 1 and "sospesa" in r3.stopped
+
+
+def test_dry_run_plan_estimates_requests_and_days(conn):
+    _keys(conn, 45)
+    with transaction(conn):
+        _tx(conn, "Bar Finto AA")                              # secondo movimento dello stesso esercente
+        _tx(conn, "Mario Rossi Finto", 3000, cat="Bonifico a tuo favore")      # persona: mai inviata
+    plan = ai.run_ai(conn, None, _cfg(), dry_run=True, max_requests=2).plan
+    assert plan["chiavi_nuove"] == 45 and plan["richieste_passaggio_1"] == 5 and plan["movimenti_coperti"] == 46
+    assert plan["giorni_stimati"] == 1 and plan["tetto_richieste"] == 20 and plan["max_richieste_giro"] == 2
+    assert ai.run_ai(conn, None, _cfg(batch_size=1, free_daily_calls=10), dry_run=True).plan["giorni_stimati"] == 5
+    assert "Rossi" not in str(plan["esempio_dati_inviati"]) and ai_guard.usage(conn)["calls"] == 0
+
+
+def test_cli_categorizza_max_richieste_option(tmp_path, monkeypatch, capsys):
+    """Il comando accetta --max-richieste e lo passa a run_ai; senza l'opzione passa None (comportamento di sempre)."""
+    from budget import cli
+    seen = []
+
+    def fake_run_ai(conn, provider, cfg, dry_run=False, guard=None, max_requests=None):
+        seen.append((provider is None, dry_run, max_requests))
+        out = ai.AIRun()
+        out.plan = {"chiavi_nuove": 0, "richieste_passaggio_1": 0, "ricerca_web": False, "uso_oggi": {"calls": 0, "searches": 0},
+                    "esempio_dati_inviati": [], "giorni_stimati": 0, "movimenti_coperti": 0, "esercenti_per_richiesta": 10,
+                    "tetto_richieste": 20, "solo_gratuito": True, "max_richieste_giro": max_requests}
+        return out
+    monkeypatch.setattr(ai, "run_ai", fake_run_ai)
+    monkeypatch.setattr(ai, "build_provider", lambda s, cfg: ai.FakeProvider())
+    monkeypatch.setenv("BUDGET_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("BUDGET_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("BUDGET_GEMINI_API_KEY", "chiave-finta")
+    (tmp_path / "config.toml").write_text("[ai]\nenabled = true\n")
+    assert cli.main(["categorizza", "--max-richieste", "2"]) == 0
+    assert cli.main(["categorizza"]) == 0
+    assert cli.main(["categorizza", "--dry-run", "--max-richieste", "3"]) == 0
+    assert seen == [(False, False, 2), (False, False, None), (True, True, 3)]
+    assert "al massimo 3 richieste" in capsys.readouterr().out

@@ -128,11 +128,12 @@ def cmd_categorize(s: Settings, a) -> int:
     cfg = ai.ai_settings(s)
     if a.senza_ai or not cfg["enabled"]:
         print(f"{p}AI: " + ("saltata (--senza-ai)" if a.senza_ai else "spenta in config.toml ([ai] enabled = false)"))
-    elif not s.get("BUDGET_GEMINI_API_KEY"):
+    elif not a.dry_run and not s.get("BUDGET_GEMINI_API_KEY"):
         print(f"{p}AI: manca BUDGET_GEMINI_API_KEY in .env")
     else:
-        try:
-            res = ai.run_ai(conn, ai.build_provider(s, cfg), cfg, dry_run=a.dry_run)
+        try:      # la prova a vuoto non crea il fornitore: nessuna chiamata, la chiave non serve
+            res = ai.run_ai(conn, None if a.dry_run else ai.build_provider(s, cfg), cfg, dry_run=a.dry_run,
+                            max_requests=a.max_richieste)
         except ai.AIError as exc:
             print(f"{p}AI non disponibile: {exc}. I movimenti restano da rivedere; si riprova al prossimo giro.")
         else:
@@ -141,6 +142,13 @@ def cmd_categorize(s: Settings, a) -> int:
                 print(f"[DRY-RUN] AI: {pl['chiavi_nuove']} esercenti nuovi → {pl['richieste_passaggio_1']} richieste senza ricerca;"
                       f" ricerca web {'attiva' if pl['ricerca_web'] else 'spenta'}; oggi usate {pl['uso_oggi']['calls']} richieste,"
                       f" {pl['uso_oggi']['searches']} ricerche. Nessuna chiamata fatta.")
+                days = pl["giorni_stimati"]
+                print(f"[DRY-RUN] AI: quegli esercenti coprono {pl['movimenti_coperti']} movimenti da rivedere; {pl['esercenti_per_richiesta']}"
+                      f" esercenti per richiesta; tetto di oggi {pl['tetto_richieste']} richieste"
+                      f" ({'solo gratuito' if pl['solo_gratuito'] else 'non solo gratuito'}) → "
+                      + (f"circa {days} {'giorno' if days == 1 else 'giorni'}" if days is not None else "mai (tetto a zero)")
+                      + (f"; in questo giro al massimo {pl['max_richieste_giro']} richieste" if pl["max_richieste_giro"] is not None else "")
+                      + (" · manca BUDGET_GEMINI_API_KEY in .env" if not s.get("BUDGET_GEMINI_API_KEY") else ""))
                 for it in pl["esempio_dati_inviati"]:
                     print(f"[DRY-RUN]   esempio di dati inviati: {it}")
             else:
@@ -766,6 +774,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--dry-run", action="store_true", help="mostra cosa verrebbe categorizzato senza salvare nulla")
     sp.add_argument("--dettagli", action="store_true", help="elenca le regole imparate")
     sp.add_argument("--senza-ai", action="store_true", help="solo normalizzazione e regole")
+    sp.add_argument("--max-richieste", type=int, default=None, metavar="N",
+                    help="al massimo N richieste all'AI in questo giro (sempre entro il tetto giornaliero)")
     sp.set_defaults(func=cmd_categorize)
 
     sp = sub.add_parser("run-due", help="esegue i job scaduti (lanciato da launchd)")

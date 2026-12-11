@@ -395,15 +395,25 @@ def _save_batch(conn, keys, results, idx, cfg, grounded, extra_sources) -> tuple
     return saved, auto
 
 
-def run_ai(conn: sqlite3.Connection, provider, cfg: dict, dry_run: bool = False, guard: ai_guard.Guard | None = None) -> AIRun:
+def run_ai(conn: sqlite3.Connection, provider, cfg: dict, dry_run: bool = False, guard: ai_guard.Guard | None = None,
+           max_requests: int | None = None) -> AIRun:
+    """`max_requests`: al massimo N richieste all'API in QUESTO giro (comprese quelle fallite), sempre entro il
+    guardiano e il tetto giornaliero. None = nessun limite per giro (vale solo il tetto giornaliero)."""
     out = AIRun()
+    if max_requests is not None:
+        max_requests = max(0, int(max_requests))
     text, idx = category_catalog(conn)
     g = guard or ai_guard.Guard(conn, cfg)
     lim = g.limits                          # limiti davvero applicati (con free_only: niente ricerca web)
     new = keys_new(conn)
     if dry_run:
         bs = max(1, cfg["batch_size"])
-        out.plan = {"chiavi_nuove": len(new), "richieste_passaggio_1": -(-len(new) // bs),
+        need, cap = -(-len(new) // bs), lim["daily_calls"]
+        covered = sum(conn.execute("SELECT COUNT(*) FROM transactions WHERE needs_review=1 AND merchant_key=?", (k,)).fetchone()[0]
+                      for k in new)
+        out.plan = {"chiavi_nuove": len(new), "richieste_passaggio_1": need, "movimenti_coperti": covered,
+                    "esercenti_per_richiesta": bs, "giorni_stimati": (-(-need // cap) if cap > 0 else None),
+                    "max_richieste_giro": max_requests,
                     "chiavi_incerte_ora": len(keys_uncertain(conn, cfg["min_confidence"])),
                     "ricerca_web": lim["grounding"], "solo_gratuito": lim["free_only"],
                     "tetto_richieste": lim["daily_calls"], "uso_oggi": g.used(),
@@ -414,8 +424,14 @@ def run_ai(conn: sqlite3.Connection, provider, cfg: dict, dry_run: bool = False,
         for i in range(0, len(keys), max(1, size)):
             yield keys[i:i + max(1, size)]
 
+    done = 0          # richieste all'API partite in questo giro (anche quelle finite in errore)
+
     def one_pass(all_keys, size, grounding) -> None:
+        nonlocal done
         for keys in batches(all_keys, size):
+            if max_requests is not None and done >= max_requests:
+                out.stopped = f"limite di {max_requests} richieste per questo giro raggiunto"
+                return
             try:      # il guardiano controlla sospensione, tetti e pausa PRIMA, e registra l'esito DOPO
                 reply = g.call(lambda: provider.classify(_items_for(conn, keys), text, grounding=grounding),
                                feature="categorizzazione", grounding=grounding, searches=len(keys) if grounding else 0)
@@ -423,14 +439,17 @@ def run_ai(conn: sqlite3.Connection, provider, cfg: dict, dry_run: bool = False,
                 out.stopped = str(exc)
                 return
             except AIRateLimited as exc:
+                done += max(1, exc.calls)
                 out.errors.append(str(exc)[:200])
                 until = ai_guard.suspended_until(conn, g.now())
                 out.stopped = (f"limite di richieste dell'AI: sospesa fino alle {ai_guard.local_str(until)} (ora italiana)"
                                if until else "limite di richieste dell'AI: riprovo al prossimo giro")
                 return
             except AIError as exc:
+                done += max(1, exc.calls)
                 out.errors.append(str(exc)[:200])
                 continue
+            done += reply.calls
             out.calls += reply.calls; out.searches += reply.searches
             s, a = _save_batch(conn, keys, reply.results, idx, cfg, grounding, reply.sources if grounding else [])
             ai_guard.add_usage(conn, keys=s, now=g.now())
