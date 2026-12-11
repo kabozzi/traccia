@@ -644,6 +644,11 @@ a.textlink { color: var(--text-1); } a.textlink:hover { color: var(--link); }
 .tx a.txlink:hover { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
 table.tx tbody tr { cursor: pointer; }
 .tx .txnote { font-size: var(--fs-sm); color: var(--text-2); margin-top: 2px; font-style: italic; }
+/* categorie fuori dai totali (partite di giro) */
+.offtot { display: inline-block; margin-left: 6px; padding: 1px 7px; border: 1px solid var(--border-strong); border-radius: 999px;
+  font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; vertical-align: middle; }
+table.offt tr.grp td { font-weight: 600; }
+table.offt td.sub { padding-left: 22px; color: var(--text-2); }
 .txpanel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: 440px; max-width: 100vw; overflow-y: auto;
   overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3) var(--s4) var(--s5);
   background: var(--surface-1); border-left: 1px solid var(--border-strong); box-shadow: var(--shadow-pop); }

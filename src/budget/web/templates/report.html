@@ -44,6 +44,25 @@
   <p class="muted">Questo confronto non segue il conto scelto in alto: mette a confronto il conto Contanti con i conti bancari. I prelievi bancomat non contano come spesa: contano le spese registrate sul conto Contanti e la voce «Contanti non tracciati» delle riconciliazioni.</p>
 </section>
 
+{% if offt %}
+<section class="card" id="fuori-dai-totali">
+  <div class="cardhead"><h2>Fuori dai totali<span class="h1acc"> · {{ month_label(ms[0]) }} – {{ month_label(ms[-1]) }}</span></h2></div>
+  <p class="muted">Partite di giro: soldi raccolti e spesi per conto di altri. Non contano in entrate, uscite, budget, previsione e statistiche; contano nel saldo del conto. Se la differenza è zero, i conti tornano.</p>
+  <div class="scrollx">
+  <table class="data offt">
+    <thead><tr><th>Categoria</th><th class="num">Movimenti</th><th class="num">Entrate</th><th class="num">Uscite</th><th class="num">Differenza</th></tr></thead>
+    <tbody>{% for g in offt %}
+      <tr class="grp"><td><a class="textlink" href="/movimenti?category={{ g.category_id }}{% if acc_id %}&account={{ acc_id }}{% endif %}">{{ g.name }}</a></td>
+        <td class="num">{{ g.count }}</td><td class="num">{{ g.income_cents|eur }}</td><td class="num">{{ g.expense_cents|eur }}</td>
+        <td class="num"><strong class="{{ 'pos' if g.diff_cents > 0 else ('warn' if g.diff_cents < 0 else '') }}">{{ '+' if g.diff_cents > 0 }}{{ g.diff_cents|eur }}</strong></td></tr>
+      {% for s in g.subcategories %}<tr><td class="sub">{{ s.name }}</td><td class="num">{{ s.count }}</td>
+        <td class="num">{{ s.income_cents|eur if s.income_cents else '–' }}</td><td class="num">{{ s.expense_cents|eur if s.expense_cents else '–' }}</td><td></td></tr>{% endfor %}
+    {% endfor %}</tbody>
+  </table></div>
+  <p class="muted">Differenza = entrate − uscite del periodo: positiva se hai incassato più di quanto hai pagato, negativa se hai anticipato tu.</p>
+</section>
+{% endif %}
+
 {# ------------------------------------------------------------------ Statistiche (stessi dati di /api/v1/stats) #}
 {% set d = st.d %}
 {% set sq = "month=" ~ month ~ "&months=" ~ months %}

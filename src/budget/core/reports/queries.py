@@ -1,4 +1,5 @@
-"""Interrogazioni per dashboard ed esportazioni. I trasferimenti sono esclusi da entrate/uscite."""
+"""Interrogazioni per dashboard ed esportazioni. I trasferimenti e le categorie «fuori dai totali» sono esclusi
+da entrate/uscite."""
 from __future__ import annotations
 
 import sqlite3
@@ -6,6 +7,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from budget.core.cards import exclude_cards_sql
+from budget.core.off_totals import OFF_TOTALS_IDS_SQL, off_totals_sql
 
 MONTHS_IT = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"]
 
@@ -48,7 +50,7 @@ def monthly_totals(conn: sqlite3.Connection, end_month: str, months: int = 12,
         "SELECT substr(booking_date,1,7) ym,"
         " SUM(CASE WHEN amount_cents > 0 AND kind != 'adjustment' THEN amount_cents ELSE 0 END) inc,"
         " SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END) exp"
-        " FROM transactions WHERE kind != 'transfer' AND booking_date >= ? AND booking_date < ?"
+        " FROM transactions WHERE kind != 'transfer' AND booking_date >= ? AND booking_date < ?" + off_totals_sql("")
         + (" AND account_id = ?" if account_id else exclude_cards_sql("")) +
         " GROUP BY ym", (start, end, *([account_id] if account_id else [])),
     ).fetchall()
@@ -78,7 +80,7 @@ def spend_by_category(conn: sqlite3.Connection, month: str, top_level: bool = Tr
         " FROM transactions t LEFT JOIN categories c ON c.id = t.category_id"
         " LEFT JOIN categories p ON p.id = c.parent_id"
         " WHERE t.kind != 'transfer' AND t.amount_cents < 0 AND t.booking_date >= ? AND t.booking_date < ?"
-        + (" AND t.account_id = ?" if account_id else exclude_cards_sql("t")) +
+        + off_totals_sql("t") + (" AND t.account_id = ?" if account_id else exclude_cards_sql("t")) +
         f" GROUP BY {group} ORDER BY spent DESC", (start, end, *([account_id] if account_id else [])),
     ).fetchall()
     return [CategorySpend(r["cid"], r["cname"] or "Senza categoria", r["spent"]) for r in rows]
@@ -137,7 +139,7 @@ def _tx_where(month=None, account_id=None, category_id=None, q=None, review_only
         where.append(MERCHANT_KEY_SQL + " = ?")
         params.append(merchant)
     if no_transfers:
-        where.append("t.kind != 'transfer'")
+        where.append("t.kind != 'transfer'" + off_totals_sql("t"))
     if account_id:
         where.append("t.account_id = ?")
         params.append(account_id)
@@ -161,9 +163,9 @@ def _tx_where(month=None, account_id=None, category_id=None, q=None, review_only
         where.append("t.needs_review = 1")
     # stesse regole dei totali della panoramica: trasferimenti esclusi, rettifiche positive non sono entrate
     if direction == "in":
-        where.append("t.amount_cents > 0 AND t.kind NOT IN ('transfer','adjustment')")
+        where.append("t.amount_cents > 0 AND t.kind NOT IN ('transfer','adjustment')" + off_totals_sql("t"))
     elif direction == "out":
-        where.append("t.amount_cents < 0 AND t.kind != 'transfer'")
+        where.append("t.amount_cents < 0 AND t.kind != 'transfer'" + off_totals_sql("t"))
     return " AND ".join(where), params
 
 
@@ -180,6 +182,7 @@ def list_transactions(conn: sqlite3.Connection, *, month: str | None = None, acc
         "SELECT t.*, a.name account, c.name category_name, c.slug category_slug,"
         " (SELECT mr.brand FROM merchant_rules mr WHERE mr.merchant_key=t.merchant_key AND mr.status='confermata') brand,"
         " (SELECT e.provider FROM enrichments e WHERE e.matched_tx_id = t.id LIMIT 1) enriched_by,"
+        f" (COALESCE(t.category_id, 0) IN ({OFF_TOTALS_IDS_SQL})) off_totals,"
         " CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END category_path"
         + _TX_FROM + f" WHERE {where} ORDER BY "
         + TX_SORTS.get(sort, TX_SORTS["data"]).format(d="DESC" if desc else "ASC")
@@ -205,6 +208,8 @@ def category_tree(conn: sqlite3.Connection, include_inactive: bool = False) -> l
     parents = [r for r in rows if r["parent_id"] is None]
     for p in parents:
         p["children"] = [r for r in rows if r["parent_id"] == p["id"]]
+        for ch in p["children"]:      # le sottocategorie seguono la categoria: fuori dai totali insieme a lei
+            ch["off_totals"] = int(bool(ch["off_totals"] or p["off_totals"]))
     return parents
 
 
@@ -251,7 +256,7 @@ def category_trend(conn: sqlite3.Connection, end_month: str, months: int = 6,
         "SELECT COALESCE(p.id, c.id) cid, COALESCE(p.name, c.name, 'Senza categoria') name,"
         " substr(t.booking_date,1,7) ym, -SUM(t.amount_cents) spent FROM transactions t"
         " LEFT JOIN categories c ON c.id=t.category_id LEFT JOIN categories p ON p.id=c.parent_id"
-        " WHERE t.kind != 'transfer' AND t.amount_cents < 0 AND t.booking_date >= ? AND t.booking_date < ?" + acc +
+        " WHERE t.kind != 'transfer' AND t.amount_cents < 0 AND t.booking_date >= ? AND t.booking_date < ?" + off_totals_sql("t") + acc +
         " GROUP BY cid, ym", (start, end, *([account_id] if account_id else []))).fetchall()
     table: dict = {}
     for r in rows:
@@ -288,7 +293,7 @@ def cash_vs_electronic(conn: sqlite3.Connection, end_month: str, months: int = 6
         "SELECT substr(t.booking_date,1,7) ym, SUM(CASE WHEN a.kind='cash' THEN -t.amount_cents ELSE 0 END) cash,"
         " SUM(CASE WHEN a.kind!='cash' THEN -t.amount_cents ELSE 0 END) elec FROM transactions t"
         " JOIN accounts a ON a.id=t.account_id WHERE t.kind != 'transfer' AND t.amount_cents < 0"
-        " AND t.booking_date >= ? AND t.booking_date < ?" + exclude_cards_sql("t") + " GROUP BY ym", (start, end)).fetchall()
+        " AND t.booking_date >= ? AND t.booking_date < ?" + off_totals_sql("t") + exclude_cards_sql("t") + " GROUP BY ym", (start, end)).fetchall()
     by = {r["ym"]: r for r in rows}
     out = []
     for m in ms:
@@ -312,7 +317,7 @@ def category_color_slots(conn: sqlite3.Connection, end_month: str, account_id: i
     rows = conn.execute(
         "SELECT COALESCE(p.id, c.id) cid, -SUM(t.amount_cents) s FROM transactions t"
         " LEFT JOIN categories c ON c.id=t.category_id LEFT JOIN categories p ON p.id=c.parent_id"
-        " WHERE t.kind != 'transfer' AND t.amount_cents < 0 AND t.booking_date >= ? AND t.booking_date < ?" + acc +
+        " WHERE t.kind != 'transfer' AND t.amount_cents < 0 AND t.booking_date >= ? AND t.booking_date < ?" + off_totals_sql("t") + acc +
         " GROUP BY cid HAVING s > 0 ORDER BY s DESC, cid LIMIT ?",
         (start, end, *([account_id] if account_id else []), COLOR_SLOTS)).fetchall()
     return {r["cid"]: i + 1 for i, r in enumerate(rows) if r["cid"] is not None}

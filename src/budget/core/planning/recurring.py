@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from budget.core.db.connection import now_iso
+from budget.core.off_totals import off_totals_sql
 
 CADENCES = [  # (nome, giorni tipici, minimo, massimo)
     ("weekly", 7, 6, 8),
@@ -123,7 +124,7 @@ def detect(conn: sqlite3.Connection, today: date | None = None) -> list[Candidat
     rows = conn.execute(
         "SELECT t.*, COALESCE(NULLIF(t.merchant,''), NULLIF(t.counterparty,'')) who FROM transactions t"
         " WHERE t.booking_date >= ? AND t.kind IN ('expense','income') AND t.source NOT IN ('system','reconcile')"
-        " AND t.category_source != 'system'", (since,)).fetchall()   # escluse le righe create dall'app (es. commissioni ATM)
+        " AND t.category_source != 'system'" + off_totals_sql("t"), (since,)).fetchall()   # escluse le righe create dall'app (es. commissioni ATM)
     from budget.core.cards import has_linked_card, settlement_category_id
     settle_cat = settlement_category_id(conn)
     rows = [r for r in rows if not (r["category_id"] == settle_cat and settle_cat and has_linked_card(conn, r["account_id"]))]
@@ -259,7 +260,7 @@ def matching_transactions(conn: sqlite3.Connection, r: sqlite3.Row | dict, today
     sign = "< 0" if r["direction"] == "out" else "> 0"
     q = (f"SELECT id, booking_date, amount_cents, description_clean, description_raw, bank_category FROM transactions"
          f" WHERE account_id=? AND booking_date >= ? AND amount_cents {sign} AND kind IN ('expense','income')"
-         f" AND source NOT IN ('system','reconcile') AND category_source != 'system'"
+         f" AND source NOT IN ('system','reconcile') AND category_source != 'system'{off_totals_sql('')}"
          f" AND lower(trim(COALESCE(NULLIF(merchant,''), NULLIF(counterparty,''), ''))) = ?")
     params: list = [r["account_id"], since, r["match_value"]]
     if r["amount_key_cents"]:

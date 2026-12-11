@@ -49,6 +49,7 @@ struct ReportView: View {
                 if let r = api.report {
                     trendCard(r)
                     splitCard(r)
+                    if let off = r.off_totals, !off.isEmpty { offTotalsCard(off, period: r.period) }
                 } else if let error = api.errorMessage {
                     ErrorBanner(message: error)
                 } else {
@@ -229,6 +230,58 @@ struct ReportView: View {
     private func heatInk(_ level: Int) -> Color {
         if level == 0 { return .secondary }
         return scheme == .dark || level >= 4 ? .white : Color(white: 0.08)
+    }
+
+    // MARK: - Fuori dai totali (partite di giro)
+
+    private func offTotalsCard(_ groups: [ReportResponse.OffTotals], period: [String]) -> some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Fuori dai totali").font(.headline)
+                if let a = period.first, let b = period.last {
+                    Text("\(EUR.monthShort(a)) – \(EUR.monthShort(b)) · non contano in entrate, uscite e budget; contano nel saldo")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(groups) { g in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(g.name).font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Text("\(g.count) mov.").font(.caption).foregroundStyle(.secondary)
+                        }
+                        offRow("Entrate", g.income_cents)
+                        offRow("Uscite", g.expense_cents)
+                        HStack {
+                            Text("Differenza").font(.footnote.weight(.semibold))
+                            Spacer()
+                            Text((g.diff_cents > 0 ? "+" : "") + EUR.string(cents: g.diff_cents))
+                                .font(.footnote.weight(.semibold)).monospacedDigit()
+                                .foregroundStyle(g.diff_cents == 0 ? AnyShapeStyle(.primary)
+                                                 : (g.diff_cents > 0 ? AnyShapeStyle(Palette.ok) : AnyShapeStyle(.orange)))
+                        }
+                        ForEach(g.subcategories) { s in
+                            HStack {
+                                Text(s.name).font(.caption).foregroundStyle(.secondary)
+                                Spacer()
+                                Text(EUR.string(cents: s.income_cents - s.expense_cents))
+                                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+                Text("Differenza = entrate − uscite del periodo: se è zero i conti tornano; negativa se hai anticipato tu.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func offRow(_ label: String, _ cents: Int) -> some View {
+        HStack {
+            Text(label).font(.footnote)
+            Spacer()
+            Text(EUR.string(cents: cents)).font(.footnote).monospacedDigit()
+        }
     }
 
     // MARK: - Contanti vs pagamenti elettronici

@@ -30,6 +30,9 @@ def propose_rule(conn: sqlite3.Connection, tx_id: int) -> RuleProposal | None:
     cat = conn.execute("SELECT name, slug FROM categories WHERE id = ?", (tx["category_id"],)).fetchone()
     if cat["slug"] in ("da-categorizzare", "contanti-non-tracciati", "rettifica"):
         return None
+    from budget.core.off_totals import is_off_totals
+    if is_off_totals(conn, tx["category_id"]):     # partite di giro: si scelgono movimento per movimento
+        return None
     if tx["merchant"] and tx["merchant"] != "Prelievo ATM":
         field, pattern = "merchant", tx["merchant"]
     elif tx["counterparty"]:

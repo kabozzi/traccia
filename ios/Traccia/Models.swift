@@ -153,6 +153,8 @@ struct Transaction: Decodable, Identifiable {
     let needs_review: Bool
     let note: String?
     let bank_category: String?
+    /// Categoria «fuori dai totali» (partita di giro): non conta in entrate, uscite e budget; conta nel saldo.
+    let off_totals: Bool?
     // Solo nel dettaglio (GET /api/v1/transactions/{id}): assenti negli elenchi.
     let source: String?
     let source_label: String?
@@ -243,6 +245,27 @@ struct ReportResponse: Decodable {
     let col_max: Int
     let rows: [ReportRow]
     let split: [Split]
+    /// Categorie «fuori dai totali»: entrate, uscite e differenza nel periodo (assente sui server più vecchi).
+    let off_totals: [OffTotals]?
+
+    struct OffTotals: Decodable, Identifiable {
+        struct Sub: Decodable, Identifiable {
+            var id: Int { category_id }
+            let category_id: Int
+            let name: String
+            let income_cents: Int
+            let expense_cents: Int
+            let count: Int
+        }
+        var id: Int { category_id }
+        let category_id: Int
+        let name: String
+        let income_cents: Int
+        let expense_cents: Int
+        let diff_cents: Int
+        let count: Int
+        let subcategories: [Sub]
+    }
 }
 
 struct BankQuota: Decodable {

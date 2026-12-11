@@ -110,6 +110,12 @@ Pagina Report del sito: `month`, `months` (2–24), `account_id`, `period` (mesi
 `partial_first`, `in_progress`), `col_max`, `rows` (`category_id`, `name`, `amounts` uno per mese, `average`,
 `avg_months`, `total`, `last`, `prev`, `vs_prev`, `vs_prev_new`, `vs_avg`), `split` (contanti vs elettronico:
 `month`, `cash`, `electronic`, `total`, `cash_pct`; sempre su tutti i conti).
+`off_totals`: una voce per ogni categoria «fuori dai totali» (partite di giro), con `category_id`, `name`,
+`income_cents`, `expense_cents`, `diff_cents` (entrate − uscite nel periodo), `count` e `subcategories`.
+
+**Categorie fuori dai totali.** I movimenti di queste categorie non contano in entrate, uscite, risparmio, budget,
+previsione, ricorrenze, Report e Statistiche; contano nel saldo del conto. Negli elenchi dei movimenti hanno
+`off_totals: true`; in `GET /api/v1/categories` ogni voce ha `off_totals`. L'AI non le propone mai.
 
 ### `GET /api/v1/stats?months=6&from=&to=&account=&category=&subcategory=&merchant=&limit=50&offset=0`
 

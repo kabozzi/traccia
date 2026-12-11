@@ -656,3 +656,54 @@ def test_manage_import_preview_confirm(client):
                       files={"file": ("x.xlsx", b"non un excel", "application/octet-stream")})
     assert bad.status_code == 400 and "Import non possibile" in bad.json()["error"]
     assert client.get("/api/v1/import").json()["batches"][0]["rows_new"] == 8
+
+
+def test_off_totals_category_in_api_site_and_watch_data(client):
+    """Categoria «fuori dai totali»: via dai totali di Panoramica (gli stessi numeri che l'iPhone passa al Watch),
+    Budget e Report; resta nel saldo e nei Movimenti con l'etichetta; riepilogo dedicato nel Report."""
+    tok = login(client)
+    _import(client, tok)
+    before = client.get("/api/v1/overview", params={"month": "2026-03"}).json()
+    cats = client.get("/api/v1/categories").json()["categories"]
+    pay = next(x for x in cats if x["label"] == "Rappresentante di classe › Pagamenti per la classe")
+    quote = next(x for x in cats if x["label"] == "Rappresentante di classe › Quote dai genitori")
+    assert pay["off_totals"] and quote["off_totals"] and sum(x["off_totals"] for x in cats) == 3
+    items = client.get("/api/v1/transactions", params={"month": "2026-03"}).json()["items"]
+    assert not any(t["off_totals"] for t in items)
+    out = next(t for t in items if t["amount_cents"] == -2000)       # Negozio Sconosciuto Xyz
+    inc = next(t for t in items if t["amount_cents"] == 3000)        # bonifico «Rimborso cena»
+    r = client.post(f"/api/v1/transactions/{out['id']}/category", json={"category_id": pay["id"]})
+    assert r.status_code == 200 and r.json()["transaction"]["off_totals"] is True
+    assert "fuori dai totali" in r.json()["transaction"]["kind_label"]
+    assert client.post(f"/api/v1/transactions/{inc['id']}/category", json={"category_id": quote["id"]}).status_code == 200
+
+    after = client.get("/api/v1/overview", params={"month": "2026-03"}).json()
+    assert after["expense_cents"] == before["expense_cents"] - 2000
+    assert after["income_cents"] == before["income_cents"] - 3000
+    assert after["net_cents"] == after["income_cents"] - after["expense_cents"]
+    assert after["months"][-1]["expense_cents"] == after["expense_cents"]
+    assert after["total_cents"] == before["total_cents"]                         # il saldo non cambia
+    assert [a["balance_cents"] for a in after["accounts"]] == [a["balance_cents"] for a in before["accounts"]]
+    assert all(x["name"] != "Rappresentante di classe" for x in after["categories"])
+    assert all(x["label"] != "Rappresentante di classe" for x in after["donut"])
+    assert sum(x["amount_cents"] for x in after["categories"]) == after["expense_cents"]
+
+    page = client.get("/api/v1/transactions", params={"month": "2026-03"}).json()
+    assert page["total"] == len(items) and sum(t["off_totals"] for t in page["items"]) == 2   # restano visibili
+    rep = client.get("/api/v1/report", params={"month": "2026-03", "months": 3}).json()
+    assert all(x["name"] != "Rappresentante di classe" for x in rep["rows"])
+    o = rep["off_totals"]
+    assert len(o) == 1 and (o[0]["income_cents"], o[0]["expense_cents"], o[0]["diff_cents"]) == (3000, 2000, 1000)
+    assert [(s["name"], s["count"]) for s in o[0]["subcategories"]] == [("Pagamenti per la classe", 1), ("Quote dai genitori", 1)]
+    st = client.get("/api/v1/stats", params={"from": "2026-03", "to": "2026-03"}).json()
+    assert st["expense_total_cents"] == after["expense_cents"] and st["income_total_cents"] == after["income_cents"]
+    # budget: la categoria non è tra quelle impostabili
+    rows = client.get("/api/v1/budgets/settings", params={"month": "2026-03"}).json()
+    assert "Rappresentante di classe" not in str(rows)
+    # sito
+    html = client.get("/movimenti?month=2026-03").text
+    assert html.count('class="offtot"') == 2
+    html = client.get("/report?month=2026-03&months=3").text
+    assert 'id="fuori-dai-totali"' in html and "Quote dai genitori" in html
+    assert "Rappresentante di classe" not in client.get("/budget/imposta?month=2026-03").text
+    assert "fuori dai totali" in client.get("/categorie").text

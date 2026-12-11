@@ -12,7 +12,7 @@
 {% for p in tree %}
 <div class="card cat {{ 'off' if not p.is_active }}">
   <div class="cathead"><strong class="catname">{{ p.name }}</strong>
-    <span class="muted catcount">{{ {'expense':'uscite','income':'entrate','system':'di sistema'}[p.kind] }} · {{ counts.get(p.id, 0) }} mov.</span>
+    <span class="muted catcount">{{ 'fuori dai totali' if p.off_totals else {'expense':'uscite','income':'entrate','system':'di sistema'}[p.kind] }} · {{ counts.get(p.id, 0) }} mov.</span>
     {% if not p.is_system %}{% set c = p %}{% include "_catedit.html" %}{% endif %}</div>
   {% for c in p.children %}
   <div class="catrow {{ 'off' if not c.is_active }}"><span class="catname">{{ c.name }}</span><span class="muted num catcount">{{ counts.get(c.id, 0) }} mov.</span>

@@ -601,6 +601,10 @@ def create_app(settings: Settings) -> FastAPI:
         d["source_label"] = SOURCE_LABELS.get(t["source"], t["source"])
         d["catsrc_label"] = CATSRC_LABELS.get(t["category_source"], t["category_source"])
         d["kind_label"] = KIND_LABELS.get(t["kind"], t["kind"])
+        from budget.core.off_totals import is_off_totals
+        d["off_totals"] = is_off_totals(conn, t["category_id"]) and t["kind"] != "transfer"
+        if d["off_totals"]:
+            d["kind_label"] = "fuori dai totali (non conta in entrate, uscite e budget; conta nel saldo)"
         b = conn.execute("SELECT filename FROM import_batches WHERE id=?", (t["import_batch_id"],)).fetchone() if t["import_batch_id"] else None
         d["batch_file"] = b["filename"] if b else None
         d["enrich"] = conn.execute("SELECT provider, merchant, description FROM enrichments WHERE matched_tx_id=? LIMIT 1",
@@ -896,7 +900,7 @@ def create_app(settings: Settings) -> FastAPI:
         totals = q.monthly_totals(conn, month, 1, account_id=acc_id)[0]
         return dict(month=month, prev_month=q.shift_month(month, -1), next_month=q.shift_month(month, 1),
                     statuses=statuses, by_cat={(b.category_id, b.account_id): b for b in statuses},
-                    tree=[p for p in q.category_tree(conn) if p["kind"] == "expense"],
+                    tree=[p for p in q.category_tree(conn) if p["kind"] == "expense" and not p["off_totals"]],
                     budget_total=sum(b.limit_cents for b in statuses),
                     spent_total=sum(b.spent_cents for b in statuses), month_expense=totals.expense_cents,
                     acc_id=acc_id or 0, data_months=",".join(q.months_with_data(conn, acc_id)),
@@ -1037,7 +1041,9 @@ def create_app(settings: Settings) -> FastAPI:
                             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                             headers={"Content-Disposition": f'attachment; filename="{name}"'})
         col_max = max([max(r["months"].values()) for r in trend] + [1])
-        return render(request, "report.html", month=month, months=months, ms=ms, trend=trend, split=split, cov=cov,
+        from budget.core.off_totals import summary as off_totals_summary
+        offt = off_totals_summary(conn, q.month_bounds(ms[0])[0], q.month_bounds(ms[-1])[1], acc_id)
+        return render(request, "report.html", offt=offt, month=month, months=months, ms=ms, trend=trend, split=split, cov=cov,
                       col_max=col_max, acc_id=acc_id,
                       st=_stats_section(conn, acc_id, s_periodo, s_da, s_a, s_cat, s_sub, s_esercente, s_righe), data_months=",".join(q.months_with_data(conn, acc_id)),
                       this_month=date.today().strftime("%Y-%m"), prev_month=q.shift_month(month, -1),

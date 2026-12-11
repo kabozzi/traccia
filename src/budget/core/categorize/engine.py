@@ -16,6 +16,7 @@ from budget.core.categorize.merchant_key import GENERIC_KEYS, KeyInfo, key_for_t
 from budget.core.categorize.rules import Rule, first_match, load_rules
 from budget.core.transactions import apply_rule_outcome, get_tx, set_category
 from budget.core.db.connection import now_iso
+from budget.core.off_totals import off_totals_sql
 
 UNCATEGORIZED_SLUGS = ("da-categorizzare",)
 
@@ -138,7 +139,8 @@ def learn_from_history(conn: sqlite3.Connection, apply: bool = False) -> list[Le
     rows = conn.execute(
         "SELECT t.merchant_key k, t.category_id c, COUNT(*) n FROM transactions t JOIN categories c ON c.id=t.category_id"
         " WHERE t.category_source='user' AND t.merchant_key IS NOT NULL AND t.source != 'system'"
-        " AND c.slug NOT IN (%s) GROUP BY t.merchant_key, t.category_id" % ",".join("?" * len(skip)), tuple(skip)).fetchall()
+        " AND c.slug NOT IN (%s)" % ",".join("?" * len(skip)) + off_totals_sql("t") +
+        " GROUP BY t.merchant_key, t.category_id", tuple(skip)).fetchall()
     by_key: dict[str, list] = {}
     for r in rows:
         by_key.setdefault(r["k"], []).append(r)

@@ -15,6 +15,7 @@
     {# un pulsante leggero per riga: il campo con ricerca si crea al tocco (il menu delle categorie è uno solo, sotto) #}
     <a class="catbtn" href="/movimenti/{{ t.id }}" data-tx="{{ t.id }}" data-cat="{{ t.category_id or '' }}" role="button"
        aria-label="Categoria: {{ t.category_path or 'Da categorizzare' }}. Tocca per cambiarla">{{ t.category_path or 'Da categorizzare' }}</a>
+    {% if t.off_totals and t.kind != 'transfer' %}<span class="offtot" title="Non conta in entrate, uscite, budget e statistiche; conta nel saldo del conto">fuori dai totali</span>{% endif %}
   {% endif %}
   </td>
   <td class="num c-amt {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</td>

@@ -7,7 +7,7 @@ def test_fresh_migration(conn):
     assert mig.pending(conn) == []
     names = {r["name"] for r in conn.execute("SELECT name FROM accounts")}
     assert names == {"MPS", "Contanti"}
-    assert conn.execute("SELECT COUNT(*) FROM categories WHERE parent_id IS NULL AND kind != 'system'").fetchone()[0] == 15   # + Figli e scuola, Animali (migrazione 17), Donazioni e associazioni (migrazione 20)
+    assert conn.execute("SELECT COUNT(*) FROM categories WHERE parent_id IS NULL AND kind != 'system'").fetchone()[0] == 16   # + Figli e scuola, Animali (migrazione 17), Donazioni e associazioni (20), Rappresentante di classe (22)
     assert conn.execute("SELECT id FROM categories WHERE slug='da-categorizzare'").fetchone()
 
 

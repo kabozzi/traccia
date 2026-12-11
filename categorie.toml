@@ -6,6 +6,9 @@
 #  - niente viene mai cancellato o rinominato (budget, regole e movimenti sono collegati alle categorie):
 #    per rinominare o disattivare usa la pagina Categorie dell'app;
 #  - «aiuto» dice all'AI cosa rientra nella categoria (non è obbligatorio).
+#  - «fuori_dai_totali = true»: partite di giro (soldi raccolti e spesi per conto di altri). I movimenti non contano
+#    in entrate, uscite, budget, previsione e statistiche, ma restano nel saldo. L'AI non le propone mai.
+#    Per una categoria già esistente il segno si cambia solo con una migrazione, non da questo file.
 #  - Prelievi, giroconti, saldo carta e stipendio si riconoscono con regole, mai con l'AI.
 #
 # tipo: "uscita" oppure "entrata"
@@ -156,3 +159,12 @@ sottocategorie = [
 nome = "Tabacchi"
 tipo = "uscita"
 aiuto = "tabaccherie, sigarette, sigarette elettroniche"
+
+[[categoria]]
+nome = "Rappresentante di classe"
+tipo = "uscita"
+fuori_dai_totali = true
+sottocategorie = [
+  { nome = "Pagamenti per la classe" },
+  { nome = "Quote dai genitori" },
+]

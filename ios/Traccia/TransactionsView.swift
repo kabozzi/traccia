@@ -113,6 +113,11 @@ struct TransactionRow: View {
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
+                if tx.off_totals == true {
+                    Label("Fuori dai totali", systemImage: "arrow.left.arrow.right.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             Spacer()
             AmountText(cents: tx.amount_cents)

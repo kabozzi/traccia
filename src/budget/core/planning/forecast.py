@@ -5,7 +5,7 @@ saldo previsto = saldo attuale
                + bollette da pagare con scadenza entro fine mese (dalla fase 4, se presenti)
                - spese variabili stimate per i giorni rimanenti
 La stima delle spese variabili usa la media giornaliera degli ultimi 90 giorni, escludendo
-trasferimenti, rettifiche, i movimenti riconosciuti come ricorrenti (per non contarli due volte)
+trasferimenti, rettifiche, categorie fuori dai totali, i movimenti riconosciuti come ricorrenti (per non contarli due volte)
 e le singole spese oltre 300 € (occasionali: distorcerebbero la media).
 """
 from __future__ import annotations
@@ -17,6 +17,7 @@ from datetime import date, timedelta
 
 from budget.core.accounts import balances
 from budget.core.cards import PendingDebit, exclude_cards_sql, has_linked_card, is_settlement_sql, pending_for
+from budget.core.off_totals import off_totals_sql
 from budget.core.planning.recurring import Occurrence, upcoming
 
 VARIABLE_WINDOW_DAYS = 90
@@ -74,7 +75,7 @@ def variable_daily_spend(conn: sqlite3.Connection, account_id: int | None, today
     else:
         q += exclude_cards_sql("")
     # l'addebito della carta è previsto a parte (dagli acquisti o, senza movimenti della carta, dagli estratti passati)
-    q += " AND NOT " + is_settlement_sql("transactions")
+    q += " AND NOT " + is_settlement_sql("transactions") + off_totals_sql("")
     rows = conn.execute(q, params).fetchall()
     if not rows:
         return 0

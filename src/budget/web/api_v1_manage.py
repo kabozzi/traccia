@@ -57,7 +57,7 @@ def register(app: FastAPI, c, *, api_user, json_body, err, account_param, valid_
         by_cat = {b.category_id: b for b in budget_status(conn, month, acc_id)}
         rows = []
         for p in q.category_tree(conn):
-            if p["kind"] != "expense" or p["is_system"]:
+            if p["kind"] != "expense" or p["is_system"] or p["off_totals"]:
                 continue
             for cat, parent in [(p, None)] + [(ch, p) for ch in p["children"]]:
                 b = by_cat.get(cat["id"])

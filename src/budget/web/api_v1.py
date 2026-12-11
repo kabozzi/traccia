@@ -37,6 +37,7 @@ from budget.core import accounts as acc
 from budget.core.cash.ingest import CashEntryError, ingest_entry, parse_entry
 from budget.core.cash.reconcile import computed_balance
 from budget.core.db.connection import connect, transaction
+from budget.core.off_totals import summary as off_totals_summary
 from budget.core.reports import queries as q
 from budget.core.reports import stats
 from budget.core.security import auth
@@ -81,6 +82,7 @@ def _tx_dict(row: dict) -> dict:
         "category_id": row.get("category_id"),
         "category": row.get("category_path"),
         "kind": row.get("kind"),
+        "off_totals": bool(row.get("off_totals")),     # categoria «fuori dai totali»: non conta in entrate/uscite
         "amount_cents": row.get("amount_cents"),
         "needs_review": bool(row.get("needs_review")),
         "note": row.get("note"),
@@ -501,9 +503,10 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
     def api_categories(conn=Depends(c.get_conn)):
         out = []
         for p in q.category_tree(conn):
-            out.append({"id": p["id"], "label": p["name"], "group": p["name"], "is_parent": True})
-            out += [{"id": ch["id"], "label": f"{p['name']} › {ch['name']}",
-                     "group": p["name"], "is_parent": False} for ch in p["children"]]
+            out.append({"id": p["id"], "label": p["name"], "group": p["name"], "is_parent": True,
+                        "off_totals": bool(p["off_totals"])})
+            out += [{"id": ch["id"], "label": f"{p['name']} › {ch['name']}", "group": p["name"], "is_parent": False,
+                     "off_totals": bool(ch["off_totals"])} for ch in p["children"]]
         return {"categories": out}
 
     # ------------------------------------------------------------------ report
@@ -537,6 +540,8 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
             "split": [{"month": r["month"], "cash": r["cash"], "electronic": r["electronic"], "total": r["total"],
                        "cash_pct": r["cash_pct"]} for r in q.cash_vs_electronic(conn, month, months)],
             "months_with_data": q.months_with_data(conn, acc_id),
+            # categorie fuori dai totali: entrate, uscite e differenza nel periodo (per vedere se i conti tornano)
+            "off_totals": off_totals_summary(conn, q.month_bounds(ms[0])[0], q.month_bounds(ms[-1])[1], acc_id),
         }
 
     # ------------------------------------------------------------------ statistiche

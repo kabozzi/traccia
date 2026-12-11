@@ -48,7 +48,8 @@ def load(path: Path) -> list[dict]:
             if not sn:
                 raise CategoryFileError(f"«{name}»: sottocategoria senza nome")
             subs.append({"nome": sn, "aiuto": (s.get("aiuto") or "").strip() if isinstance(s, dict) else ""})
-        out.append({"nome": name, "kind": kind, "aiuto": (c.get("aiuto") or "").strip(), "sottocategorie": subs})
+        out.append({"nome": name, "kind": kind, "aiuto": (c.get("aiuto") or "").strip(), "sottocategorie": subs,
+                    "fuori_dai_totali": bool(c.get("fuori_dai_totali"))})
     if not out:
         raise CategoryFileError("nessuna categoria nel file")
     return out
@@ -64,8 +65,8 @@ def sync(conn: sqlite3.Connection, entries: list[dict]) -> SyncReport:
         row = conn.execute("SELECT id, ai_hint FROM categories WHERE parent_id IS NULL AND (slug=? OR name=?)", (ps, e["nome"])).fetchone()
         if row is None:
             order += 10
-            pid = conn.execute("INSERT INTO categories(name, kind, slug, sort_order, ai_hint) VALUES (?,?,?,?,?)",
-                               (e["nome"], e["kind"], ps, order, e["aiuto"] or None)).lastrowid
+            pid = conn.execute("INSERT INTO categories(name, kind, slug, sort_order, ai_hint, off_totals) VALUES (?,?,?,?,?,?)",
+                               (e["nome"], e["kind"], ps, order, e["aiuto"] or None, int(e.get("fuori_dai_totali", False)))).lastrowid
             rep.added.append(e["nome"])
         else:
             pid = row["id"]
@@ -78,8 +79,9 @@ def sync(conn: sqlite3.Connection, entries: list[dict]) -> SyncReport:
             r = conn.execute("SELECT id, ai_hint FROM categories WHERE parent_id=? AND name=?", (pid, s["nome"])).fetchone()
             if r is None:
                 slug = f"{conn.execute('SELECT slug FROM categories WHERE id=?', (pid,)).fetchone()[0]}/{slugify(s['nome'])}"
-                cid = conn.execute("INSERT INTO categories(parent_id, name, kind, slug, sort_order, ai_hint) VALUES (?,?,?,?,?,?)",
-                                   (pid, s["nome"], e["kind"], slug, 100 + i, s["aiuto"] or None)).lastrowid
+                cid = conn.execute("INSERT INTO categories(parent_id, name, kind, slug, sort_order, ai_hint, off_totals) VALUES (?,?,?,?,?,?,?)",
+                                   (pid, s["nome"], e["kind"], slug, 100 + i, s["aiuto"] or None,
+                                    int(e.get("fuori_dai_totali", False)))).lastrowid
                 rep.added.append(label)
             else:
                 cid = r["id"]
@@ -101,6 +103,8 @@ def export(conn: sqlite3.Connection) -> str:
         lines += ["[[categoria]]", f'nome = "{p["name"]}"', f'tipo = "{"entrata" if p["kind"] == "income" else "uscita"}"']
         if p["ai_hint"]:
             lines.append(f'aiuto = "{p["ai_hint"]}"')
+        if p["off_totals"]:
+            lines.append("fuori_dai_totali = true")
         lines.append("sottocategorie = [")
         for c in conn.execute("SELECT * FROM categories WHERE parent_id=? AND is_active=1 ORDER BY sort_order, id", (p["id"],)):
             hint = f', aiuto = "{c["ai_hint"]}"' if c["ai_hint"] else ""

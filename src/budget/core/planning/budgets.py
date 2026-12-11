@@ -51,6 +51,9 @@ def set_budget(conn: sqlite3.Connection, category_id: int, amount_cents: int, va
         raise BudgetError("categoria inesistente")
     if cat["kind"] != "expense":
         raise BudgetError("i budget si impostano solo sulle categorie di spesa")
+    from budget.core.off_totals import is_off_totals
+    if is_off_totals(conn, category_id):
+        raise BudgetError("questa categoria è fuori dai totali: non può avere un budget")
     if amount_cents < 0:
         raise BudgetError("importo negativo")
     month_bounds(valid_from)  # valida AAAA-MM
@@ -63,11 +66,12 @@ def set_budget(conn: sqlite3.Connection, category_id: int, amount_cents: int, va
 def _spent(conn: sqlite3.Connection, category_id: int, account_id: int, month: str) -> int:
     start, end = month_bounds(month)
     from budget.core.cards import exclude_cards_sql
+    from budget.core.off_totals import off_totals_sql
     acc = " AND t.account_id = ?" if account_id else exclude_cards_sql("t")
     row = conn.execute(
         "SELECT COALESCE(-SUM(t.amount_cents), 0) FROM transactions t JOIN categories c ON c.id = t.category_id"
         " WHERE t.kind != 'transfer' AND t.booking_date >= ? AND t.booking_date < ?"
-        " AND (c.id = ? OR c.parent_id = ?)" + acc,
+        " AND (c.id = ? OR c.parent_id = ?)" + off_totals_sql("t") + acc,
         (start, end, category_id, category_id, *([account_id] if account_id else []))).fetchone()
     return max(0, row[0])
 

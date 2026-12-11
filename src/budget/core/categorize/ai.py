@@ -344,15 +344,17 @@ def parse_results(text: str) -> list[dict]:
 
 
 def category_catalog(conn: sqlite3.Connection) -> tuple[str, dict[tuple[str, str], int]]:
-    """Elenco per il prompt («Categoria › Sottocategoria: aiuto») e mappa (categoria, sottocategoria) → id."""
+    """Elenco per il prompt («Categoria › Sottocategoria: aiuto») e mappa (categoria, sottocategoria) → id.
+    Le categorie «fuori dai totali» non ci sono mai: le sceglie solo l'utente."""
     lines, idx = [], {}
     for r in conn.execute(
             "SELECT c.id, c.name, c.ai_hint, p.name pname FROM categories c JOIN categories p ON p.id=c.parent_id"
-            " WHERE c.is_active=1 AND c.is_system=0 AND p.kind='expense' ORDER BY p.sort_order, c.sort_order"):
+            " WHERE c.is_active=1 AND c.is_system=0 AND p.kind='expense' AND p.off_totals=0 AND c.off_totals=0"
+            " ORDER BY p.sort_order, c.sort_order"):
         lines.append(f"- {r['pname']} › {r['name']}" + (f": {r['ai_hint']}" if r["ai_hint"] else ""))
         idx[(r["pname"].casefold(), r["name"].casefold())] = r["id"]
     for r in conn.execute("SELECT id, name, ai_hint FROM categories c WHERE parent_id IS NULL AND is_system=0 AND kind='expense'"
-                          " AND is_active=1 AND NOT EXISTS (SELECT 1 FROM categories x WHERE x.parent_id=c.id)"):
+                          " AND off_totals=0 AND is_active=1 AND NOT EXISTS (SELECT 1 FROM categories x WHERE x.parent_id=c.id)"):
         lines.append(f"- {r['name']} › {r['name']}" + (f": {r['ai_hint']}" if r["ai_hint"] else ""))
         idx[(r["name"].casefold(), r["name"].casefold())] = r["id"]
     return "\n".join(lines), idx
