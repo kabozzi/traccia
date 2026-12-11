@@ -11,9 +11,15 @@ ENV_FILE="${BUDGET_ENV_FILE:-$HOME/budget/.env}"
 printf 'Incolla la chiave Gemini e premi Invio (non verrà mostrata): '
 IFS= read -rs KEY
 printf '\n'
+KEY="${KEY//$'\e[200~'/}"; KEY="${KEY//$'\e[201~'/}"   # via i segni invisibili che alcuni terminali aggiungono all'incolla
 KEY="${KEY//[$'\r\n\t ']/}"                      # via spazi e a capo incollati per sbaglio
 if [ -z "$KEY" ]; then echo "Nessuna chiave inserita: non ho cambiato nulla."; exit 1; fi
-case "$KEY" in *[!A-Za-z0-9_-]*) echo "La chiave contiene caratteri inattesi: non ho cambiato nulla."; exit 1;; esac
+# ammessi: lettere, cifre e . _ - ~ + / = (i formati delle chiavi Google); niente virgolette, spazi, $ o altro
+case "$KEY" in *[!A-Za-z0-9._~+/=-]*)
+  REST="${KEY//[A-Za-z0-9._~+\/=-]/}"             # solo i caratteri non ammessi, mai la chiave
+  echo "La chiave contiene ${#REST} caratteri non ammessi (non lettere, cifre o . _ - ~ + / =): non ho cambiato nulla."
+  echo "Di solito succede se negli appunti c'è altro testo oltre alla chiave: ricopiala con il pulsante Copy."
+  exit 1;; esac
 if [ "${#KEY}" -lt 20 ]; then echo "La chiave sembra troppo corta: non ho cambiato nulla."; exit 1; fi
 
 TMP="$(mktemp "$ENV_FILE.XXXXXX")"               # stesso disco del .env, già con permessi 600 (umask 077)
