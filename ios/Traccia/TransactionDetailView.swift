@@ -44,6 +44,7 @@ struct TransactionDetailView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         facts(tx)
+                        if tx.enrich_suggestion != nil || !(tx.enrich_options ?? []).isEmpty { linkCard(tx) }
                         if tx.company != nil, tx.editable ?? true { storeCard(tx) }
                         noteCard(tx)
                         rawCard(tx)
@@ -151,6 +152,40 @@ struct TransactionDetailView: View {
                 }
             }
         }
+    }
+
+    /// Addebito PayPal non abbinato: abbinamento possibile da confermare, oppure scelta a mano. Mai automatico.
+    private func linkCard(_ tx: Transaction) -> some View {
+        let provider = tx.enrich_provider ?? "PayPal"
+        return GlassCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Pagamento \(provider)").font(.headline)
+                if let s = tx.enrich_suggestion {
+                    Text("Possibile abbinamento: \(s.merchant) \(EUR.string(cents: s.amount_cents)) del \(EUR.dateLabel(s.booking_date))")
+                        .font(.callout)
+                    Button("Conferma") { Task { await link(s.id) } }
+                        .buttonStyle(.glassProminent)
+                        .disabled(busy)
+                }
+                if let options = tx.enrich_options, !options.isEmpty {
+                    Menu("Collega a un pagamento \(provider)") {
+                        ForEach(options) { o in
+                            Button("\(EUR.dateLabel(o.booking_date)) · \(o.merchant) · \(EUR.string(cents: o.amount_cents))") {
+                                Task { await link(o.id) }
+                            }
+                        }
+                    }
+                    .disabled(busy)
+                }
+                Text("Non viene mai applicato da solo. Dopo il collegamento il movimento prende il nome dell'esercente; l'importo resta quello della banca.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func link(_ enrichmentId: Int) async {
+        busy = true
+        finish(await api.linkEnrichment(id: txId, enrichmentId: enrichmentId), ok: "Movimento abbinato al pagamento.")
     }
 
     private func storeCard(_ tx: Transaction) -> some View {

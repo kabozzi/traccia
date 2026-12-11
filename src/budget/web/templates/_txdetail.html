@@ -38,6 +38,33 @@
     <p>{{ t.enrich.merchant or '' }}{% if t.enrich.description %} <span class="muted small">· {{ t.enrich.description }}</span>{% endif %}</p></section>
   {% endif %}
 
+  {% set ec = t.enrich_candidates %}
+  {% if ec and ec.provider and (ec.suggested or ec.options) %}
+  <section class="txd-sec txd-link"><h3>Pagamento {{ ec.provider }}</h3>
+    {% if ec.suggested %}{% set o = ec.suggested %}
+    <form method="post" action="/movimenti/{{ t.id }}/abbina" class="row">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/movimenti/{{ t.id }}">
+      <input type="hidden" name="enrichment_id" value="{{ o.id }}">
+      <p>Possibile abbinamento: <strong>{{ o.merchant }}</strong> {{ o.amount_cents|eur }} del {{ o.booking_date|date_it }}
+        <span class="muted small">(differenza {{ o.diff_cents|eur }})</span></p>
+      <button class="primary">Conferma</button>
+    </form>
+    {% endif %}
+    {% if ec.options %}
+    <form method="post" action="/movimenti/{{ t.id }}/abbina">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/movimenti/{{ t.id }}">
+      <label for="link-{{ t.id }}" class="small">Collega a un pagamento {{ ec.provider }}</label>
+      <select id="link-{{ t.id }}" name="enrichment_id">
+        <option value="">— scegli tra i pagamenti non abbinati vicini per data —</option>
+        {% for o in ec.options %}<option value="{{ o.id }}">{{ o.booking_date|date_it }} · {{ o.merchant }} · {{ o.amount_cents|eur }}</option>{% endfor %}
+      </select>
+      <div class="row"><button class="ghost">Collega</button></div>
+    </form>
+    {% endif %}
+    <p class="muted small">Non viene mai applicato da solo. Dopo il collegamento il movimento prende il nome dell'esercente; l'importo resta quello della banca. Puoi annullarlo dall'elenco dei movimenti.</p>
+  </section>
+  {% endif %}
+
   {% if t.company %}
   <form class="txd-sec txd-store" method="post" action="/movimenti/{{ t.id }}/negozio">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/movimenti/{{ t.id }}">

@@ -35,7 +35,8 @@ _BANK_INTERNAL = re.compile(
 
 
 def ai_exclusion(key: str | None) -> str | None:
-    """Motivo per cui una chiave non va all'AI («banca», «paypal»), oppure None se può andarci."""
+    """Motivo per cui una chiave non va all'AI («banca», «paypal»), oppure None se può andarci.
+    Guarda solo la chiave: i pagamenti PayPal a privati si riconoscono con ai.exclusion (serve il database)."""
     k = (key or "").upper().strip()
     if not k:
         return None
@@ -44,6 +45,34 @@ def ai_exclusion(key: str | None) -> str | None:
     if k == "MPS" or _BANK_INTERNAL.search(k):
         return "banca"
     return None
+
+
+# Pagamenti PayPal a persone private. PayPal (via Enable Banking) non dice se il destinatario è un'azienda o un
+# privato né il tipo di pagamento («amici e familiari»): arriva solo il nome. Si considera privato un nome di 2–4
+# parole fatte di sole lettere, senza forma societaria e senza parole commerciali. Nel dubbio vince la riservatezza:
+# meglio un'azienda in più da rivedere a mano che il nome di una persona inviato all'AI.
+_COMPANY_FORM = re.compile(
+    r"\b(?:SRL|SRLS|SPA|SNC|SAS|SARL|SCA|SCARL|SCRL|LTD|LIMITED|INC|GMBH|LLC|LLP|BV|NV|AG|AB|SA|SE|PLC|CORP|CORPORATION|"
+    r"CO|COMPANY|OU|SL|OY|PTE|KFT|SRO|UG|APS|ASD|SSD|ONLUS|ETS|ODV|COOP|COOPERATIVA|SOCIETA|ASSOCIAZIONE|FONDAZIONE|"
+    r"GROUP|GRUPPO|HOLDING|INTERNATIONAL|EUROPE|ITALIA|ITALY|GLOBAL)\b")
+_COMMERCIAL = re.compile(
+    r"\b(?:SHOP|STORE|MARKET|MARKETPLACE|OUTLET|ONLINE|WEB|DIGITAL|SERVICES?|SERVIZI|SOLUTIONS?|SOFTWARE|GAMES?|GAMING|"
+    r"MEDIA|STUDIO|STUDIOS|LAB|LABS|TECH|PAY|PAYMENTS?|TICKETS?|BIGLIETTI|TRAVEL|VIAGGI|HOTEL|ALBERGO|B&B|BAR|CAFFE|"
+    r"RISTORANTE|PIZZERIA|TRATTORIA|OSTERIA|FARMACIA|NEGOZIO|BOTTEGA|EMPORIO|PRODOTTI|PRODUZIONI?|EDIZIONI|EDITORE|"
+    r"LIBRERIA|CARTOLERIA|FERRAMENTA|OFFICINA|AUTO|MOTO|SPORT|FITNESS|PALESTRA|CLUB|ACADEMY|SCUOLA|ENERGIA|TELECOM|"
+    r"MOBILE|EXPRESS|DELIVERY|FOOD|ABBIGLIAMENTO|MODA|FASHION|CASA|HOME|ELETTRONICA|ELECTRONICS|PHOTO|FOTO|MUSIC|MUSICA)\b")
+
+
+def paypal_private_name(name: str | None) -> bool:
+    """Il nome arrivato da PayPal sembra quello di una persona privata (vedi sopra)."""
+    raw = " ".join((name or "").split())
+    if not raw or re.search(r"[\d.*@&/_+#:]", raw):
+        return False          # cifre, domini («Subito.it»), sigle puntate («S.p.A.»): un'attività
+    words = _ascii(raw).upper().replace("-", " ").replace("'", "").split()
+    if not 2 <= len(words) <= 4 or not all(w.isalpha() for w in words):
+        return False          # una parola sola è un marchio; frasi lunghe non sono nomi
+    text = " ".join(words)
+    return not (_COMPANY_FORM.search(text) or _COMMERCIAL.search(text))
 
 
 _PREFIXES = re.compile(

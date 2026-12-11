@@ -106,6 +106,28 @@ def save_merchant_rule(conn: sqlite3.Connection, key: str, *, category_id: int |
     return apply_merchant_rule(conn, key)
 
 
+def key_is_mixed(conn: sqlite3.Connection, key: str) -> bool:
+    """L'esercente ha sia uscite sia entrate (es. pagamenti e rimborsi, o l'intermediario PayPal generico)."""
+    r = conn.execute("SELECT MIN(amount_cents) lo, MAX(amount_cents) hi FROM transactions"
+                     " WHERE merchant_key=? AND source != 'system'", (key,)).fetchone()
+    return r["lo"] is not None and r["lo"] < 0 < r["hi"]
+
+
+def categorize_direction(conn: sqlite3.Connection, key: str, direction: str, category_id: int) -> ApplyResult:
+    """Categoria scelta su una scheda «Da rivedere» di un esercente con movimenti in entrambi i versi: vale solo
+    per i movimenti da rivedere di quel verso (come scelte fatte a mano), non diventa una regola dell'esercente."""
+    res = ApplyResult(key, 0, 0)
+    sign = "< 0" if direction == "out" else "> 0"
+    for r in conn.execute(f"SELECT id, category_source FROM transactions WHERE merchant_key=? AND source != 'system'"
+                          f" AND needs_review=1 AND amount_cents {sign}", (key,)).fetchall():
+        if r["category_source"] == "user":
+            res.skipped_user += 1
+            continue
+        set_category(conn, r["id"], category_id)
+        res.applied += 1
+    return res
+
+
 def save_ai_proposal(conn: sqlite3.Connection, key: str, *, brand: str | None, activity: str | None,
                      category_id: int | None, ai_category: str | None, confidence: float | None,
                      reason: str | None, sources_json: str | None, grounded: bool, source: str = "ai") -> bool:

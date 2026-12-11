@@ -336,22 +336,26 @@ TX_SORTS = {
 
 def merchant_review_groups(conn: sqlite3.Connection, account_id: int | None = None, limit: int = 40,
                            offset: int = 0) -> tuple[list[dict], int]:
-    """Esercenti con movimenti da rivedere: una scheda per chiave. Prima le proposte (confidenza
-    decrescente), poi gli esercenti senza proposta (più movimenti prima)."""
+    """Esercenti con movimenti da rivedere: una scheda per chiave E per verso (uscite / entrate), così il tipo
+    mostrato è quello giusto e i rimborsi non si mescolano ai pagamenti. Prima le proposte (confidenza
+    decrescente), poi gli esercenti senza proposta (più movimenti prima). «mixed»: l'esercente ha movimenti in
+    entrambi i versi (la categoria scelta su una scheda vale solo per i movimenti di quel verso)."""
     acc = " AND t.account_id = ?" if account_id else ""
     params = (account_id,) if account_id else ()
     base = (" FROM transactions t WHERE t.needs_review=1 AND t.source != 'system' AND t.merchant_key IS NOT NULL" + acc)
-    total = conn.execute("SELECT COUNT(DISTINCT t.merchant_key)" + base, params).fetchone()[0]
+    total = conn.execute("SELECT COUNT(*) FROM (SELECT DISTINCT t.merchant_key, t.amount_cents < 0" + base + ")",
+                         params).fetchone()[0]
     rows = conn.execute(
         "SELECT g.*, mr.brand, mr.activity, mr.category_id prop_category_id, mr.source prop_source, mr.status prop_status,"
         " mr.confidence, mr.reason, mr.sources_json, mr.ai_category, mr.grounded,"
         " CASE WHEN p.name IS NOT NULL THEN p.name || ' › ' || c.name ELSE c.name END prop_category"
-        " FROM (SELECT t.merchant_key key, COUNT(*) n, SUM(t.amount_cents) total, MIN(t.booking_date) first,"
+        " FROM (SELECT t.merchant_key key, CASE WHEN t.amount_cents < 0 THEN 'out' ELSE 'in' END dir, COUNT(*) n,"
+        "  SUM(t.amount_cents) total, MIN(t.booking_date) first,"
         "  MAX(t.booking_date) last, MAX(t.op_kind) op_kind, MAX(t.location) city, MAX(t.id) sample_id" + base +
-        "  GROUP BY t.merchant_key) g"
+        "  GROUP BY t.merchant_key, t.amount_cents < 0) g"
         " LEFT JOIN merchant_rules mr ON mr.merchant_key = g.key"
         " LEFT JOIN categories c ON c.id = mr.category_id LEFT JOIN categories p ON p.id = c.parent_id"
-        " ORDER BY (mr.status = 'da_rivedere' AND mr.category_id IS NOT NULL) DESC, mr.confidence DESC, g.n DESC, g.key"
+        " ORDER BY (mr.status = 'da_rivedere' AND mr.category_id IS NOT NULL) DESC, mr.confidence DESC, g.n DESC, g.key, g.dir DESC"
         " LIMIT ? OFFSET ?", params + (limit, offset)).fetchall()
     out = []
     import json as _json
@@ -360,6 +364,14 @@ def merchant_review_groups(conn: sqlite3.Connection, account_id: int | None = No
         s = conn.execute("SELECT description_clean, description_raw, bank_category FROM transactions WHERE id=?",
                          (d["sample_id"],)).fetchone()
         d["sample"] = dict(s)
+        d["mixed"] = conn.execute(
+            "SELECT 1 FROM transactions WHERE merchant_key=? AND source != 'system' AND amount_cents " +
+            ("> 0" if d["dir"] == "out" else "< 0") + " LIMIT 1", (d["key"],)).fetchone() is not None
+        if d["mixed"] and d["dir"] == "in" and d["prop_status"] == "da_rivedere":
+            # le proposte dell'AI riguardano solo pagamenti (carta, addebito diretto): mai sulla scheda delle entrate
+            for k in ("prop_category_id", "prop_category", "confidence", "reason", "ai_category", "prop_status"):
+                d[k] = None
+            d["sources_json"] = None
         try:
             d["sources"] = [u for u in _json.loads(d["sources_json"] or "[]") if isinstance(u, str) and u.startswith("https://")][:5]
         except ValueError:

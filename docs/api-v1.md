@@ -203,3 +203,19 @@ e lo stato aggiornato; gli errori sono `400 {"error": "…"}`.
 - Le rotte API non richiedono il token CSRF (sessione `SameSite=Strict`,
   come per l'endpoint contanti esistente); i POST non-API lo richiedono.
 - Solo HTTPS in produzione (Caddy); in locale solo `127.0.0.1`.
+
+## Novità del 12/12/2026
+
+- `GET /api/v1/meta`: in più `version`, il commit breve del server (o `null`).
+- `GET /api/v1/review`: una scheda per esercente **e per verso**. Ogni gruppo ha `dir` (`out` uscite, `in` entrate) e
+  `mixed` (l'esercente ha movimenti in entrambi i versi). `total` conta le schede, `tx_total` i movimenti da rivedere
+  (compresi quelli senza esercente riconoscibile, `no_key`). `POST /api/v1/review/merchant` e `/review/confirm`
+  accettano `dir`: se l'esercente è `mixed` la categoria vale solo per i movimenti da rivedere di quel verso
+  (scelte a mano, nessuna regola per i prossimi).
+- Dettaglio movimento (`GET /api/v1/transactions/{id}`): per un addebito PayPal non abbinato ci sono
+  `enrich_provider`, `enrich_suggestion` (pagamento PayPal vicino: differenza fino a 2 €, da 0 a 6 giorni prima) ed
+  `enrich_options` (pagamenti non abbinati vicini per data); ogni voce ha `id`, `merchant`, `amount_cents`,
+  `booking_date`, `diff_cents`. `POST /api/v1/transactions/{id}/enrich` `{"enrichment_id"}` applica l'abbinamento
+  scelto. Non viene mai applicato da solo.
+- `GET /api/v1/ai/usage`: in più `excluded`, l'elenco `{reason, label, count}` degli esercenti da rivedere che non
+  vengono inviati all'AI (`banca`, `paypal`, `privato PayPal`). Solo conteggi, mai nomi.

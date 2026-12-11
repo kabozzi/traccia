@@ -50,5 +50,13 @@
   </dl>
 </section>
 
+<section class="card" id="ai-esclusi">
+  <h2>Esercenti non inviati all'AI</h2>
+  {% if d.excluded %}
+  <dl class="aifacts">{% for x in d.excluded %}<dt>{{ x.label|capitalize }}</dt><dd>{{ x.count }} {{ 'esercente' if x.count == 1 else 'esercenti' }} da rivedere</dd>{% endfor %}</dl>
+  {% else %}<p class="muted">Nessun esercente da rivedere è escluso.</p>{% endif %}
+  <p class="small muted">Restano da categorizzare a mano. I pagamenti PayPal a persone private non vengono mai inviati: il nome di una persona non esce da traccia.</p>
+</section>
+
 <p class="ainote">{{ d.reminder }}</p>
 {% endblock %}

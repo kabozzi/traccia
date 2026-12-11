@@ -326,6 +326,7 @@ struct SettingsSheet: View {
     @AppStorage("faceIDLock") private var lockEnabled = true
     @State private var serverURL = ""
     @State private var saved = false
+    @State private var serverVersion: String?
     @State private var path = NavigationPath()
 
     private func hex(_ v: UInt32) -> Color {
@@ -422,8 +423,17 @@ struct SettingsSheet: View {
                         Task { await api.logout() }
                         dismiss()
                     }
+                } footer: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(AppVersion.label)
+                        Text("Server: \(serverVersion ?? "versione non disponibile")")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.top, 8)
+                    .accessibilityIdentifier("versione")
                 }
             }
+            .task { serverVersion = await api.get(MetaResponse.self, "/api/v1/meta").0?.version }
             .navigationTitle("Impostazioni")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

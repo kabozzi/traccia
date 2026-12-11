@@ -50,8 +50,12 @@ struct SimpleResult: Decodable {
 }
 
 struct ReviewGroup: Decodable, Identifiable {
-    var id: String { key }
+    var id: String { key + "|" + (dir ?? "") }
     let key: String
+    /// Verso dei movimenti della scheda: "out" (uscite) o "in" (entrate). Assente sui server più vecchi.
+    let dir: String?
+    /// L'esercente ha sia uscite sia entrate: la scelta vale solo per i movimenti di questa scheda.
+    let mixed: Bool?
     let count: Int
     let total_cents: Int
     let first: String
@@ -96,7 +100,7 @@ struct ReviewView: View {
     var body: some View {
         VStack(spacing: 0) {
             Picker("Vista", selection: $mode) {
-                Text("Per esercente\(data.map { " (\($0.total))" } ?? "")").tag(0)
+                Text("Per esercente\(data.map { " (\($0.total) schede)" } ?? "")").tag(0)
                 Text("Per movimento\(data.map { " (\($0.tx_total))" } ?? "")").tag(1)
             }
             .pickerStyle(.segmented)
@@ -160,6 +164,7 @@ struct ReviewView: View {
                 if data == nil, failure == nil { ProgressView("Caricamento…").padding(.top, 30) }
             }
             .padding()
+            .padding(.bottom, 96)      // spazio sotto l'ultima scheda: la barra in basso non copre i suoi collegamenti
         }
         .refreshable { await load(reset: true) }
     }
@@ -197,6 +202,8 @@ private struct ReviewCard: View {
     @State private var picking = false
     @State private var busy = false
 
+    private var isMixed: Bool { group.mixed == true }
+    private var dirLabel: String { group.dir == "in" ? "entrate" : "uscite" }
     private var isPerson: Bool { group.op_kind == "bonifico_in" || group.op_kind == "bonifico_out" }
     private var kindLabel: String? {
         ["carta": "pagamento con carta", "sdd": "addebito diretto", "bonifico_in": "bonifico ricevuto",
@@ -263,13 +270,13 @@ private struct ReviewCard: View {
                 TextField(isPerson ? "Nome da mostrare (facoltativo)" : "Nome del negozio (facoltativo)", text: $brand)
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
-                Button("Salva per tutti i movimenti") { Task { await save() } }
+                Button(isMixed ? "Salva per queste \(dirLabel)" : "Salva per tutti i movimenti") { Task { await save() } }
                     .buttonStyle(.glass)
                     .disabled(busy || category == nil)
                 HStack(spacing: 14) {
                     if !isPerson, let url = googleURL { Link("Cerca su Google ↗", destination: url) }
                     NavigationLink("Vedi i movimenti",
-                                   value: TxFilter(title: group.key, month: nil, accountId: accountId, query: group.key, reviewOnly: true))
+                                   value: TxFilter(title: group.key, month: nil, direction: group.dir, accountId: accountId, query: group.key, reviewOnly: true))
                 }
                 .font(.footnote)
             }
@@ -286,6 +293,7 @@ private struct ReviewCard: View {
                      group.first == group.last ? EUR.dateLabel(group.first) : "\(EUR.dateLabel(group.first)) – \(EUR.dateLabel(group.last))"]
         if let c = group.city { parts.append(c) }
         if let k = kindLabel { parts.append(k) }
+        if isMixed { parts.append(dirLabel) }
         return parts.joined(separator: " · ")
     }
 
@@ -299,7 +307,7 @@ private struct ReviewCard: View {
         guard let category else { return }
         busy = true
         let (res, err) = await api.post(SimpleResult.self, "/api/v1/review/merchant",
-                                        ["key": group.key, "category_id": category.id, "brand": brand])
+                                        ["key": group.key, "category_id": category.id, "brand": brand, "dir": group.dir ?? ""])
         busy = false
         if res != nil { await api.refreshAll() }
         done(res?.message, err)
@@ -307,7 +315,7 @@ private struct ReviewCard: View {
 
     private func confirm() async {
         busy = true
-        let (res, err) = await api.post(SimpleResult.self, "/api/v1/review/confirm", ["key": group.key])
+        let (res, err) = await api.post(SimpleResult.self, "/api/v1/review/confirm", ["key": group.key, "dir": group.dir ?? ""])
         busy = false
         if res != nil { await api.refreshAll() }
         done(res?.message, err)

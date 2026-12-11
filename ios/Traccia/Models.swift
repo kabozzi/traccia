@@ -10,6 +10,8 @@ struct MetaResponse: Decodable {
     let app: String
     let api: Int
     let mvp: Int
+    /// Commit breve del server (assente sui server più vecchi).
+    let version: String?
 }
 
 struct LoginResponse: Decodable {
@@ -170,6 +172,18 @@ struct Transaction: Decodable, Identifiable {
     let store: String?            // nome del negozio dato da te
     let editable: Bool?
     let enrich: Enrichment?
+    /// Addebito PayPal non abbinato: servizio, abbinamento possibile (da confermare) e pagamenti tra cui scegliere.
+    let enrich_provider: String?
+    let enrich_suggestion: EnrichOption?
+    let enrich_options: [EnrichOption]?
+
+    struct EnrichOption: Decodable, Hashable, Identifiable {
+        let id: Int
+        let merchant: String
+        let amount_cents: Int
+        let booking_date: String
+        let diff_cents: Int
+    }
 
     struct Enrichment: Decodable, Hashable {
         let provider: String

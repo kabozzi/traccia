@@ -253,7 +253,7 @@ def test_cli_ricollega_makes_no_ai_call(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     assert cli.main(["categorizza", "--ricollega"]) == 0
     out = capsys.readouterr().out
-    assert "cancellata: RAPPORTI INTERNI SPORTELLO (operazione interna della banca)" in out
+    assert "cancellata: RAPPORTI INTERNI SPORTELLO (operazioni interne della banca)" in out
     assert "PEDAGGIO FINTO EST | Autostrada Finta | Trasporti › Parcheggi e pedaggi | confidenza 0.95 | ricollegata ora" in out
     assert "Nessuna chiamata all'AI." in out
 
@@ -431,3 +431,64 @@ def test_gemini_uses_fallback_model_in_the_url(monkeypatch):
     p.classify([{"id": 1, "chiave": "X"}], "- A › B", grounding=False, model="modello-di-riserva-finto")
     assert urls[0].endswith("/models/modello-principale-finto:generateContent")
     assert urls[1].endswith("/models/modello-di-riserva-finto:generateContent") and "chiave-finta" not in "".join(urls)
+
+
+# ------------------------------------------------------------------ pagamenti PayPal a privati
+
+def _paypal(conn, name, cents=-1234, n=[0]):
+    """Addebito PayPal sul conto, rinominato con il nome arrivato dal collegamento PayPal (dati finti)."""
+    n[0] += 1
+    tid = _tx(conn, "PayPal Europe S.a.r.l. et Cie S.C.A", cents=cents, cat=SDD_CAT)
+    conn.execute("INSERT INTO enrichments(provider, external_key, booking_date, amount_cents, merchant, matched_tx_id)"
+                 " VALUES ('PayPal', ?, '2026-03-01', ?, ?, ?)", (f"pp-finto-{n[0]}", cents, name, tid))
+    return engine.refresh_key(conn, tid).key
+
+
+def test_paypal_private_name_heuristic():
+    from budget.core.categorize.merchant_key import paypal_private_name as private
+    for name in ("Mario Rossi Finto", "maria bianchi", "Anna De Finti", "LUCA VERDI"):
+        assert private(name), name
+    for name in ("Spotify AB", "Negozio Finto S.r.l.", "Subito.it", "Finto Limited", "AliFinto", "Biglietti Finti Online",
+                 "Giochi Finti Store", "Finta Payment Ireland Ltd.", "Bar Sport Finto", "Finto 24", "", None,
+                 "Una Frase Molto Lunga Di Cinque"):
+        assert not private(name), name
+
+
+def test_paypal_payment_to_private_person_is_never_sent_but_company_and_sole_trader_are(conn):
+    with transaction(conn):
+        person = _paypal(conn, "Mario Rossi Finto")                       # PayPal → privato: escluso
+        company = _paypal(conn, "Negozio Finto S.r.l.")                   # PayPal → azienda: inviato
+        brand = _paypal(conn, "AliFinto")                                 # PayPal → marchio: inviato
+        _tx(conn, "Bianchi Luca Finto")                                   # ditta individuale pagata con carta: inviata
+        _tx(conn, "Verdi Paola Finta", cat=SDD_CAT)                       # … e con addebito diretto: inviata
+    assert person == "MARIO ROSSI FINTO" and company == "NEGOZIO FINTO SRL"
+    assert ai.exclusion(conn, person) == ai.PAYPAL_PRIVATE == "privato PayPal"
+    assert ai.exclusion(conn, company) is None and ai.exclusion(conn, "BIANCHI LUCA FINTO") is None
+    assert ai.keys_new(conn) == sorted([company, brand, "BIANCHI LUCA FINTO", "VERDI PAOLA FINTA"])
+    assert ai.keys_excluded(conn) == {"privato PayPal": [person]}
+    assert ai.excluded_counts(conn) == [{"reason": "privato PayPal", "label": "pagamenti PayPal a privati", "count": 1}]
+    cfg, fake = _cfg(), ai.FakeProvider()
+    plan = ai.run_ai(conn, None, cfg, dry_run=True).plan
+    assert plan["chiavi_nuove"] == 4 and plan["escluse"] == {"privato PayPal": 1}
+    assert "MARIO" not in str(plan) and "ROSSI" not in str(plan)          # nemmeno negli esempi del dry-run
+    ai.run_ai(conn, fake, cfg, guard=_guard(conn, cfg, Clock()))
+    sent = [it["chiave"] for call in fake.requests for it in call["items"]]
+    assert sorted(sent) == sorted([company, brand, "BIANCHI LUCA FINTO", "VERDI PAOLA FINTA"])
+    assert person not in sent and "MARIO" not in str(fake.requests)
+    assert conn.execute("SELECT COUNT(*) FROM transactions WHERE merchant_key=? AND needs_review=1", (person,)).fetchone()[0] == 1
+
+
+def test_purge_removes_ai_proposals_on_private_paypal_keys_but_never_manual_rules(conn, capsys):
+    with transaction(conn):
+        person = _paypal(conn, "Mario Rossi Finto")
+        other = _paypal(conn, "Paola Verdi Finta")
+        company = _paypal(conn, "Negozio Finto S.r.l.")
+        cat = conn.execute("SELECT id FROM categories WHERE slug='tempo-libero'").fetchone()[0]
+        for k in (person, company):
+            engine.save_ai_proposal(conn, k, brand="X", activity=None, category_id=cat, ai_category="Tempo libero",
+                                    confidence=0.8, reason=None, sources_json=None, grounded=False)
+        engine.save_merchant_rule(conn, other, category_id=cat)             # scelta manuale: non si tocca
+        gone = ai.purge_excluded(conn)
+    assert [(g["key"], g["why"]) for g in gone] == [(person, "privato PayPal")]
+    left = {r["merchant_key"]: r["source"] for r in conn.execute("SELECT merchant_key, source FROM merchant_rules")}
+    assert left == {company: "ai", other: "manuale"}

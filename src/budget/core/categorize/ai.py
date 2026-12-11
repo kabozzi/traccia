@@ -26,7 +26,7 @@ from budget.core.ai_guard import AIBlocked, AIError, AIRateLimited, AITransient 
 from budget.core.categorize import engine
 import unicodedata
 
-from budget.core.categorize.merchant_key import AI_KINDS, CARD, SDD, ai_exclusion
+from budget.core.categorize.merchant_key import AI_KINDS, CARD, SDD, ai_exclusion, paypal_private_name
 from budget.core.masking import mask_sensitive_text
 
 log = logging.getLogger(__name__)
@@ -415,13 +415,33 @@ def relink_proposals(conn: sqlite3.Connection) -> list[dict]:
     return out
 
 
+PAYPAL_PRIVATE = "privato PayPal"
+EXCLUSION_LABELS = {"banca": "operazioni interne della banca", "paypal": "PayPal generico",
+                    PAYPAL_PRIVATE: "pagamenti PayPal a privati"}
+
+
+def exclusion(conn: sqlite3.Connection, key: str | None) -> str | None:
+    """Motivo per cui una chiave non va all'AI: «banca», «paypal» (dalla sola chiave) oppure «privato PayPal»,
+    cioè una chiave nata dal nome arrivato da PayPal quando il pagamento è verso una persona privata.
+    Le chiavi da carta o addebito diretto (anche con nome e cognome: ditte individuali) non sono toccate."""
+    why = ai_exclusion(key)
+    if why or not key:
+        return why
+    for (name,) in conn.execute(
+            "SELECT DISTINCT e.merchant FROM enrichments e JOIN transactions t ON t.id = e.matched_tx_id"
+            " WHERE t.merchant_key = ? AND e.merchant IS NOT NULL", (key,)):
+        if paypal_private_name(name):
+            return PAYPAL_PRIVATE
+    return None
+
+
 def purge_excluded(conn: sqlite3.Connection) -> list[dict]:
     """Cancella le proposte AI (source='ai', stato da_rivedere) delle chiavi che all'AI non devono andare.
     Mai regole manuali, mai proposte già confermate."""
     out = []
     for r in conn.execute("SELECT merchant_key, brand, ai_category FROM merchant_rules"
                           " WHERE source='ai' AND status='da_rivedere' ORDER BY merchant_key").fetchall():
-        why = ai_exclusion(r["merchant_key"])
+        why = exclusion(conn, r["merchant_key"])
         if why:
             conn.execute("DELETE FROM merchant_rules WHERE merchant_key=? AND source='ai' AND status='da_rivedere'",
                          (r["merchant_key"],))
@@ -452,20 +472,26 @@ def keys_new(conn: sqlite3.Connection, limit: int | None = None) -> list[str]:
            " AND t.merchant_key IS NOT NULL AND t.op_kind IN (%s)"
            " AND NOT EXISTS (SELECT 1 FROM merchant_rules m WHERE m.merchant_key=t.merchant_key)"
            " GROUP BY t.merchant_key ORDER BY n DESC, t.merchant_key" % ",".join("?" * len(AI_KINDS)))
-    keys = [r[0] for r in conn.execute(sql, AI_KINDS).fetchall() if not ai_exclusion(r[0])]
+    keys = [r[0] for r in conn.execute(sql, AI_KINDS).fetchall() if not exclusion(conn, r[0])]
     return keys[:int(limit)] if limit else keys
 
 
 def keys_excluded(conn: sqlite3.Connection) -> dict[str, list[str]]:
-    """Chiavi da rivedere che NON vanno all'AI, per motivo («banca», «paypal»)."""
+    """Chiavi da rivedere che NON vanno all'AI, per motivo («banca», «paypal», «privato PayPal»)."""
     out: dict[str, list[str]] = {}
     for (k,) in conn.execute("SELECT DISTINCT merchant_key FROM transactions WHERE needs_review=1 AND source != 'system'"
                              " AND merchant_key IS NOT NULL AND op_kind IN (%s) ORDER BY merchant_key"
                              % ",".join("?" * len(AI_KINDS)), AI_KINDS):
-        why = ai_exclusion(k)
+        why = exclusion(conn, k)
         if why:
             out.setdefault(why, []).append(k)
     return out
+
+
+def excluded_counts(conn: sqlite3.Connection) -> list[dict]:
+    """Per la pagina «Uso AI»: quanti esercenti da rivedere non vengono inviati all'AI, per motivo. Mai i nomi."""
+    return [{"reason": why, "label": EXCLUSION_LABELS.get(why, why), "count": len(ks)}
+            for why, ks in sorted(keys_excluded(conn).items())]
 
 
 def keys_uncertain(conn: sqlite3.Connection, min_conf: float, limit: int | None = None) -> list[str]:
@@ -475,7 +501,7 @@ def keys_uncertain(conn: sqlite3.Connection, min_conf: float, limit: int | None 
         " AND (m.category_id IS NULL OR COALESCE(m.confidence,0) < ?)"
         " AND EXISTS (SELECT 1 FROM transactions t WHERE t.merchant_key=m.merchant_key AND t.needs_review=1)"
         " ORDER BY m.confidence, m.merchant_key", (min_conf,)).fetchall()
-    keys = [r[0] for r in rows if not ai_exclusion(r[0])]
+    keys = [r[0] for r in rows if not exclusion(conn, r[0])]
     return keys[:int(limit)] if limit else keys
 
 

@@ -25,8 +25,10 @@ def api_login(c: TestClient):
 
 
 def test_meta_is_public_and_api_requires_auth(client):
-    assert client.get("/api/v1/meta").json() == {
-        "app": "traccia", "api": 1, "mvp": 1,
+    meta = client.get("/api/v1/meta").json()
+    assert meta["version"] is None or re.fullmatch(r"[0-9a-f]{7,40}", meta["version"])     # commit breve del server
+    assert meta == {
+        "app": "traccia", "api": 1, "mvp": 1, "version": meta["version"],
         "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank", "manage", "stats", "ai-usage"]}
     for p in ("/api/v1/accounts", "/api/v1/overview", "/api/v1/transactions",
               "/api/v1/transactions/1", "/api/v1/categories", "/api/v1/cash", "/api/v1/budgets",
@@ -707,3 +709,66 @@ def test_off_totals_category_in_api_site_and_watch_data(client):
     assert 'id="fuori-dai-totali"' in html and "Quote dai genitori" in html
     assert "Rappresentante di classe" not in client.get("/budget/imposta?month=2026-03").text
     assert "fuori dai totali" in client.get("/categorie").text
+
+
+def test_paypal_review_split_assisted_link_and_ai_exclusions_in_api_and_site(client):
+    """Schede per verso, abbinamento PayPal da confermare nel dettaglio, conteggio degli esclusi nella pagina Uso AI."""
+    from budget.core.banking import enrich
+    from budget.core.db.connection import connect, transaction
+
+    tok = login(client)
+    _import(client, tok)           # contiene un addebito SDD PayPal da -10,99 del 10/03/2026
+    conn = connect(client.app.state.settings.db_path)
+    debit = conn.execute("SELECT id, merchant_key FROM transactions WHERE amount_cents=-1099").fetchone()
+    with transaction(conn):
+        near = conn.execute("INSERT INTO enrichments(provider, external_key, booking_date, amount_cents, merchant)"
+                            " VALUES ('PayPal', 'k1', '2026-03-08', -1199, 'Musica Finta AB')").lastrowid
+        conn.execute("INSERT INTO enrichments(provider, external_key, booking_date, amount_cents, merchant)"
+                     " VALUES ('PayPal', 'k2', '2026-03-05', -500, 'Mario Rossi Finto')")
+        assert enrich.match(conn, "PayPal").matched == 0
+    d = client.get(f"/api/v1/transactions/{debit['id']}").json()
+    assert d["enrich_provider"] == "PayPal" and d["enrich"] is None
+    assert (d["enrich_suggestion"]["id"], d["enrich_suggestion"]["merchant"], d["enrich_suggestion"]["diff_cents"]) == (near, "Musica Finta AB", 100)
+    assert len(d["enrich_options"]) == 2
+    html = client.get(f"/movimenti/{debit['id']}").text
+    assert "Possibile abbinamento" in html and "Musica Finta AB" in html and "Collega a un pagamento PayPal" in html
+    # un movimento qualunque non ha nulla da abbinare
+    other = conn.execute("SELECT id FROM transactions WHERE amount_cents=-2000").fetchone()[0]
+    o = client.get(f"/api/v1/transactions/{other}").json()
+    assert o["enrich_suggestion"] is None and o["enrich_options"] == []
+    assert client.post(f"/api/v1/transactions/{other}/enrich", json={"enrichment_id": near}).status_code == 400
+    assert client.post(f"/api/v1/transactions/{debit['id']}/enrich", json={}).status_code == 400
+    r = client.post(f"/api/v1/transactions/{debit['id']}/enrich", json={"enrichment_id": near})
+    assert r.status_code == 200 and r.json()["transaction"]["description"] == "Musica Finta AB (via PayPal)"
+    assert r.json()["transaction"]["amount_cents"] == -1099 and r.json()["transaction"]["enrich"]["merchant"] == "Musica Finta AB"
+    assert "Possibile abbinamento" not in client.get(f"/movimenti/{debit['id']}").text
+
+    # schede «Da rivedere»: ogni gruppo ha il verso; un esercente con entrate e uscite ha due schede
+    with transaction(conn):
+        conn.execute("UPDATE transactions SET merchant_key='MISTO FINTO', needs_review=1, category_source='none'"
+                     " WHERE amount_cents IN (-2000, 3000)")
+    rv = client.get("/api/v1/review").json()
+    mixed = [g for g in rv["groups"] if g["key"] == "MISTO FINTO"]
+    assert sorted((g["dir"], g["mixed"], g["count"]) for g in mixed) == [("in", True, 1), ("out", True, 1)]
+    assert all(g["dir"] in ("in", "out") for g in rv["groups"]) and rv["total"] == len(rv["groups"])
+    cats = client.get("/api/v1/categories").json()["categories"]
+    refunds = next(x for x in cats if x["label"] == "Entrate › Rimborsi")["id"]
+    r = client.post("/api/v1/review/merchant", json={"key": "MISTO FINTO", "category_id": refunds, "dir": "in"})
+    assert r.status_code == 200 and r.json()["applied"] == 1 and "solo le entrate" in r.json()["message"]
+    left = [g for g in client.get("/api/v1/review").json()["groups"] if g["key"] == "MISTO FINTO"]
+    assert [(g["dir"], g["count"]) for g in left] == [("out", 1)]
+    assert conn.execute("SELECT COUNT(*) FROM merchant_rules WHERE merchant_key='MISTO FINTO'").fetchone()[0] == 0
+    page = client.get("/da-rivedere").text
+    assert "Salva per queste uscite" in page and "schede)" in page
+
+    # pagamento PayPal a un privato: escluso dall'AI, solo il conteggio in «Uso AI»
+    with transaction(conn):
+        tid = conn.execute("SELECT id FROM transactions WHERE amount_cents=-150 LIMIT 1").fetchone()[0]
+        conn.execute("UPDATE transactions SET needs_review=1, op_kind='sdd', merchant_key='MARIO ROSSI FINTO' WHERE id=?", (tid,))
+        conn.execute("UPDATE enrichments SET matched_tx_id=? WHERE external_key='k2'", (tid,))
+    use = client.get("/api/v1/ai/usage").json()
+    assert {"reason": "privato PayPal", "label": "pagamenti PayPal a privati", "count": 1} in use["excluded"]
+    assert "Mario" not in str(use) and "MARIO" not in str(use)
+    html = client.get("/impostazioni/ai").text
+    assert "Pagamenti paypal a privati" in html and "MARIO" not in html and "Mario" not in html
+    conn.close()

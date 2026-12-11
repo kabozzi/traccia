@@ -69,6 +69,28 @@ def _account_dict(b: acc.AccountBalance) -> dict:
     }
 
 
+def _server_version() -> str | None:
+    """Commit breve del codice in esecuzione: dal file VERSION scritto alla pubblicazione, altrimenti da Git
+    (sviluppo sul Mac). Pubblico in /api/v1/meta: non è un segreto, dice solo quale versione gira."""
+    import re
+    import subprocess
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[3]
+    try:
+        text = (root / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        try:
+            text = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True,
+                                  text=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            text = ""
+    return text if re.fullmatch(r"[0-9a-f]{7,40}", text) else None
+
+
+SERVER_VERSION = _server_version()
+
+
 def _tx_dict(row: dict) -> dict:
     return {
         "id": row["id"],
@@ -178,7 +200,7 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
     # ------------------------------------------------------------------ meta
     @app.get("/api/v1/meta")
     def meta():
-        return {"app": "traccia", "api": 1, "mvp": 1,
+        return {"app": "traccia", "api": 1, "mvp": 1, "version": SERVER_VERSION,
                 "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank", "manage", "stats", "ai-usage"]}
 
     # ------------------------------------------------------------------ auth
@@ -421,6 +443,10 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
             "company": d["company"], "store": d["store"],     # esercente (dalla banca) e nome del negozio dato da te
             "enrich": {"provider": e["provider"], "merchant": e["merchant"], "description": e["description"]} if e else None,
             "editable": d["source"] != "system",
+            # addebito PayPal non abbinato: abbinamento possibile (da confermare) e pagamenti tra cui scegliere a mano
+            "enrich_provider": d["enrich_candidates"]["provider"],
+            "enrich_suggestion": d["enrich_candidates"]["suggested"],
+            "enrich_options": d["enrich_candidates"]["options"],
         })
         return out
 
@@ -428,6 +454,22 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
     def api_transaction(tx_id: int, conn=Depends(c.get_conn)):
         d = _tx_full(conn, tx_id)
         return d if d else _err("Movimento non trovato.", 404)
+
+    @app.post("/api/v1/transactions/{tx_id}/enrich", dependencies=[Depends(api_user)])
+    async def api_tx_enrich(tx_id: int, request: Request, conn=Depends(c.get_conn)):
+        """Abbina l'addebito a un pagamento PayPal: conferma del suggerimento o scelta a mano. Mai automatico."""
+        from budget.core.banking.enrich import link
+
+        body = await _json(request)
+        try:
+            eid = int((body or {})["enrichment_id"])
+        except (KeyError, TypeError, ValueError):
+            return _err("Pagamento non valido.", 400)
+        with transaction(conn):
+            ok = link(conn, tx_id, eid)
+        if not ok:
+            return _err("Abbinamento non riuscito: il pagamento non è più disponibile.", 400)
+        return {"ok": True, "transaction": _tx_full(conn, tx_id)}
 
     # Modifiche a un movimento: le stesse del pannello «Dettaglio» del sito, con le stesse funzioni.
     @app.post("/api/v1/transactions/{tx_id}/note", dependencies=[Depends(api_user)])
@@ -627,8 +669,10 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
         from budget.core.categorize import ai as _ai
         if month and not _re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
             return _err("Mese non valido (AAAA-MM).")
-        return ai_guard.report(conn, _ai.ai_settings(c.settings), bool(c.settings.get("BUDGET_GEMINI_API_KEY")),
-                               month=month or None)
+        d = ai_guard.report(conn, _ai.ai_settings(c.settings), bool(c.settings.get("BUDGET_GEMINI_API_KEY")),
+                            month=month or None)
+        d["excluded"] = _ai.excluded_counts(conn)     # esercenti da rivedere non inviati all'AI: solo conteggi
+        return d
 
     @app.get("/api/v1/bank", dependencies=[Depends(api_user)])
     def api_bank(conn=Depends(c.get_conn)):

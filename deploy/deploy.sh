@@ -31,7 +31,7 @@ busy=$(ssh_vm 'pgrep -fc "[.]venv/bin/pytest" || true')
 [ "${busy//[^0-9]/}" = "0" ] || { echo "sulla VM c'è già un giro di test in corso: non ne avvio un altro"; exit 1; }
 
 git archive --format=tar HEAD | "$G" compute ssh budget-vm --zone us-central1-a \
-  --project "$PID" --tunnel-through-iap --quiet --command "rm -rf ~/budget-next && mkdir -p ~/budget-next && tar -x -C ~/budget-next || exit 1; echo $REV > /tmp/deploy.rev; rm -f /tmp/deploy.state; \
+  --project "$PID" --tunnel-through-iap --quiet --command "rm -rf ~/budget-next && mkdir -p ~/budget-next && tar -x -C ~/budget-next || exit 1; echo $REV > ~/budget-next/VERSION; echo $REV > /tmp/deploy.rev; rm -f /tmp/deploy.state; \
   nohup flock -n /tmp/deploy.lock sh -c 'cd \$HOME/budget-next && PYTHONPATH=\$HOME/budget-next/src nice -n 19 \$HOME/budget/.venv/bin/pytest -q -p no:cacheprovider > /tmp/pt.log 2>&1 && cp -a \$HOME/budget-next/. \$HOME/budget/ && cd \$HOME/budget && $INIT systemctl --user restart budget-web.service && echo OK > /tmp/deploy.state || echo FAIL > /tmp/deploy.state' > /dev/null 2>&1 &
   echo caricato" 2>&1 | tee /tmp/deploy-upload.log | grep -v -i 'numpy\|tcp_upload\|^WARNING\|^$\|private SSH key'  || true
 

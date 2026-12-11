@@ -34,3 +34,5 @@ config-docker/
 xcuserdata/
 *.xcuserstate
 ios/**/project.xcworkspace/
+# commit pubblicato: scritto da deploy/deploy.sh sul server
+VERSION

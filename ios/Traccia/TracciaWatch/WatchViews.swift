@@ -168,7 +168,8 @@ private struct ScopePicker: View {
 
     var body: some View {
         NavigationStack {
-            List(store.scopes) { scope in
+            List {
+              ForEach(store.scopes) { scope in
                 Button {
                     store.selectedScope = scope.id
                     dismiss()
@@ -184,6 +185,12 @@ private struct ScopePicker: View {
                     }
                 }
                 .accessibilityIdentifier("conto-\(scope.id)")
+              }
+              Section {
+                Text(AppVersion.label).font(.caption2).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .listRowBackground(Color.clear)
+              }
             }
             .navigationTitle("Conto")
         }
@@ -255,6 +262,7 @@ private struct NotReadyView: View {
                     .multilineTextAlignment(.center)
                 Button("Riprova") { Task { await store.refresh() } }
                     .disabled(!store.reachable || store.refreshing)
+                Text(AppVersion.label).font(.caption2).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 4)
         }

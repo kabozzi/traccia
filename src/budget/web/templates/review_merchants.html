@@ -5,10 +5,10 @@
 <div class="head"><h1>{{ title }}<span class="h1acc">{% for a in nav_accounts if a.id == current_account_id %} · {{ a.name }}{% endfor %}{% if current_account_id is none and nav_accounts %} · tutti i conti{% endif %}</span></h1></div>
 
 <nav class="rvtabs" aria-label="Vista">
-  <a class="on" href="/da-rivedere" aria-current="page">Per esercente <span class="muted">({{ total }})</span></a>
-  <a href="/da-rivedere?vista=movimenti">Per movimento <span class="muted">({{ tx_total }})</span></a>
+  <a class="on" href="/da-rivedere" aria-current="page">Per esercente <span class="muted">({{ total }} {{ 'scheda' if total == 1 else 'schede' }})</span></a>
+  <a href="/da-rivedere?vista=movimenti">Per movimento <span class="muted">({{ tx_total }} {{ 'movimento' if tx_total == 1 else 'movimenti' }})</span></a>
 </nav>
-<p class="muted">Una scheda per esercente: decidi una volta e vale per tutti i suoi movimenti, anche i prossimi.
+<p class="muted">Una scheda per esercente (due se ha sia uscite sia entrate): decidi una volta e vale per tutti i suoi movimenti, anche i prossimi.
   Le categorie che hai scelto a mano su un singolo movimento non vengono toccate.
   {% if no_key %}<br>{{ no_key }} movimenti senza esercente riconoscibile sono nella vista <a href="/da-rivedere?vista=movimenti">per movimento</a>.{% endif %}</p>
 
@@ -35,7 +35,7 @@
     <h2>{{ (g.brand if has_prop or g.prop_source == 'manuale' else none) or g.key }}</h2>
     <p class="muted small">{{ g.n }} {{ 'movimento' if g.n == 1 else 'movimenti' }} · {{ g.total|eur }}
       · {{ g.first|date_it }}{% if g.last != g.first %} – {{ g.last|date_it }}{% endif %}
-      {% if g.city %} · {{ g.city }}{% endif %}{% if g.op_kind in kinds %} · {{ kinds[g.op_kind] }}{% endif %}</p>
+      {% if g.city %} · {{ g.city }}{% endif %}{% if g.op_kind in kinds %} · {{ kinds[g.op_kind] }}{% endif %}{% if g.mixed %} · <strong>{{ 'uscite' if g.dir == 'out' else 'entrate' }}</strong>{% endif %}</p>
   </header>
   {% set person = g.op_kind in ('bonifico_in', 'bonifico_out') %}
   <p class="small">{{ 'Controparte' if person else 'Esercente' }} (dalla banca): <strong>{{ g.key }}</strong></p>
@@ -55,12 +55,14 @@
     {% if has_prop and g.prop_category_id %}
     <form method="post" action="/esercenti/conferma">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ g.key }}">
+      <input type="hidden" name="dir" value="{{ g.dir }}">
       <input type="hidden" name="back" value="/da-rivedere{% if offset %}?offset={{ offset }}{% endif %}">
       <button class="primary">Conferma</button>
     </form>
     {% endif %}
     <form class="rvchange" method="post" action="/esercenti/salva">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ g.key }}">
+      <input type="hidden" name="dir" value="{{ g.dir }}">
       <input type="hidden" name="back" value="/da-rivedere{% if offset %}?offset={{ offset }}{% endif %}">
       <label class="small" for="cat-{{ loop.index }}">{{ 'Cambia categoria' if has_prop else 'Categoria' }}</label>
       <select id="cat-{{ loop.index }}" name="category_id" data-search aria-label="categoria per {{ g.key }}">
@@ -69,7 +71,7 @@
       </select>
       <label class="small" for="brand-{{ loop.index }}">{{ 'Nome da mostrare' if person else 'Nome del negozio' }} (facoltativo)</label>
       <input id="brand-{{ loop.index }}" name="brand" maxlength="80" value="{{ g.brand or '' }}" placeholder="{{ 'es. Affitto box' if person else 'es. Esselunga' }}" autocomplete="off">
-      <button class="{{ 'ghost' if has_prop and g.prop_category_id else 'primary' }}">Salva per tutti i movimenti</button>
+      <button class="{{ 'ghost' if has_prop and g.prop_category_id else 'primary' }}">{{ ('Salva per queste ' ~ ('uscite' if g.dir == 'out' else 'entrate')) if g.mixed else 'Salva per tutti i movimenti' }}</button>
     </form>
   </div>
   <p class="small rvlinks">{% if not person %}<a href="{{ g.search_url }}" target="_blank" rel="noopener noreferrer">Cerca su Google ↗</a>

@@ -78,3 +78,13 @@ enum WatchWire {
         return m
     }
 }
+
+/// Versione dell'app installata, da mostrare in Impostazioni e sull'orologio: «Versione 1.2 (build 3)».
+enum AppVersion {
+    static var label: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "Versione \(version) (build \(build))"
+    }
+}

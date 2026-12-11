@@ -371,6 +371,11 @@ final class APIClient: ObservableObject {
         }
     }
 
+    /// Abbina un addebito PayPal a un pagamento PayPal (conferma del suggerimento o scelta a mano).
+    func linkEnrichment(id: Int, enrichmentId: Int) async -> (Transaction?, String?) {
+        await editTransaction(id: id, action: "enrich", body: ["enrichment_id": enrichmentId])
+    }
+
     func saveNote(id: Int, note: String) async -> (Transaction?, String?) {
         await editTransaction(id: id, action: "note", body: ["note": note])
     }

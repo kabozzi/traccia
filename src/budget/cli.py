@@ -137,7 +137,10 @@ def cmd_categorize(s: Settings, a) -> int:
                 "SELECT c.id, c.name, p.name pname FROM categories c LEFT JOIN categories p ON p.id=c.parent_id")}
         print(f"{p}Proposte AI cancellate perché la chiave non va all'AI: {len(gone)}")
         for g in gone:
-            print(f"{p}  cancellata: {g['key']} ({'operazione interna della banca' if g['why'] == 'banca' else 'PayPal generico'})"
+            if g["why"] == ai.PAYPAL_PRIVATE:        # mai il nome di una persona nei log
+                print(f"{p}  cancellata: una proposta su un pagamento PayPal a un privato (nome non mostrato)")
+                continue
+            print(f"{p}  cancellata: {g['key']} ({ai.EXCLUSION_LABELS.get(g['why'], g['why'])})"
                   f" · era: {g['brand'] or '-'} → {g['raw'] or '-'}")
         print(f"{p}Proposte AI in attesa: {len(rows)}, ricollegate ora: {sum(r['linked_now'] for r in rows)},"
               f" ancora senza categoria: {sum(r['category_id'] is None for r in rows)}")
@@ -187,7 +190,7 @@ def cmd_categorize(s: Settings, a) -> int:
                       + (" · manca BUDGET_GEMINI_API_KEY in .env" if not s.get("BUDGET_GEMINI_API_KEY") else ""))
                 if pl.get("escluse"):
                     print("[DRY-RUN] AI: non inviati perché esclusi: " + ", ".join(
-                        f"{n} {'operazioni interne della banca' if w == 'banca' else 'PayPal generico'}" for w, n in pl["escluse"].items()))
+                        f"{n} {ai.EXCLUSION_LABELS.get(w, w)}" for w, n in pl["escluse"].items()))
                 for it in pl["esempio_dati_inviati"]:
                     print(f"[DRY-RUN]   esempio di dati inviati: {it}")
             else:

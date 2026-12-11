@@ -309,6 +309,7 @@ def create_app(settings: Settings) -> FastAPI:
         from budget.web.charts import ai_days_svg
         m = month if re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month or "") else None
         d = ai_guard.report(conn, _ai.ai_settings(settings), bool(settings.get("BUDGET_GEMINI_API_KEY")), month=m)
+        d["excluded"] = _ai.excluded_counts(conn)
         this = ai_guard.quota_day()[:7]
         return render(request, "ai_usage.html", d=d, title="Uso AI", chart=ai_days_svg(d["month"]["days"], d["today"]["cap"]),
                       prev_month=q.shift_month(d["month"]["month"], -1),
@@ -494,7 +495,8 @@ def create_app(settings: Settings) -> FastAPI:
         groups, total = q.merchant_review_groups(conn, acc_id, REVIEW_PAGE, offset)
         for g in groups:
             g["search_url"] = "https://www.google.com/search?q=" + _up.quote_plus(" ".join(x for x in (g["key"], g["city"] or "") if x))
-            g["mov_url"] = "/movimenti?" + _up.urlencode({"month": "", "text": g["key"], "review": "1"})
+            g["mov_url"] = "/movimenti?" + _up.urlencode({"month": "", "text": g["key"], "review": "1",
+                                                          "tipo": "uscite" if g["dir"] == "out" else "entrate"})
         n_conf = len(q.confident_proposals(conn, CONFIDENT))
         tx_total = conn.execute("SELECT COUNT(*) FROM transactions WHERE needs_review=1" + (" AND account_id=?" if acc_id else ""),
                                 (acc_id,) if acc_id else ()).fetchone()[0]
@@ -510,17 +512,28 @@ def create_app(settings: Settings) -> FastAPI:
                       categories=[c for c in categories_flat(conn) if not c["is_parent"]], title="Da rivedere",
                       current_account_id=acc_id)
 
+    def _mixed_message(applied: int, direction: str) -> str:
+        return (f"{applied} {'movimento categorizzato' if applied == 1 else 'movimenti categorizzati'}"
+                f" (solo le {'uscite' if direction == 'out' else 'entrate'} da rivedere: questo esercente ha sia entrate"
+                " sia uscite, quindi la scelta non vale per i prossimi movimenti).")
+
     def _back(back: str, default: str = "/da-rivedere") -> str:
         return back if back.startswith("/") and not back.startswith("//") else default
 
     @app.post("/esercenti/salva", dependencies=[Depends(user), Depends(check_csrf)])
     def merchant_save(request: Request, key: str = Form(...), category_id: str = Form(""), brand: str = Form(""),
-                      back: str = Form(""), conn=Depends(get_conn)):
-        from budget.core.categorize.engine import merchant_rule, save_merchant_rule
+                      back: str = Form(""), dir: str = Form(""), conn=Depends(get_conn)):
+        from budget.core.categorize.engine import categorize_direction, key_is_mixed, merchant_rule, save_merchant_rule
         if not category_id.isdigit():
             flash(request, "Scegli una categoria.", "err")
             return RedirectResponse(_back(back), status_code=303)
         brand = " ".join(brand.split())[:80] or None
+        if dir in ("in", "out") and key_is_mixed(conn, key):
+            # esercente con entrate e uscite: la scelta vale solo per i movimenti da rivedere di questo verso
+            with transaction(conn):
+                res = categorize_direction(conn, key, dir, int(category_id))
+            flash(request, _mixed_message(res.applied, dir))
+            return RedirectResponse(_back(back), status_code=303)
         with transaction(conn):
             prop = merchant_rule(conn, key, confirmed_only=False)
             res = save_merchant_rule(conn, key, category_id=int(category_id), brand=brand,
@@ -531,12 +544,17 @@ def create_app(settings: Settings) -> FastAPI:
         return RedirectResponse(_back(back), status_code=303)
 
     @app.post("/esercenti/conferma", dependencies=[Depends(user), Depends(check_csrf)])
-    def merchant_confirm(request: Request, key: str = Form(...), back: str = Form(""), conn=Depends(get_conn)):
-        from budget.core.categorize.engine import merchant_rule, save_merchant_rule
+    def merchant_confirm(request: Request, key: str = Form(...), back: str = Form(""), dir: str = Form(""),
+                         conn=Depends(get_conn)):
+        from budget.core.categorize.engine import categorize_direction, key_is_mixed, merchant_rule, save_merchant_rule
         with transaction(conn):
             prop = merchant_rule(conn, key, confirmed_only=False)
             if prop is None or not prop["category_id"]:
                 flash(request, "Nessuna proposta valida da confermare: scegli la categoria.", "err")
+                return RedirectResponse(_back(back), status_code=303)
+            if dir in ("in", "out") and key_is_mixed(conn, key):
+                res = categorize_direction(conn, key, dir, prop["category_id"])
+                flash(request, _mixed_message(res.applied, dir))
                 return RedirectResponse(_back(back), status_code=303)
             res = save_merchant_rule(conn, key, category_id=prop["category_id"], brand=prop["brand"], activity=prop["activity"])
         flash(request, f"Confermato «{prop['brand'] or key}»: {res.applied} movimenti categorizzati.")
@@ -609,6 +627,9 @@ def create_app(settings: Settings) -> FastAPI:
         d["batch_file"] = b["filename"] if b else None
         d["enrich"] = conn.execute("SELECT provider, merchant, description FROM enrichments WHERE matched_tx_id=? LIMIT 1",
                                    (tx_id,)).fetchone()
+        # addebito del servizio (PayPal) non abbinato: abbinamento possibile da confermare e pagamenti tra cui scegliere
+        from budget.core.banking.enrich import candidates as _cands
+        d["enrich_candidates"] = _cands(conn, tx_id) if not d["enrich"] else {"provider": None, "suggested": None, "options": []}
         from budget.core.categorize.merchants import company_of
         from budget.core.mcc import mcc_label
         d["company"], d["store"] = company_of(conn, d) if t["source"] != "system" else (None, None)
@@ -630,6 +651,21 @@ def create_app(settings: Settings) -> FastAPI:
         if not d:
             raise HTTPException(404, "movimento non trovato")
         return render(request, "_txdetail.html" if frag else "tx_detail.html", t=d, categories=categories_flat(conn))
+
+    @app.post("/movimenti/{tx_id}/abbina", dependencies=[Depends(user), Depends(check_csrf)])
+    def tx_link_enrichment(request: Request, tx_id: int, enrichment_id: str = Form(""), back: str = Form(""),
+                           conn=Depends(get_conn)):
+        """Abbinamento a un pagamento PayPal confermato o scelto a mano (mai applicato da solo)."""
+        from budget.core.banking.enrich import link
+
+        ok = False
+        if enrichment_id.isdigit():
+            with transaction(conn):
+                ok = link(conn, tx_id, int(enrichment_id))
+        flash(request, "Movimento abbinato al pagamento: ora ha il nome dell'esercente." if ok
+              else "Abbinamento non riuscito: il pagamento non è più disponibile.", "ok" if ok else "err")
+        target = back if back.startswith("/") and not back.startswith("//") else f"/movimenti/{tx_id}"
+        return RedirectResponse(target, status_code=303)
 
     @app.post("/movimenti/{tx_id}/negozio", dependencies=[Depends(user), Depends(check_csrf)])
     def tx_store(request: Request, tx_id: int, store: str = Form(""), category_id: str = Form(""),

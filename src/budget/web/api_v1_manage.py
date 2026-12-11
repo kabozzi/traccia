@@ -148,7 +148,7 @@ def register(app: FastAPI, c, *, api_user, json_body, err, account_param, valid_
             "has_more": offset + len(groups) < total, "tx_total": tx_total, "no_key": no_key,
             "confident": len(q.confident_proposals(conn, CONFIDENT)), "confident_threshold": CONFIDENT,
             "groups": [{
-                "key": g["key"], "count": g["n"], "total_cents": g["total"], "first": g["first"], "last": g["last"],
+                "key": g["key"], "dir": g["dir"], "mixed": bool(g["mixed"]), "count": g["n"], "total_cents": g["total"], "first": g["first"], "last": g["last"],
                 "city": g["city"], "op_kind": g["op_kind"],
                 "sample": (g["sample"]["description_raw"] or g["sample"]["description_clean"] or "")[:180],
                 "brand": g["brand"], "activity": g["activity"],
@@ -158,6 +158,20 @@ def register(app: FastAPI, c, *, api_user, json_body, err, account_param, valid_
                 "ai_category": g["ai_category"], "sources": g["sources"],
             } for g in groups],
         }
+
+    def _mixed(conn, key: str, direction, category_id: int) -> dict | None:
+        """Esercente con entrate e uscite: la scelta fatta su una scheda vale solo per i movimenti da rivedere di
+        quel verso (non diventa una regola dell'esercente). None se l'esercente ha un verso solo."""
+        from budget.core.categorize.engine import categorize_direction, key_is_mixed
+
+        if direction not in ("in", "out") or not key_is_mixed(conn, key):
+            return None
+        with transaction(conn):
+            res = categorize_direction(conn, key, direction, category_id)
+        return {"ok": True, "applied": res.applied, "skipped_user": res.skipped_user,
+                "message": f"{res.applied} {'movimento categorizzato' if res.applied == 1 else 'movimenti categorizzati'}"
+                           f" (solo le {'uscite' if direction == 'out' else 'entrate'} da rivedere: l'esercente ha sia"
+                           " entrate sia uscite, quindi non vale per i prossimi movimenti)."}
 
     @app.get("/api/v1/review", dependencies=[Depends(api_user)])
     def api_review(request: Request, account: str | None = None, offset: int = 0, conn=Depends(c.get_conn)):
@@ -180,6 +194,9 @@ def register(app: FastAPI, c, *, api_user, json_body, err, account_param, valid_
         if not key or not conn.execute("SELECT 1 FROM categories WHERE id=?", (category_id,)).fetchone():
             return err("Esercente o categoria non validi.", 400)
         brand = " ".join(str(body.get("brand") or "").split())[:80] or None
+        mixed = _mixed(conn, key, body.get("dir"), category_id)
+        if mixed:
+            return mixed
         with transaction(conn):
             prop = merchant_rule(conn, key, confirmed_only=False)
             res = save_merchant_rule(conn, key, category_id=category_id, brand=brand,
@@ -194,7 +211,13 @@ def register(app: FastAPI, c, *, api_user, json_body, err, account_param, valid_
         """Conferma la proposta in attesa per un esercente (se ha una categoria valida)."""
         from budget.core.categorize.engine import merchant_rule, save_merchant_rule
 
-        key = str((await json_body(request) or {}).get("key") or "")
+        body = await json_body(request) or {}
+        key = str(body.get("key") or "")
+        prop = merchant_rule(conn, key, confirmed_only=False)
+        if prop is not None and prop["category_id"]:
+            mixed = _mixed(conn, key, body.get("dir"), prop["category_id"])
+            if mixed:
+                return mixed
         with transaction(conn):
             prop = merchant_rule(conn, key, confirmed_only=False)
             if prop is None or not prop["category_id"]:
