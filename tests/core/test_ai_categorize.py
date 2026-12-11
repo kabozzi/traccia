@@ -30,7 +30,7 @@ def _tx(conn, merchant, cents=-1234, cat=POS, n=[0], city="Paese Finto"):
 
 
 def _cfg(**kw):
-    c = dict(ai.DEFAULTS, enabled=True)
+    c = dict(ai.DEFAULTS, enabled=True, free_only=False)   # i limiti «solo gratuito» hanno i loro test in test_ai_guard.py
     c.update(kw)
     return c
 

@@ -117,3 +117,39 @@ def donut_svg(slices: list[dict], size: int = 220, hole: float = 0.64) -> str:
     parts.append(f'<text class="donut-sub" x="{cx}" y="{cy + 14}" text-anchor="middle">uscite del mese</text>')
     parts.append("</svg>")
     return "".join(parts)
+
+
+def ai_days_svg(days: list[dict], cap: int = 0, width: int = 760, height: int = 180) -> str:
+    """Richieste AI per giorno del mese: una barra per giorno (errori compresi nella barra, in ambra sopra)."""
+    left, right, top, bottom = 34, 8, 10, 24
+    pw, ph = width - left - right, height - top - bottom
+    peak = max([d["calls"] for d in days] + [cap, 4])
+    vmax = 4 * math.ceil(peak / 4)
+    n = max(len(days), 1)
+    group = pw / n
+    bar_w = max(3.0, min(14.0, group - 4))
+    parts = [f'<svg class="chart" viewBox="0 0 {width} {height}" role="img" aria-label="Richieste AI per giorno">']
+    for i in range(5):
+        y = top + ph - ph * i / 4
+        parts.append(f'<line class="{"axis" if i == 0 else "grid"}" x1="{left}" x2="{width - right}" y1="{y:.1f}" y2="{y:.1f}"/>')
+        parts.append(f'<text class="tick" x="{left - 6}" y="{y + 4:.1f}" text-anchor="end">{vmax * i // 4}</text>')
+    if cap > 0:
+        y = top + ph - ph * cap / vmax
+        parts.append(f'<line class="capline" x1="{left}" x2="{width - right}" y1="{y:.1f}" y2="{y:.1f}"/>')
+    for i, d in enumerate(days):
+        gx = left + group * i
+        x = gx + (group - bar_w) / 2
+        bad = min(d["calls"], d["errors"])
+        ok_h, bad_h = ph * (d["calls"] - bad) / vmax, ph * bad / vmax
+        if ok_h > 0:
+            parts.append(f'<path class="s1" d="{_bar_path(x, top + ph - ok_h, bar_w, ok_h, 0 if bad_h else 3)}"/>')
+        if bad_h > 0:
+            parts.append(f'<path class="s2" d="{_bar_path(x, top + ph - ok_h - bad_h, bar_w, bad_h, 3)}"/>')
+        num = int(d["day"][8:10])
+        if num == 1 or num % 5 == 0:
+            parts.append(f'<text class="tick" x="{gx + group / 2:.1f}" y="{height - 7}" text-anchor="middle">{num}</text>')
+        tip = (f'{num}/{d["day"][5:7]} · {d["calls"]} richieste · {d["errors"]} errori · {d["rate_limited"]} risposte 429 · '
+               f'{d["tokens_in"] + d["tokens_out"]} token')
+        parts.append(f'<rect class="hit" x="{gx:.1f}" y="{top}" width="{group:.1f}" height="{ph + bottom}" data-tip="{escape(tip)}"/>')
+    parts.append("</svg>")
+    return "".join(parts)

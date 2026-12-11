@@ -90,7 +90,7 @@ def main() -> int:
         cfg.update(enabled=True, grounding=a.ricerca)
         provider = ai.build_provider(s, cfg)
     else:
-        cfg = dict(ai.DEFAULTS, enabled=True, grounding=True, daily_searches=100)
+        cfg = dict(ai.DEFAULTS, enabled=True, grounding=True, daily_searches=100, free_only=False)   # prova finta dei due passaggi
         provider = ai.FakeProvider()
     run = ai.run_ai(conn, provider, cfg)
 

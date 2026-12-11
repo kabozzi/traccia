@@ -139,6 +139,30 @@ Report), `coverage`, `max_expense` (movimento, o `null`), `top_merchants` (fino 
 (`items`, `total`, `limit`, `offset`, `has_more`: entrate e uscite del periodo con gli stessi filtri, senza
 trasferimenti, dal più recente). Errori 400 per mese, periodo, categoria o conto non validi.
 
+### `GET /api/v1/ai/usage?month=YYYY-MM`
+
+Uso dell'AI: gli stessi dati della pagina «Uso AI» del sito (Impostazioni), da una sola funzione
+(`budget.core.ai_guard.report`). Sola lettura; la chiave API non compare mai. `month` è facoltativo
+(predefinito: il mese in corso); 400 se non è `YYYY-MM`.
+
+Il «giorno» dei contatori è quello della quota di Gemini (ora del Pacifico, `America/Los_Angeles`): si azzera a
+mezzanotte del Pacifico, circa le 09:00 italiane. Gli orari `*_local` sono in ora italiana (`GG/MM/AAAA HH:MM`).
+
+Risposta:
+
+| campo | contenuto |
+|---|---|
+| `state`, `state_label` | `off` (spenta, o manca la chiave), `active`, `suspended`; etichetta pronta («Sospesa fino alle …») |
+| `suspended_until`, `suspended_until_local`, `suspended_reason` | fine della sospensione dopo un 429 (UTC e ora italiana), o `null` |
+| `mode` | `free_only`, `model`, `grounding` (ricerca web davvero attiva), `min_interval_seconds`, `key_present` |
+| `today` | `day`, `calls`, `cap` (tetto effettivo), `pct`, `searches`, `search_cap`, `errors`, `rate_limited`, `tokens_in`, `tokens_out`, `resets_at`, `resets_at_local` |
+| `month` | `month`, totali `calls`, `searches`, `errors`, `rate_limited`, `tokens_in`, `tokens_out`, `keys_done` (somma delle righe giornaliere) e `days`: una voce per giorno (`day`, `calls`, `errors`, `rate_limited`, `tokens_in`, `tokens_out`) |
+| `last_error`, `last_429` | `{at, at_local, text}` oppure `null` |
+| `reminder` | promemoria sul progetto Google senza fatturazione |
+
+Con `free_only` (predefinito in `config.toml [ai]`): `mode.grounding` è sempre `false`, `today.search_cap` è 0 e
+`today.cap` è il più basso tra `daily_calls` e `free_daily_calls`.
+
 ### `GET /api/v1/bank` e `POST /api/v1/bank/sync`
 Pagina Banca del sito. `GET`: `configured`, `connections` (`id`, `name`, `mode`, `status`, `status_label`,
 `valid_until`, `days_left`, `last_sync`, `covered_until`, `last_error`, `enriched`, `enrich_total`,

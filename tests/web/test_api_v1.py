@@ -27,11 +27,11 @@ def api_login(c: TestClient):
 def test_meta_is_public_and_api_requires_auth(client):
     assert client.get("/api/v1/meta").json() == {
         "app": "traccia", "api": 1, "mvp": 1,
-        "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank", "manage", "stats"]}
+        "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank", "manage", "stats", "ai-usage"]}
     for p in ("/api/v1/accounts", "/api/v1/overview", "/api/v1/transactions",
               "/api/v1/transactions/1", "/api/v1/categories", "/api/v1/cash", "/api/v1/budgets",
               "/api/v1/report", "/api/v1/bank", "/api/v1/budgets/settings", "/api/v1/recurring", "/api/v1/review",
-              "/api/v1/categories/tree", "/api/v1/rules", "/api/v1/import", "/api/v1/stats"):
+              "/api/v1/categories/tree", "/api/v1/rules", "/api/v1/import", "/api/v1/stats", "/api/v1/ai/usage"):
         r = client.get(p)
         assert r.status_code == 401, (p, r.status_code, r.text)
         assert r.json() == {"error": "sessione scaduta"}
@@ -421,6 +421,56 @@ def test_stats_same_as_site_report_section(client):
     assert "Intervallo libero: scegli" in client.get("/report?s_periodo=libero").text
 
 
+def test_ai_usage_api_and_site_page(client):
+    """«Uso AI»: stessi dati per app (API) e sito. Contatori finti scritti direttamente nel database di prova."""
+    from datetime import datetime, timezone
+
+    from budget.core import ai_guard
+    from budget.core.db.connection import connect
+    login(client)
+    api_login(client)
+    d = client.get("/api/v1/ai/usage").json()
+    assert d["state"] == "off" and d["state_label"] == "Spenta"            # predefinito: AI spenta
+    assert d["mode"]["free_only"] is True and d["mode"]["grounding"] is False and d["mode"]["model"]
+    assert d["today"]["cap"] == 20 and d["today"]["calls"] == 0 and d["today"]["pct"] == 0
+    assert d["month"]["calls"] == 0 and len(d["month"]["days"]) >= 28 and d["last_error"] is None and d["last_429"] is None
+    assert d["reminder"].startswith("La chiave deve essere di un progetto Google senza fatturazione")
+    assert "chiave-" not in str(d) and "api_key" not in str(d)             # mai la chiave nelle risposte
+
+    db = connect(client.app.state.settings.db_path)
+    now = datetime.now(timezone.utc)
+    ai_guard.add_usage(db, calls=16, errors=2, rate_limited=1, tokens_in=1200, tokens_out=300, now=now)
+    ai_guard._set_state(db, last_429_at=ai_guard._iso(now), last_429="categorizzazione: HTTP 429: finto",
+                        last_error_at=ai_guard._iso(now), last_error="categorizzazione: errore finto")
+    db.close()
+    d = client.get("/api/v1/ai/usage").json()
+    assert d["today"]["calls"] == 16 and d["today"]["pct"] == 80 and d["today"]["rate_limited"] == 1
+    m = d["month"]
+    assert (m["calls"], m["errors"], m["rate_limited"], m["tokens_in"], m["tokens_out"]) == (16, 2, 1, 1200, 300)
+    assert sum(x["calls"] for x in m["days"]) == 16 and m["month"] == d["today"]["day"][:7]
+    assert d["last_429"]["text"].endswith("HTTP 429: finto") and re.fullmatch(r"\d\d/\d\d/\d{4} \d\d:\d\d", d["last_429"]["at_local"])
+    assert d["last_error"]["text"].endswith("errore finto")
+    other = client.get("/api/v1/ai/usage?month=2020-01").json()
+    assert other["month"]["month"] == "2020-01" and other["month"]["calls"] == 0 and len(other["month"]["days"]) == 31
+    assert other["today"]["calls"] == 16
+    assert client.get("/api/v1/ai/usage?month=2026-13").status_code == 400
+    assert client.get("/api/v1/ai/usage?month=dicembre").status_code == 400
+
+    page = client.get("/impostazioni/ai")                                   # la pagina del sito mostra gli stessi numeri
+    assert page.status_code == 200
+    t = page.text
+    assert "<h1>Uso AI</h1>" in t and "16 / 20 richieste" in t and 'data-w="80"' in t and "Spenta" in t
+    assert d["reminder"] in t and "HTTP 429: finto" in t and "1.200 inviati · 300 ricevuti" in t
+    assert "<svg" in t and "style=" not in t                                # grafico lato server, niente stili in linea (CSP)
+    assert 'href="/impostazioni/ai"' in client.get("/impostazioni").text
+    assert client.get("/impostazioni/ai?month=non-valido").status_code == 200
+
+
+def test_ai_usage_page_requires_login(client):
+    r = client.get("/impostazioni/ai", follow_redirects=False)
+    assert r.status_code in (302, 303, 401)
+
+
 def test_bank_state_and_sync_with_fake_bank(client, monkeypatch):
     """Stato della banca e «Sincronizza ora» dall'app: banca FINTA, nessuna chiamata reale."""
     from budget.adapters.bank.session_store import MemorySessionStore
@@ -489,7 +539,7 @@ def test_manage_recurring(client):
     with transaction(conn):
         for k in range(1, 5):          # stesso addebito per quattro mesi: una ricorrenza
             i = today.year * 12 + today.month - 1 - k
-            tx(conn, date(i // 12, i % 12 + 1, 10).isoformat(), -2990, "Abbonamento Finto", "tempo-libero/abbonamenti-digitali")
+            tx(conn, date(i // 12, i % 12 + 1, 28).isoformat(), -2990, "Abbonamento Finto", "tempo-libero/abbonamenti-digitali")
     conn.close()
     r = client.post("/api/v1/recurring/refresh").json()
     assert r["ok"] and "nuove ricorrenze proposte" in r["message"] and r["rows"]
@@ -500,7 +550,9 @@ def test_manage_recurring(client):
     r = client.post(f"/api/v1/recurring/{row['id']}", json={"status": "confirmed"}).json()
     assert r["rows"][0]["status"] == "confirmed"
     assert client.post(f"/api/v1/recurring/{row['id']}", json={"status": "boh"}).status_code == 400
-    assert client.get("/api/v1/recurring").json()["upcoming"][0]["name"] == "Abbonamento Finto"
+    upcoming = client.get("/api/v1/recurring").json()["upcoming"]
+    if today.day < 28:                 # «in arrivo entro fine mese»: dopo il 28 l'addebito del mese è già passato
+        assert upcoming[0]["name"] == "Abbonamento Finto"
 
 
 def test_manage_review_by_merchant(client):

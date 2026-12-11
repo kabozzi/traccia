@@ -43,10 +43,26 @@ history_from = ""          # vuoto = tutto lo storico disponibile; oppure "2024-
 # Categorizzazione degli esercenti con Google Gemini (solo dal server; chiave BUDGET_GEMINI_API_KEY in .env).
 # All'AI vanno solo: chiave esercente, città, importo arrotondato, tipo di operazione. Mai IBAN, carte, nomi.
 enabled = false              # true per attivare (serve la chiave)
-model = "gemini-3.8-flash"   # modello Flash attuale; niente modelli in ritiro
-grounding = false            # ricerca Google (passaggio 2, solo per le chiavi incerte). Non gratuita: vedi i prezzi
-daily_calls = 50             # tetto di richieste al giorno
-daily_searches = 100         # tetto di ricerche Google al giorno (grounding)
+model = "gemini-3.8-flash"   # modello Flash attuale; niente modelli in ritiro. Si può passare a un Flash-Lite
+                             # (limiti gratuiti più alti): in quel caso alza anche free_daily_calls
+
+# --- Modalità «solo gratuito»: l'AI non deve mai generare costi -----------------------------------------
+# La chiave deve essere di un progetto Google SENZA fatturazione (in AI Studio deve risultare «Free tier»).
+# I limiti di Google valgono per progetto, non per chiave. L'uso si vede in Impostazioni › Uso AI.
+free_only = true                 # predefinito. Con true:
+                                 #  - grounding è forzato a false e daily_searches a 0 (la ricerca Google può costare)
+                                 #  - tetto di richieste al giorno = il più basso tra daily_calls e free_daily_calls
+                                 #  - nessun nuovo tentativo dopo un errore 429: l'AI si sospende da sola fino al reset
+                                 #    della quota (mezzanotte ora del Pacifico, circa le 09:00 in Italia) e ti avvisa
+                                 #  - anche il conteggio «oggi» segue il giorno del Pacifico, come la quota di Google
+free_daily_calls = 20            # richieste al giorno nella fascia gratuita (gemini-3.8-flash: circa 20 al giorno)
+free_min_interval_seconds = 15   # pausa minima tra due richieste: la fascia gratuita ne permette circa 5 al minuto
+                                 # (12 s è il minimo teorico, 15 s lascia margine)
+# Avvisi sul canale degli avvisi ([notify] alerts) all'80% del tetto e al primo 429: al massimo uno al giorno per tipo.
+
+grounding = false            # ricerca Google (passaggio 2, solo per le chiavi incerte). Non gratuita: vale solo con free_only = false
+daily_calls = 50             # tetto di richieste al giorno (con free_only conta il più basso tra questo e free_daily_calls)
+daily_searches = 100         # tetto di ricerche Google al giorno (grounding); ignorato con free_only = true
 batch_size = 10              # esercenti per richiesta (passaggio 1)
 grounded_batch_size = 5      # esercenti per richiesta con ricerca web (passaggio 2)
 min_confidence = 0.7         # sotto questa soglia la proposta passa al passaggio 2 (se grounding = true)

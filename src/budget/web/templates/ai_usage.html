@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block content %}
+{% set t = d.today %}{% set m = d.month %}
+{% macro n(v) %}{{ '{:,}'.format(v).replace(',', '.') }}{% endmacro %}
+<h1>Uso AI</h1>
+
+<section class="card" id="ai-stato">
+  <div class="aiuse-state">
+    <span class="aipill {{ d.state }}">{{ d.state_label }}</span>
+    {% if d.state == 'suspended' %}<span class="small muted">ora italiana · {{ d.suspended_reason }}</span>{% endif %}
+  </div>
+  <dl class="aifacts">
+    <dt>Solo gratuito</dt><dd>{{ 'sì' if d.mode.free_only else 'no' }}</dd>
+    <dt>Modello</dt><dd>{{ d.mode.model }}</dd>
+    <dt>Ricerca web</dt><dd>{{ 'sì' if d.mode.grounding else 'no' }}</dd>
+    {% if d.mode.min_interval_seconds %}<dt>Pausa tra richieste</dt><dd>{{ d.mode.min_interval_seconds|round|int }} secondi</dd>{% endif %}
+  </dl>
+</section>
+
+<section class="card" id="ai-oggi">
+  <h2>Oggi</h2>
+  <div class="aimeter">
+    <span class="meter"><span class="mfill {{ 'over' if t.pct >= 100 else ('warn' if t.pct >= 80 else '') }}" data-w="{{ t.pct }}"></span></span>
+    <span class="num">{{ t.calls }} / {{ t.cap }} richieste</span>
+  </div>
+  <p class="small muted">Il conteggio segue il giorno della quota di Gemini (ora del Pacifico): si azzera alle {{ t.resets_at_local[11:] }}
+    del {{ t.resets_at_local[:5] }}, ora italiana.{% if t.errors %} Oggi {{ t.errors }} {{ 'errore' if t.errors == 1 else 'errori' }}{% if t.rate_limited %} (risposte 429: {{ t.rate_limited }}){% endif %}.{% endif %}</p>
+</section>
+
+<section class="card" id="ai-mese">
+  <div class="aimonth"><h2>{{ month_label(m.month) }}</h2>
+    <span class="nav"><a href="?month={{ prev_month }}" aria-label="mese precedente">‹</a>{% if next_month %}<a href="?month={{ next_month }}" aria-label="mese successivo">›</a>{% endif %}</span></div>
+  <div class="tiles">
+    <div class="tile"><span class="lbl">Richieste</span><span class="big">{{ n(m.calls) }}</span></div>
+    <div class="tile"><span class="lbl">Errori</span><span class="big">{{ n(m.errors) }}</span></div>
+    <div class="tile"><span class="lbl">Risposte 429</span><span class="big">{{ n(m.rate_limited) }}</span></div>
+    <div class="tile"><span class="lbl">Token</span><span class="big">{{ n(m.tokens_in + m.tokens_out) }}</span>
+      <span class="sub">{{ n(m.tokens_in) }} inviati · {{ n(m.tokens_out) }} ricevuti</span></div>
+  </div>
+  <div class="legend"><span><i class="sw s1"></i>Richieste riuscite</span><span><i class="sw s2"></i>Errori</span><span>— — tetto di oggi</span></div>
+  <div class="scrollx aichart">{{ chart|safe }}</div>
+</section>
+
+<section class="card" id="ai-errori">
+  <h2>Ultimi problemi</h2>
+  <dl class="aifacts">
+    <dt>Ultimo errore</dt><dd>{% if d.last_error %}{{ d.last_error.at_local }} · {{ d.last_error.text }}{% else %}nessuno{% endif %}</dd>
+    <dt>Ultimo 429</dt><dd>{% if d.last_429 %}{{ d.last_429.at_local }} · {{ d.last_429.text }}{% else %}nessuno{% endif %}</dd>
+  </dl>
+</section>
+
+<p class="ainote">{{ d.reminder }}</p>
+{% endblock %}

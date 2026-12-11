@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -786,5 +787,193 @@ struct ImportView: View {
         preview = nil
         message = nil
         failure = nil
+    }
+}
+
+// MARK: - Uso AI (stessi dati della pagina «Uso AI» del sito: GET /api/v1/ai/usage)
+
+struct AIUsageEvent: Decodable {
+    let at_local: String?
+    let text: String?
+}
+
+struct AIUsageDay: Decodable, Identifiable {
+    var id: String { day }
+    let day: String
+    let calls: Int
+    let errors: Int
+    let rate_limited: Int
+    var dayNumber: Int { Int(day.suffix(2)) ?? 0 }
+}
+
+struct AIUsageResponse: Decodable {
+    struct Mode: Decodable {
+        let free_only: Bool
+        let model: String?
+        let grounding: Bool
+        let min_interval_seconds: Double
+    }
+    struct Today: Decodable {
+        let calls: Int
+        let cap: Int
+        let pct: Int
+        let errors: Int
+        let rate_limited: Int
+        let resets_at_local: String
+    }
+    struct Month: Decodable {
+        let month: String
+        let calls: Int
+        let errors: Int
+        let rate_limited: Int
+        let tokens_in: Int
+        let tokens_out: Int
+        let days: [AIUsageDay]
+    }
+    let state: String
+    let state_label: String
+    let suspended_reason: String?
+    let mode: Mode
+    let today: Today
+    let month: Month
+    let last_error: AIUsageEvent?
+    let last_429: AIUsageEvent?
+    let reminder: String
+}
+
+struct AIUsageView: View {
+    @EnvironmentObject private var api: APIClient
+    @State private var data: AIUsageResponse?
+    @State private var failure: String?
+
+    private static let numbers: NumberFormatter = {
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "it_IT")
+        f.numberStyle = .decimal
+        f.usesGroupingSeparator = true
+        f.minimumGroupingDigits = 1
+        return f
+    }()
+
+    private static let seriesOk = Color(red: 0.039, green: 0.604, blue: 0.627)
+    private static let seriesBad = Color(red: 0.851, green: 0.467, blue: 0.024)
+
+    private func n(_ v: Int) -> String { Self.numbers.string(from: NSNumber(value: v)) ?? "\(v)" }
+
+    private func stateColor(_ s: String) -> Color {
+        s == "active" ? Palette.ok : (s == "suspended" ? Palette.bad : .secondary)
+    }
+
+    var body: some View {
+        List {
+            if let failure { Section { ErrorBanner(message: failure) } }
+            if let d = data {
+                Section {
+                    HStack {
+                        Text("Stato")
+                        Spacer()
+                        Text(d.state_label)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(stateColor(d.state))
+                            .multilineTextAlignment(.trailing)
+                    }
+                    .accessibilityIdentifier("ai-stato")
+                    LabeledContent("Solo gratuito", value: d.mode.free_only ? "sì" : "no")
+                    LabeledContent("Modello", value: d.mode.model ?? "–")
+                    LabeledContent("Ricerca web", value: d.mode.grounding ? "sì" : "no")
+                    if d.mode.min_interval_seconds > 0 {
+                        LabeledContent("Pausa tra richieste", value: "\(Int(d.mode.min_interval_seconds)) secondi")
+                    }
+                } footer: {
+                    if d.state == "suspended" { Text("Orario italiano. \(d.suspended_reason ?? "")") }
+                }
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Richieste")
+                            Spacer()
+                            Text("\(d.today.calls) / \(d.today.cap)").fontWeight(.semibold).monospacedDigit()
+                        }
+                        ProgressView(value: Double(min(d.today.pct, 100)), total: 100)
+                            .tint(d.today.pct >= 100 ? Palette.bad : (d.today.pct >= 80 ? Palette.warnFill : Color.accentColor))
+                    }
+                    .accessibilityIdentifier("ai-oggi")
+                    if d.today.errors > 0 {
+                        LabeledContent("Errori oggi", value: "\(d.today.errors) (risposte 429: \(d.today.rate_limited))")
+                    }
+                } header: {
+                    Text("Oggi")
+                } footer: {
+                    Text("Il conteggio segue il giorno della quota di Gemini (ora del Pacifico): si azzera il \(d.today.resets_at_local), ora italiana.")
+                }
+                Section(EUR.monthLabel(d.month.month)) {
+                    LabeledContent("Richieste", value: n(d.month.calls))
+                    LabeledContent("Errori", value: n(d.month.errors))
+                    LabeledContent("Risposte 429", value: n(d.month.rate_limited))
+                    LabeledContent("Token inviati", value: n(d.month.tokens_in))
+                    LabeledContent("Token ricevuti", value: n(d.month.tokens_out))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Richieste per giorno").font(.caption).foregroundStyle(.secondary)
+                        Chart {
+                            ForEach(d.month.days) { day in
+                                BarMark(x: .value("Giorno", day.dayNumber), y: .value("Richieste", max(day.calls - day.errors, 0)))
+                                    .foregroundStyle(by: .value("Esito", "Riuscite"))
+                                BarMark(x: .value("Giorno", day.dayNumber), y: .value("Richieste", min(day.errors, day.calls)))
+                                    .foregroundStyle(by: .value("Esito", "Errori"))
+                            }
+                            if d.today.cap > 0 {
+                                RuleMark(y: .value("Tetto", d.today.cap))
+                                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                                    .foregroundStyle(Palette.bad)
+                                    .annotation(position: .top, alignment: .leading) {
+                                        Text("tetto \(d.today.cap)").font(.caption2).foregroundStyle(.secondary)
+                                    }
+                            }
+                        }
+                        .chartForegroundStyleScale(["Riuscite": Self.seriesOk, "Errori": Self.seriesBad])   // come sul sito: verde acqua e ambra
+                        .chartXScale(domain: 0.5...(Double(max(d.month.days.count, 28)) + 0.5))
+                        .chartXAxis { AxisMarks(values: [1, 5, 10, 15, 20, 25, 30]) }
+                        .chartYScale(domain: 0...max(d.today.cap + 4, (d.month.days.map(\.calls).max() ?? 0) + 1))
+                        .frame(height: 170)
+                        .accessibilityIdentifier("ai-grafico")
+                    }
+                    .padding(.vertical, 4)
+                }
+                Section("Ultimi problemi") {
+                    event("Ultimo errore", d.last_error)
+                    event("Ultimo 429", d.last_429)
+                }
+                Section {
+                    Label(d.reminder, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.primary)
+                }
+            } else if failure == nil {
+                ProgressView("Caricamento…")
+            }
+        }
+        .navigationTitle("Uso AI")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    @ViewBuilder private func event(_ title: String, _ e: AIUsageEvent?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(e?.at_local ?? "nessuno").foregroundStyle(.secondary)
+            }
+            if let t = e?.text {
+                Text(t).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func load() async {
+        let (d, err) = await api.get(AIUsageResponse.self, "/api/v1/ai/usage")
+        if let d { data = d }
+        failure = err
     }
 }

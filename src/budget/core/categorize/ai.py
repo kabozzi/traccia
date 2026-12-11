@@ -8,6 +8,7 @@
 - Le proposte restano «da_rivedere» (salvo auto_apply_threshold) e non toccano MAI le regole manuali.
 - Se l'AI non risponde, nulla viene salvato per quelle chiavi: si riprova al giro successivo.
 - La chiave API resta sul server (BUDGET_GEMINI_API_KEY in .env): non arriva mai al browser.
+- Ogni chiamata passa dal guardiano comune (budget.core.ai_guard): sospensione, tetti, pausa, contatori.
 """
 from __future__ import annotations
 
@@ -19,8 +20,9 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 
+from budget.core import ai_guard
+from budget.core.ai_guard import AIBlocked, AIError, AIRateLimited  # noqa: F401 (usati anche da chi importa questo modulo)
 from budget.core.categorize import engine
 from budget.core.categorize.merchant_key import AI_KINDS, CARD, SDD
 from budget.core.masking import mask_sensitive_text
@@ -29,7 +31,7 @@ log = logging.getLogger(__name__)
 
 DEFAULTS = {"enabled": False, "model": "gemini-3.8-flash", "grounding": False, "daily_calls": 50,
             "daily_searches": 100, "batch_size": 10, "grounded_batch_size": 5, "min_confidence": 0.7,
-            "auto_apply_threshold": 0, "timeout_seconds": 60, "max_retries": 3}
+            "auto_apply_threshold": 0, "timeout_seconds": 60, "max_retries": 3, **ai_guard.FREE_DEFAULTS}
 
 KIND_LABEL = {CARD: "pagamento con carta", SDD: "addebito diretto"}
 
@@ -54,42 +56,41 @@ RESULT_SCHEMA = {
 }
 
 
-class AIError(RuntimeError):
-    pass
-
-
-class AIRateLimited(AIError):
-    pass
-
-
 # ------------------------------------------------------------------ configurazione e uso
 
 def ai_settings(settings) -> dict:
+    """Impostazioni [ai] con i limiti DAVVERO applicati. Con free_only: niente ricerca web, tetto ridotto.
+    I valori scritti in config.toml restano in `configured_*` (per mostrarli nella pagina «Uso AI»)."""
     cfg = dict(DEFAULTS)
     cfg.update(settings.section("ai") if settings is not None else {})
-    for k in ("daily_calls", "daily_searches", "batch_size", "grounded_batch_size", "timeout_seconds", "max_retries"):
+    for k in ("daily_calls", "daily_searches", "batch_size", "grounded_batch_size", "timeout_seconds", "max_retries",
+              "free_daily_calls"):
         cfg[k] = max(0, int(cfg[k]))
-    for k in ("min_confidence", "auto_apply_threshold"):
+    for k in ("min_confidence", "auto_apply_threshold", "free_min_interval_seconds"):
         cfg[k] = float(cfg[k] or 0)
+    cfg["free_only"] = bool(cfg["free_only"])
+    cfg["configured_daily_calls"], cfg["configured_grounding"] = cfg["daily_calls"], bool(cfg["grounding"])
+    lim = ai_guard.limits(cfg)
+    cfg["grounding"], cfg["daily_searches"], cfg["daily_calls"] = lim["grounding"], lim["daily_searches"], lim["daily_calls"]
     return cfg
 
 
-def _today() -> str:
-    from budget.core.banking.quota import BANK_TZ
-    return datetime.now(timezone.utc).astimezone(BANK_TZ).date().isoformat()
-
-
 def usage(conn: sqlite3.Connection, day: str | None = None) -> dict:
-    r = conn.execute("SELECT * FROM ai_usage WHERE day=?", (day or _today(),)).fetchone()
-    return dict(r) if r else {"day": day or _today(), "calls": 0, "searches": 0, "errors": 0, "keys_done": 0}
+    """Uso di oggi (giorno della quota: ora del Pacifico)."""
+    return ai_guard.usage(conn, day)
 
 
-def _add_usage(conn: sqlite3.Connection, calls=0, searches=0, errors=0, keys=0) -> None:
-    """Fuori da ogni transazione lunga: il conteggio resta anche se poi qualcosa va storto."""
-    conn.execute("INSERT INTO ai_usage(day, calls, searches, errors, keys_done) VALUES (?,?,?,?,?)"
-                 " ON CONFLICT(day) DO UPDATE SET calls=calls+excluded.calls, searches=searches+excluded.searches,"
-                 " errors=errors+excluded.errors, keys_done=keys_done+excluded.keys_done",
-                 (_today(), calls, searches, errors, keys))   # connessione in autocommit: salvato subito
+def usage_tokens(res: dict) -> tuple[int, int]:
+    """(token inviati, token ricevuti) da usageMetadata della risposta Gemini; 0 se mancano."""
+    meta = res.get("usageMetadata") if isinstance(res, dict) else None
+    meta = meta if isinstance(meta, dict) else {}
+
+    def n(key):
+        try:
+            return max(0, int(meta.get(key) or 0))
+        except (TypeError, ValueError):
+            return 0
+    return n("promptTokenCount"), n("candidatesTokenCount")
 
 
 # ------------------------------------------------------------------ fornitori
@@ -100,6 +101,8 @@ class Reply:
     searches: int = 0
     calls: int = 1
     sources: list[str] = field(default_factory=list)   # fonti della ricerca web (grounding)
+    tokens_in: int = 0      # usageMetadata.promptTokenCount (sommati se le chiamate sono più d'una)
+    tokens_out: int = 0     # usageMetadata.candidatesTokenCount
 
 
 class FakeProvider:
@@ -112,11 +115,16 @@ class FakeProvider:
         (r"amzn|amazon", "Acquisti", "Online", 0.6), (r"veterin|pet|zoo", "Animali", "Cibo e accessori", 0.8),
     ]
 
-    def __init__(self, fail: bool = False):
+    def __init__(self, fail: bool = False, rate_limit_after: int | None = None, usage_metadata: dict | None = None):
+        """`rate_limit_after=N`: dalla richiesta N+1 risponde 429 (0 = subito). `usage_metadata`: il blocco
+        usageMetadata che Gemini allegherebbe a ogni risposta (None = assente, token contati 0)."""
         self.fail, self.requests = fail, []
+        self.rate_limit_after, self.usage_metadata = rate_limit_after, usage_metadata
 
     def classify(self, items: list[dict], categories_text: str, grounding: bool) -> Reply:
         self.requests.append({"items": items, "grounding": grounding})
+        if self.rate_limit_after is not None and len(self.requests) > self.rate_limit_after:
+            raise AIRateLimited("HTTP 429: fornitore finto, quota esaurita (simulata)")
         if self.fail:
             raise AIError("fornitore finto: errore simulato")
         out = []
@@ -135,17 +143,24 @@ class FakeProvider:
                             "confidenza": 0.3 if not grounding else 0.55, "motivazione": "nessun indizio (fornitore finto)",
                             "fonti": []})
         # stessa validazione delle risposte vere
-        return Reply(parse_results(json.dumps({"risultati": out})), searches=len(items) if grounding else 0)
+        t_in, t_out = usage_tokens({"usageMetadata": self.usage_metadata})
+        return Reply(parse_results(json.dumps({"risultati": out})), searches=len(items) if grounding else 0,
+                     tokens_in=t_in, tokens_out=t_out)
 
 
 class GeminiProvider:
     """Google Gemini via REST (nessuna libreria esterna). Chiamato SOLO dal server."""
     URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
-    def __init__(self, api_key: str, model: str, timeout: int = 60, max_retries: int = 3, sleep=time.sleep):
+    def __init__(self, api_key: str, model: str, timeout: int = 60, max_retries: int = 3, sleep=time.sleep,
+                 free_only: bool = False, min_delay: float = 0.0):
+        """`free_only`: nessun nuovo tentativo dopo un 429 (deciderà il guardiano: sospensione fino al reset).
+        `min_delay`: attesa minima tra un tentativo e il successivo (per restare sotto il limite al minuto).
+        build_provider() li imposta sempre dalla configurazione."""
         if not api_key:
             raise AIError("manca BUDGET_GEMINI_API_KEY in .env")
         self.key, self.model, self.timeout, self.max_retries, self.sleep = api_key, model, timeout, max_retries, sleep
+        self.free_only, self.min_delay = free_only, max(0.0, float(min_delay))
         self.schema_with_grounding = True   # se la prima prova dice di no, si passa a due chiamate
 
     def _post(self, body: dict) -> dict:
@@ -153,28 +168,44 @@ class GeminiProvider:
         req = urllib.request.Request(self.URL.format(model=self.model), data=data, method="POST",
                                      headers={"Content-Type": "application/json", "x-goog-api-key": self.key})
         delay = 2.0
+
+        def fail(cls, text, attempt, cause):
+            err = cls(text)
+            err.calls = attempt + 1          # richieste davvero partite: contano tutte nel tetto
+            raise err from cause
+
+        retry_codes = (500, 502, 503, 504) if self.free_only else (429, 500, 502, 503, 504)
         for attempt in range(self.max_retries + 1):
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                    return json.loads(resp.read() or b"{}")
+                    res = json.loads(resp.read() or b"{}")
+                    res["_requests"] = attempt + 1
+                    return res
             except urllib.error.HTTPError as exc:
                 text = exc.read().decode("utf-8", "replace")[:500]
-                if exc.code in (429, 500, 502, 503, 504) and attempt < self.max_retries:
-                    wait = float(exc.headers.get("Retry-After") or delay)
+                if exc.code in retry_codes and attempt < self.max_retries:
+                    wait = max(float(exc.headers.get("Retry-After") or delay), self.min_delay)
                     log.warning("Gemini HTTP %s: riprovo tra %.0f s", exc.code, wait)
                     self.sleep(min(wait, 60))
                     delay *= 2
                     continue
                 if exc.code == 429:
-                    raise AIRateLimited(f"HTTP 429: {text}") from exc
-                raise AIError(f"HTTP {exc.code}: {text}") from exc
+                    fail(AIRateLimited, f"HTTP 429: {text}", attempt, exc)
+                fail(AIError, f"HTTP {exc.code}: {text}", attempt, exc)
             except (urllib.error.URLError, TimeoutError) as exc:
                 if attempt < self.max_retries:
-                    self.sleep(delay)
+                    self.sleep(max(delay, self.min_delay))
                     delay *= 2
                     continue
-                raise AIError(f"rete: {exc}") from exc
+                fail(AIError, f"rete: {exc}", attempt, exc)
         raise AIError("nessuna risposta")
+
+    @staticmethod
+    def _reply(results, *responses, **kw) -> Reply:
+        """Reply con richieste HTTP e token sommati su tutte le risposte usate."""
+        tok = [usage_tokens(r) for r in responses]
+        return Reply(results, calls=sum(int(r.get("_requests", 1)) for r in responses),
+                     tokens_in=sum(t[0] for t in tok), tokens_out=sum(t[1] for t in tok), **kw)
 
     @staticmethod
     def _text(res: dict) -> str:
@@ -195,14 +226,14 @@ class GeminiProvider:
         cfg = {"responseMimeType": "application/json", "responseSchema": RESULT_SCHEMA, "temperature": 0.1}
         if not grounding:
             res = self._post({"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": cfg})
-            return Reply(parse_results(self._text(res)))
+            return self._reply(parse_results(self._text(res)), res)
         tools = [{"google_search": {}}]
         if self.schema_with_grounding:
             try:
                 res = self._post({"contents": [{"role": "user", "parts": [{"text": prompt}]}], "tools": tools,
                                   "generationConfig": cfg})
                 n, urls = self._grounding(res)
-                return Reply(parse_results(self._text(res)), searches=n, sources=urls)
+                return self._reply(parse_results(self._text(res)), res, searches=n, sources=urls)
             except AIError as exc:
                 if "400" not in str(exc):
                     raise
@@ -216,7 +247,7 @@ class GeminiProvider:
         conv = self._post({"contents": [{"role": "user", "parts": [{"text":
             "Trasforma questa analisi in JSON secondo lo schema, senza aggiungere informazioni:\n\n" + free}]}],
             "generationConfig": cfg})
-        return Reply(parse_results(self._text(conv)), searches=n, calls=2, sources=urls)
+        return self._reply(parse_results(self._text(conv)), res, conv, searches=n, sources=urls)
 
 
 # ------------------------------------------------------------------ prompt e risposta
@@ -364,18 +395,18 @@ def _save_batch(conn, keys, results, idx, cfg, grounded, extra_sources) -> tuple
     return saved, auto
 
 
-def run_ai(conn: sqlite3.Connection, provider, cfg: dict, dry_run: bool = False) -> AIRun:
+def run_ai(conn: sqlite3.Connection, provider, cfg: dict, dry_run: bool = False, guard: ai_guard.Guard | None = None) -> AIRun:
     out = AIRun()
     text, idx = category_catalog(conn)
-    u = usage(conn)
-    calls_left = max(0, cfg["daily_calls"] - u["calls"])
-    searches_left = max(0, cfg["daily_searches"] - u["searches"]) if cfg["grounding"] else 0
+    g = guard or ai_guard.Guard(conn, cfg)
+    lim = g.limits                          # limiti davvero applicati (con free_only: niente ricerca web)
     new = keys_new(conn)
     if dry_run:
         bs = max(1, cfg["batch_size"])
         out.plan = {"chiavi_nuove": len(new), "richieste_passaggio_1": -(-len(new) // bs),
                     "chiavi_incerte_ora": len(keys_uncertain(conn, cfg["min_confidence"])),
-                    "ricerca_web": bool(cfg["grounding"]), "uso_oggi": u,
+                    "ricerca_web": lim["grounding"], "solo_gratuito": lim["free_only"],
+                    "tetto_richieste": lim["daily_calls"], "uso_oggi": g.used(),
                     "esempio_dati_inviati": _items_for(conn, new[:2])}
         return out
 
@@ -383,52 +414,39 @@ def run_ai(conn: sqlite3.Connection, provider, cfg: dict, dry_run: bool = False)
         for i in range(0, len(keys), max(1, size)):
             yield keys[i:i + max(1, size)]
 
-    # passaggio 1: senza ricerca web
-    for keys in batches(new, cfg["batch_size"]):
-        if calls_left <= 0:
-            out.stopped = f"tetto giornaliero di {cfg['daily_calls']} richieste raggiunto"
-            break
-        try:
-            reply = provider.classify(_items_for(conn, keys), text, grounding=False)
-        except AIRateLimited as exc:
-            _add_usage(conn, calls=1, errors=1)
-            out.errors.append(str(exc)[:200]); out.stopped = "limite di richieste dell'AI: riprovo al prossimo giro"
-            break
-        except AIError as exc:
-            _add_usage(conn, calls=1, errors=1)
-            out.errors.append(str(exc)[:200])
-            continue
-        calls_left -= reply.calls; out.calls += reply.calls
-        s, a = _save_batch(conn, keys, reply.results, idx, cfg, False, [])
-        _add_usage(conn, calls=reply.calls, keys=s)
-        out.pass1_keys += len(keys); out.saved += s; out.auto_applied += a
-
-    # passaggio 2: ricerca web solo per le chiavi incerte
-    if cfg["grounding"] and not out.stopped:
-        for keys in batches(keys_uncertain(conn, cfg["min_confidence"]), cfg["grounded_batch_size"]):
-            if calls_left <= 0:
-                out.stopped = f"tetto giornaliero di {cfg['daily_calls']} richieste raggiunto"
-                break
-            if searches_left < len(keys):      # stima prudente: almeno una ricerca per chiave
-                out.stopped = f"tetto giornaliero di {cfg['daily_searches']} ricerche raggiunto"
-                break
-            try:
-                reply = provider.classify(_items_for(conn, keys), text, grounding=True)
+    def one_pass(all_keys, size, grounding) -> None:
+        for keys in batches(all_keys, size):
+            try:      # il guardiano controlla sospensione, tetti e pausa PRIMA, e registra l'esito DOPO
+                reply = g.call(lambda: provider.classify(_items_for(conn, keys), text, grounding=grounding),
+                               feature="categorizzazione", grounding=grounding, searches=len(keys) if grounding else 0)
+            except AIBlocked as exc:
+                out.stopped = str(exc)
+                return
             except AIRateLimited as exc:
-                _add_usage(conn, calls=1, errors=1)
-                out.errors.append(str(exc)[:200]); out.stopped = "limite di richieste dell'AI: riprovo al prossimo giro"
-                break
+                out.errors.append(str(exc)[:200])
+                until = ai_guard.suspended_until(conn, g.now())
+                out.stopped = (f"limite di richieste dell'AI: sospesa fino alle {ai_guard.local_str(until)} (ora italiana)"
+                               if until else "limite di richieste dell'AI: riprovo al prossimo giro")
+                return
             except AIError as exc:
-                _add_usage(conn, calls=1, errors=1)
                 out.errors.append(str(exc)[:200])
                 continue
-            calls_left -= reply.calls; searches_left -= reply.searches
             out.calls += reply.calls; out.searches += reply.searches
-            s, a = _save_batch(conn, keys, reply.results, idx, cfg, True, reply.sources)
-            _add_usage(conn, calls=reply.calls, searches=reply.searches, keys=s)
-            out.pass2_keys += len(keys); out.saved += s; out.auto_applied += a
+            s, a = _save_batch(conn, keys, reply.results, idx, cfg, grounding, reply.sources if grounding else [])
+            ai_guard.add_usage(conn, keys=s, now=g.now())
+            out.saved += s; out.auto_applied += a
+            if grounding:
+                out.pass2_keys += len(keys)
+            else:
+                out.pass1_keys += len(keys)
+
+    one_pass(new, cfg["batch_size"], False)                       # passaggio 1: senza ricerca web
+    if lim["grounding"] and not out.stopped:                      # passaggio 2: ricerca web solo per le chiavi incerte
+        one_pass(keys_uncertain(conn, cfg["min_confidence"]), cfg["grounded_batch_size"], True)
     return out
 
 
 def build_provider(settings, cfg: dict):
-    return GeminiProvider(settings.get("BUDGET_GEMINI_API_KEY") or "", cfg["model"], cfg["timeout_seconds"], cfg["max_retries"])
+    lim = ai_guard.limits(cfg)
+    return GeminiProvider(settings.get("BUDGET_GEMINI_API_KEY") or "", cfg["model"], cfg["timeout_seconds"], cfg["max_retries"],
+                          free_only=lim["free_only"], min_delay=lim["min_interval"])

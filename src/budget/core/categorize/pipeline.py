@@ -47,7 +47,8 @@ def run_rules(conn: sqlite3.Connection, full: bool = True) -> Summary:
     return s
 
 
-def run_job(conn: sqlite3.Connection, settings, dry_run: bool = False) -> str:
+def run_job(conn: sqlite3.Connection, settings, dry_run: bool = False, notifiers: list | None = None,
+            link: str | None = None) -> str:
     """Job pianificato: regole, poi AI se attivata. L'AI lavora fuori dalle transazioni lunghe
     (il sito resta libero) e, se non risponde, i movimenti restano da rivedere fino al giro dopo."""
     from budget.core.categorize import ai
@@ -61,10 +62,22 @@ def run_job(conn: sqlite3.Connection, settings, dry_run: bool = False) -> str:
         return msg + " · AI spenta"
     if not settings.get("BUDGET_GEMINI_API_KEY"):
         return msg + " · AI: manca la chiave"
+    from budget.core import ai_guard
+    until = ai_guard.suspended_until(conn)
     try:
-        r = ai.run_ai(conn, ai.build_provider(settings, cfg), cfg, dry_run=dry_run)
-    except ai.AIError as exc:
-        return msg + f" · AI non disponibile ({str(exc)[:80]}): riprovo al prossimo giro"
+        if until and not dry_run:        # sospesa dopo un 429: nessuna chiamata fino al reset della quota
+            return msg + f" · AI sospesa fino alle {ai_guard.local_str(until)} (ora italiana)"
+        try:
+            r = ai.run_ai(conn, ai.build_provider(settings, cfg), cfg, dry_run=dry_run)
+        except ai.AIError as exc:
+            return msg + f" · AI non disponibile ({str(exc)[:80]}): riprovo al prossimo giro"
+    finally:
+        if notifiers and not dry_run:    # avvisi 80% del tetto e 429: al massimo uno al giorno per tipo
+            try:
+                ai_guard.send_alerts(conn, notifiers, cfg, link=link)
+            except Exception:            # un avviso non riuscito non deve far fallire il job
+                import logging
+                logging.getLogger("budget.ai").exception("avvisi AI non inviati")
     if dry_run:
         return msg + f" · AI (prova): {r.plan.get('chiavi_nuove', 0)} esercenti nuovi da inviare"
     return (msg + f" · AI: {r.saved} proposte ({r.pass1_keys} senza ricerca, {r.pass2_keys} con ricerca),"

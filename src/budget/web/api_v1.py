@@ -177,7 +177,7 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
     @app.get("/api/v1/meta")
     def meta():
         return {"app": "traccia", "api": 1, "mvp": 1,
-                "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank", "manage", "stats"]}
+                "features": ["overview", "transactions", "cash", "budgets", "tx-edit", "report", "bank", "manage", "stats", "ai-usage"]}
 
     # ------------------------------------------------------------------ auth
     @app.post("/api/v1/auth/login")
@@ -613,6 +613,17 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
                       "error": ("limite giornaliero di letture della banca raggiunto" if "429" in (r["error"] or "")
                                 else "errore della banca") if r["status"] == "error" else None} for r in runs[:5]],
         }
+
+    @app.get("/api/v1/ai/usage", dependencies=[Depends(api_user)])
+    def api_ai_usage(month: str = "", conn=Depends(c.get_conn)):
+        """Uso dell'AI (stato, tetti, contatori del giorno e del mese): stessi dati della pagina «Uso AI» del sito."""
+        import re as _re
+        from budget.core import ai_guard
+        from budget.core.categorize import ai as _ai
+        if month and not _re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+            return _err("Mese non valido (AAAA-MM).")
+        return ai_guard.report(conn, _ai.ai_settings(c.settings), bool(c.settings.get("BUDGET_GEMINI_API_KEY")),
+                               month=month or None)
 
     @app.get("/api/v1/bank", dependencies=[Depends(api_user)])
     def api_bank(conn=Depends(c.get_conn)):

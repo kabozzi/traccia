@@ -106,7 +106,8 @@ def create_app(settings: Settings) -> FastAPI:
         ("Pianificazione", [("/budget/imposta", "Imposta budget", "tune", "#315cff"),
                             ("/ricorrenze", "Ricorrenze", "event-repeat", "#0e7c7e")]),
         ("Dati", [("/banca", "Banca", "account-balance", "#1f2937"), ("/importa", "Importa", "upload-file", "#64748b"),
-                  ("/categorie", "Categorie", "category", "#b45309"), ("/regole", "Regole", "rule", "#7c3aed")]),
+                  ("/categorie", "Categorie", "category", "#b45309"), ("/regole", "Regole", "rule", "#7c3aed"),
+                  ("/impostazioni/ai", "Uso AI", "bar-chart", "#0891b2")]),
         ("Account", [("/sicurezza", "Sicurezza", "shield", "#15803d")]),
     ]
     # versione dei file statici: cambia a ogni pubblicazione, così browser e app installate scaricano i file nuovi
@@ -299,6 +300,19 @@ def create_app(settings: Settings) -> FastAPI:
     def settings_page(request: Request):
         """Impostazioni come pagina (su iPhone); sul Mac restano anche nel pannello laterale."""
         return render(request, "settings_page.html")
+
+    @app.get("/impostazioni/ai", response_class=HTMLResponse, dependencies=[Depends(user)])
+    def ai_usage_page(request: Request, month: str = "", conn=Depends(get_conn)):
+        """Uso dell'AI: stato, tetti, contatori. Stessi dati di GET /api/v1/ai/usage."""
+        from budget.core import ai_guard
+        from budget.core.categorize import ai as _ai
+        from budget.web.charts import ai_days_svg
+        m = month if re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month or "") else None
+        d = ai_guard.report(conn, _ai.ai_settings(settings), bool(settings.get("BUDGET_GEMINI_API_KEY")), month=m)
+        this = ai_guard.quota_day()[:7]
+        return render(request, "ai_usage.html", d=d, title="Uso AI", chart=ai_days_svg(d["month"]["days"], d["today"]["cap"]),
+                      prev_month=q.shift_month(d["month"]["month"], -1),
+                      next_month=q.shift_month(d["month"]["month"], 1) if d["month"]["month"] < this else None)
 
     @app.post("/tema", dependencies=[Depends(user), Depends(check_csrf)])
     def set_theme(request: Request, theme: str = Form(...), back: str = Form("/")):

@@ -154,3 +154,11 @@ dati della sezione Statistiche della pagina Report del sito): filtri per periodo
 intervallo libero), categoria, sottocategoria ed esercente; totale speso, media mensile, spesa più alta, top
 esercenti, ripartizione per sottocategoria, grafico per mese e movimenti filtrati. Prove nel simulatore:
 `TRACCIA_DEBUG_REPORT=stats`, `TRACCIA_DEBUG_STATS_PERIOD=24`, `TRACCIA_DEBUG_SCROLL=sub|chart|list`.
+
+## Uso AI
+
+In Impostazioni › Dati c'è **Uso AI** (`GET /api/v1/ai/usage`, gli stessi dati della pagina «Uso AI» del sito):
+stato (spenta, attiva, sospesa fino a… in ora italiana), modalità (solo gratuito, modello, ricerca web),
+richieste di oggi sul tetto effettivo con barra, totali del mese (richieste, errori, 429, token) con grafico
+giornaliero, ultimo errore, ultimo 429 e il promemoria sul progetto Google senza fatturazione. Sola lettura:
+le impostazioni restano in `config.toml [ai]` sul server.

@@ -359,6 +359,17 @@ struct SettingsSheet: View {
                     row(.importFile, "ic-upload-file", 0x64748B)
                     row(.categories, "ic-category", 0xB45309)
                     row(.rules, "ic-rule", 0x7C3AED)
+                    NavigationLink(value: ManageRoute.aiUsage) {
+                        HStack(spacing: 12) {
+                            Image(systemName: ManageRoute.aiUsage.icon)
+                                .font(.footnote)
+                                .foregroundStyle(.white)
+                                .frame(width: 30, height: 30)
+                                .background(hex(0x0891B2), in: .rect(cornerRadius: 8))
+                            Text(ManageRoute.aiUsage.title)
+                        }
+                    }
+                    .accessibilityIdentifier("uso-ai")
                 }
                 Section {
                     if let url = api.webURL("/sicurezza") {

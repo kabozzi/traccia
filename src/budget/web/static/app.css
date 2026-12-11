@@ -733,7 +733,7 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
 .sico { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: #fff; flex: none; }
 .sico svg.ic { width: 18px; height: 18px; }
 .sico-tune { background: #315cff; } .sico-event-repeat { background: #0e7c7e; } .sico-account-balance { background: #1f2937; }
-.sico-upload-file { background: #64748b; } .sico-category { background: #b45309; } .sico-rule { background: #7c3aed; } .sico-shield { background: #15803d; }
+.sico-bar-chart { background: #0891b2; } .sico-upload-file { background: #64748b; } .sico-category { background: #b45309; } .sico-rule { background: #7c3aed; } .sico-shield { background: #15803d; }
 .srow-theme { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; }
 .seg3.seg3-page { width: 230px; background: var(--surface-2); border-color: var(--border-strong); }
 .seg3.seg3-page button { color: var(--text-2); }
@@ -912,6 +912,22 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
 .statchart-in.w12 { min-width: 560px; } .statchart-in.w24 { min-width: 1080px; } .statchart-in.w60 { min-width: 2400px; }
 .stattx .raw { color: var(--text-3); font-size: var(--fs-xs); }
 @media (max-width: 900px) { .statgrid { grid-template-columns: 1fr; gap: 0; } }
+/* Uso AI (Impostazioni) */
+.aiuse-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin: 0 0 var(--s3); }
+.aipill { display: inline-block; padding: 3px 12px; border-radius: 999px; font-weight: 600; font-size: var(--fs-sm);
+  background: var(--surface-2); color: var(--text-2); }
+.aipill.active { color: var(--ok); } .aipill.suspended { color: var(--crit); }
+.aimeter { display: flex; align-items: center; gap: var(--s3); margin: var(--s2) 0; }
+.aimeter .meter { flex: 1 1 auto; }
+.aimeter .num { font-weight: 600; white-space: nowrap; }
+dl.aifacts { display: grid; grid-template-columns: max-content 1fr; gap: 6px var(--s4); margin: 0; }
+dl.aifacts dt { color: var(--text-3); } dl.aifacts dd { margin: 0; overflow-wrap: anywhere; }
+.aichart > svg { min-width: 560px; }
+svg .capline { stroke: var(--crit); stroke-width: 1; stroke-dasharray: 4 3; }
+.ainote { border-left: 3px solid var(--warn); padding: 8px 12px; background: var(--surface-2); border-radius: var(--r); }
+.aimonth { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.aimonth .nav a { padding: 4px 10px; }
+
 @media (max-width: 760px) {
   .statform label { flex: 1 1 44%; } .statform select, .statform input[type=month] { max-width: none; width: 100%; }
   .stattx .c-cat { display: none; }

@@ -423,7 +423,7 @@ def test_month_picker_everywhere_and_account_notice(client):
     assert order == ["/", "/movimenti", "/contanti", "/budget", "/da-rivedere", "/report"]
     sett = nav[nav.index('id="settings"'):]
     assert re.findall(r'<a href="([^"]+)"', sett) == ["/budget/imposta", "/ricorrenze", "/banca", "/importa",
-                                                     "/categorie", "/regole", "/sicurezza"]
+                                                     "/categorie", "/regole", "/impostazioni/ai", "/sicurezza"]
     assert 'id="settings" hidden' in nav.replace('aria-label="Impostazioni" ', '') and 'action="/logout"' in sett
     assert 'aria-current="page"' in side and 'id="sidebtn"' in nav and 'id="setbtn"' in nav
     cash = client.get("/contanti").text

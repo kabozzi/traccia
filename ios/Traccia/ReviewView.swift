@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Sezioni di gestione raggiungibili dalle impostazioni e dalla Panoramica.
 enum ManageRoute: String, Hashable, CaseIterable {
-    case review, budgetSet, recurring, bank, categories, rules, importFile
+    case review, budgetSet, recurring, bank, categories, rules, importFile, aiUsage
 
     var title: String {
         switch self {
@@ -13,6 +13,7 @@ enum ManageRoute: String, Hashable, CaseIterable {
         case .categories: return "Categorie"
         case .rules: return "Regole"
         case .importFile: return "Importa da Excel"
+        case .aiUsage: return "Uso AI"
         }
     }
 
@@ -25,6 +26,7 @@ enum ManageRoute: String, Hashable, CaseIterable {
         case .categories: return "square.grid.2x2"
         case .rules: return "list.bullet.rectangle"
         case .importFile: return "square.and.arrow.down"
+        case .aiUsage: return "chart.bar.fill"
         }
     }
 
@@ -37,6 +39,7 @@ enum ManageRoute: String, Hashable, CaseIterable {
         case .categories: CategoriesView()
         case .rules: RulesView()
         case .importFile: ImportView()
+        case .aiUsage: AIUsageView()
         }
     }
 }

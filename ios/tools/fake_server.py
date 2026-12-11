@@ -28,7 +28,8 @@ from tests.web.conftest import _clock
 totp._now = lambda: time.time() + _clock["offset"]      # stesso orologio per chi genera e chi verifica i codici
 factory.bank_configured = lambda s: True                # la pagina Banca mostra il collegamento finto
 tmp = pathlib.Path(tempfile.mkdtemp())
-s = load_settings(config_dir=tmp, overrides={"BUDGET_DATA_DIR": str(tmp / "data"),
+(tmp / "config.toml").write_text("[ai]\nenabled = true\n")   # pagina «Uso AI» con dati finti (il sito non chiama mai l'AI)
+s = load_settings(config_dir=tmp, overrides={"BUDGET_DATA_DIR": str(tmp / "data"), "BUDGET_GEMINI_API_KEY": "chiave-finta-di-prova",
     "BUDGET_WEB_PASSWORD_HASH": PasswordHasher().hash(tw.PW), "BUDGET_SESSION_SECRET": "segreto-finto-per-test-0123456789"})
 app = create_app(s)
 c = TestClient(app)
@@ -98,6 +99,19 @@ with transaction(conn):
     first = "%04d-%02d" % ym(7)
     for slug, cents in (("spesa-alimentare", 40000), ("bar-e-ristoranti", 7000), ("trasporti", 6500), ("tempo-libero", 9000), ("casa", 60000)):
         set_budget(conn, conn.execute("SELECT id FROM categories WHERE slug=?", (slug,)).fetchone()[0], cents, first)
+# uso AI finto: qualche giorno del mese, un errore, un 429; con FAKE_AI=sospesa l'AI risulta sospesa fino al reset
+import os
+from datetime import timedelta
+from budget.core import ai_guard
+now = datetime.now(timezone.utc)
+for back, kw in ((0, dict(calls=17, errors=1, rate_limited=1, tokens_in=41200, tokens_out=6300)),
+                 (1, dict(calls=20, tokens_in=52800, tokens_out=8100)), (2, dict(calls=6, tokens_in=15100, tokens_out=2200)),
+                 (4, dict(calls=12, errors=2, tokens_in=30500, tokens_out=4700)), (5, dict(calls=3, tokens_in=7900, tokens_out=1000))):
+    ai_guard.add_usage(conn, now=now - timedelta(days=back), **kw)
+ai_guard._set_state(conn, last_error_at=ai_guard._iso(now - timedelta(days=4)), last_error="categorizzazione: HTTP 503: servizio finto non disponibile",
+                    last_429_at=ai_guard._iso(now - timedelta(hours=1)), last_429="categorizzazione: HTTP 429: quota finta esaurita")
+if os.environ.get("FAKE_AI") == "sospesa":
+    ai_guard.suspend(conn, "limite di richieste del fornitore (HTTP 429)", now)
 conn.close()
 
 
