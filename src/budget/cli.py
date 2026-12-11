@@ -112,6 +112,25 @@ def cmd_categorize(s: Settings, a) -> int:
 
     conn = open_db(s)
     p = "[DRY-RUN] " if a.dry_run else ""
+    if a.ricollega:      # manutenzione delle proposte già salvate: NESSUNA chiamata all'AI
+        with transaction(conn, dry_run=a.dry_run):
+            gone = ai.purge_excluded(conn)
+            rows = ai.relink_proposals(conn)
+            names = {c["id"]: (c["pname"], c["name"]) for c in conn.execute(
+                "SELECT c.id, c.name, p.name pname FROM categories c LEFT JOIN categories p ON p.id=c.parent_id")}
+        print(f"{p}Proposte AI cancellate perché la chiave non va all'AI: {len(gone)}")
+        for g in gone:
+            print(f"{p}  cancellata: {g['key']} ({'operazione interna della banca' if g['why'] == 'banca' else 'PayPal generico'})"
+                  f" · era: {g['brand'] or '-'} → {g['raw'] or '-'}")
+        print(f"{p}Proposte AI in attesa: {len(rows)}, ricollegate ora: {sum(r['linked_now'] for r in rows)},"
+              f" ancora senza categoria: {sum(r['category_id'] is None for r in rows)}")
+        for r in rows:
+            pn, cn = names.get(r["category_id"], (None, None))
+            cat = f"{pn} › {cn}" if r["category_id"] and pn else (cn if r["category_id"] else f"NESSUNA (risposta dell'AI: «{r['raw']}»)")
+            print(f"{p}  {r['key']} | {r['brand'] or '-'} | {cat} | confidenza {r['confidence']:.2f}"
+                  + (" | ricollegata ora" if r["linked_now"] else ""))
+        print(f"{p}Nessuna chiamata all'AI." + (" Nessuna modifica salvata." if a.dry_run else ""))
+        return 0
     with transaction(conn, dry_run=a.dry_run):
         r = run_rules(conn)
         if a.dettagli:
@@ -149,6 +168,9 @@ def cmd_categorize(s: Settings, a) -> int:
                       + (f"circa {days} {'giorno' if days == 1 else 'giorni'}" if days is not None else "mai (tetto a zero)")
                       + (f"; in questo giro al massimo {pl['max_richieste_giro']} richieste" if pl["max_richieste_giro"] is not None else "")
                       + (" · manca BUDGET_GEMINI_API_KEY in .env" if not s.get("BUDGET_GEMINI_API_KEY") else ""))
+                if pl.get("escluse"):
+                    print("[DRY-RUN] AI: non inviati perché esclusi: " + ", ".join(
+                        f"{n} {'operazioni interne della banca' if w == 'banca' else 'PayPal generico'}" for w, n in pl["escluse"].items()))
                 for it in pl["esempio_dati_inviati"]:
                     print(f"[DRY-RUN]   esempio di dati inviati: {it}")
             else:
@@ -774,6 +796,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--dry-run", action="store_true", help="mostra cosa verrebbe categorizzato senza salvare nulla")
     sp.add_argument("--dettagli", action="store_true", help="elenca le regole imparate")
     sp.add_argument("--senza-ai", action="store_true", help="solo normalizzazione e regole")
+    sp.add_argument("--ricollega", action="store_true",
+                    help="solo manutenzione delle proposte AI già salvate (ricollega le categorie, cancella quelle "
+                         "delle chiavi escluse): nessuna chiamata all'AI")
     sp.add_argument("--max-richieste", type=int, default=None, metavar="N",
                     help="al massimo N richieste all'AI in questo giro (sempre entro il tetto giornaliero)")
     sp.set_defaults(func=cmd_categorize)

@@ -22,9 +22,11 @@ import urllib.request
 from dataclasses import dataclass, field
 
 from budget.core import ai_guard
-from budget.core.ai_guard import AIBlocked, AIError, AIRateLimited  # noqa: F401 (usati anche da chi importa questo modulo)
+from budget.core.ai_guard import AIBlocked, AIError, AIRateLimited, AITransient  # noqa: F401 (usati anche da chi importa questo modulo)
 from budget.core.categorize import engine
-from budget.core.categorize.merchant_key import AI_KINDS, CARD, SDD
+import unicodedata
+
+from budget.core.categorize.merchant_key import AI_KINDS, CARD, SDD, ai_exclusion
 from budget.core.masking import mask_sensitive_text
 
 log = logging.getLogger(__name__)
@@ -116,16 +118,21 @@ class FakeProvider:
         (r"amzn|amazon", "Acquisti", "Online", 0.6), (r"veterin|pet|zoo", "Animali", "Cibo e accessori", 0.8),
     ]
 
-    def __init__(self, fail: bool = False, rate_limit_after: int | None = None, usage_metadata: dict | None = None):
+    def __init__(self, fail: bool = False, rate_limit_after: int | None = None, usage_metadata: dict | None = None,
+                 transient_failures: int = 0):
         """`rate_limit_after=N`: dalla richiesta N+1 risponde 429 (0 = subito). `usage_metadata`: il blocco
-        usageMetadata che Gemini allegherebbe a ogni risposta (None = assente, token contati 0)."""
+        usageMetadata che Gemini allegherebbe a ogni risposta (None = assente, token contati 0).
+        `transient_failures=N`: le prime N richieste falliscono con un 503 simulato (-1 = sempre)."""
         self.fail, self.requests = fail, []
         self.rate_limit_after, self.usage_metadata = rate_limit_after, usage_metadata
+        self.transient_failures = transient_failures
 
     def classify(self, items: list[dict], categories_text: str, grounding: bool) -> Reply:
         self.requests.append({"items": items, "grounding": grounding})
         if self.rate_limit_after is not None and len(self.requests) > self.rate_limit_after:
             raise AIRateLimited("HTTP 429: fornitore finto, quota esaurita (simulata)")
+        if self.transient_failures < 0 or len(self.requests) <= self.transient_failures:
+            raise AITransient("HTTP 503: fornitore finto, servizio non disponibile (simulato)")
         if self.fail:
             raise AIError("fornitore finto: errore simulato")
         out = []
@@ -175,15 +182,19 @@ class GeminiProvider:
             err.calls = attempt + 1          # richieste davvero partite: contano tutte nel tetto
             raise err from cause
 
-        retry_codes = (500, 502, 503, 504) if self.free_only else (429, 500, 502, 503, 504)
+        transient = (500, 502, 503, 504)
+        retry_codes = transient if self.free_only else (429, *transient)
         for attempt in range(self.max_retries + 1):
+            t0 = time.monotonic()
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                     res = json.loads(resp.read() or b"{}")
                     res["_requests"] = attempt + 1
+                    log.info("Gemini HTTP 200 in %.1f s (tentativo %s)", time.monotonic() - t0, attempt + 1)
                     return res
             except urllib.error.HTTPError as exc:
                 text = exc.read().decode("utf-8", "replace")[:500]
+                log.info("Gemini HTTP %s in %.1f s (tentativo %s)", exc.code, time.monotonic() - t0, attempt + 1)
                 if exc.code in retry_codes and attempt < self.max_retries:
                     wait = max(float(exc.headers.get("Retry-After") or delay), self.min_delay)
                     log.warning("Gemini HTTP %s: riprovo tra %.0f s", exc.code, wait)
@@ -192,13 +203,15 @@ class GeminiProvider:
                     continue
                 if exc.code == 429:
                     fail(AIRateLimited, f"HTTP 429: {text}", attempt, exc)
-                fail(AIError, f"HTTP {exc.code}: {text}", attempt, exc)
+                fail(AITransient if exc.code in transient else AIError, f"HTTP {exc.code}: {text}", attempt, exc)
             except (urllib.error.URLError, TimeoutError) as exc:
+                log.info("Gemini errore di rete in %.1f s (tentativo %s): %s", time.monotonic() - t0, attempt + 1,
+                         type(exc).__name__)
                 if attempt < self.max_retries:
                     self.sleep(max(delay, self.min_delay))
                     delay *= 2
                     continue
-                fail(AIError, f"rete: {exc}", attempt, exc)
+                fail(AITransient, f"rete: {exc}", attempt, exc)
         raise AIError("nessuna risposta")
 
     @staticmethod
@@ -262,9 +275,24 @@ def build_prompt(items: list[dict], categories_text: str, grounding: bool) -> st
         "nell'estratto conto, città se nota, importo tipico arrotondato, tipo di operazione) indica il nome "
         "commerciale probabile, cosa fa davvero e la categoria.\n"
         f"{web}\n"
-        "Scegli categoria e sottocategoria SOLO da questo elenco (scrivile esattamente così):\n"
+        "Elenco delle categorie ammesse, una per riga nella forma «- Categoria › Sottocategoria» (dopo i due punti, "
+        "quando c'è, c'è solo una spiegazione: NON fa parte del nome):\n"
         f"{categories_text}\n"
-        "Se non sei ragionevolmente sicuro, metti confidenza bassa (sotto 0,7). Non inventare. "
+        "Regole per i campi (obbligatorie):\n"
+        "- «categoria»: SOLO il nome della categoria principale, cioè il testo prima di «›», copiato esattamente.\n"
+        "- «sottocategoria»: SOLO il nome della sottocategoria, cioè il testo dopo «›» e prima degli eventuali due "
+        "punti, copiato esattamente. Mai il percorso intero, mai «›», mai la spiegazione.\n"
+        "- Esempio corretto per la riga «- Trasporti › Parcheggi e pedaggi»: "
+        "{\"categoria\": \"Trasporti\", \"sottocategoria\": \"Parcheggi e pedaggi\"}. "
+        "Sbagliato: {\"categoria\": \"Trasporti\", \"sottocategoria\": \"Trasporti › Parcheggi e pedaggi\"}.\n"
+        "- Usa solo coppie presenti nell'elenco: non inventare categorie o sottocategorie nuove.\n"
+        "- Se non è chiaro che attività è, NON indovinare: metti «categoria»: \"Altro\", «sottocategoria»: \"\" e "
+        "confidenza sotto 0,5 (la proposta resterà senza categoria e deciderà la persona).\n"
+        "- Associazioni, gruppi di volontariato, parrocchie ed enti: scegli la coppia dell'elenco più adatta a ciò "
+        "che è stato pagato (per esempio una sagra o una cena → bar e ristoranti; un corso o un'attività → la voce "
+        "corrispondente) e spiega la scelta in «motivazione»; se non si capisce cosa è stato pagato, usa \"Altro\" "
+        "con confidenza sotto 0,5.\n"
+        "- Negli altri casi, se non sei ragionevolmente sicuro metti confidenza sotto 0,7. «motivazione»: una frase breve.\n"
         "Rispondi con un oggetto JSON {\"risultati\": [...]} con un elemento per ogni id.\n\n"
         f"Esercenti:\n{righe}")
 
@@ -312,11 +340,73 @@ def category_catalog(conn: sqlite3.Connection) -> tuple[str, dict[tuple[str, str
     return "\n".join(lines), idx
 
 
+def _squash(text: str) -> str:
+    """Solo lettere e cifre, senza accenti né maiuscole: «Parcheggi e Pedaggi» e «parcheggi-e-pedaggi» coincidono."""
+    t = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode().casefold()
+    return re.sub(r"[^a-z0-9]+", "", t)
+
+
 def resolve_category(idx: dict, categoria: str, sotto: str) -> int | None:
-    c, s = categoria.casefold().strip(), sotto.casefold().strip()
-    if "›" in c and not s:
-        c, s = (x.strip() for x in c.split("›", 1))
-    return idx.get((c, s))
+    """Id della sottocategoria per la coppia (categoria, sottocategoria) dell'elenco, oppure None.
+    Tollera ciò che i modelli scrivono davvero: percorso intero nella sottocategoria («Trasporti › Pedaggi»),
+    separatori diversi (›, >, /, -), maiuscole, spazi, accenti, la spiegazione dopo i due punti.
+    Vale solo una coppia ESISTENTE e una sola: altrimenti la proposta resta senza categoria."""
+    a, b = (_squash(str(x or "").split(":", 1)[0]) for x in (categoria, sotto))
+    if not a and not b:
+        return None
+    found = set()
+    for (pname, cname), cid in idx.items():
+        p, c = _squash(pname), _squash(cname)
+        path = p + c
+        if ((a == p and b == c)                              # il caso giusto
+                or (b == path and a in ("", p, path))        # percorso intero nella sottocategoria
+                or (a == path and b in ("", c, path))        # percorso intero nella categoria
+                or (b == p + path and a in ("", p))          # «Trasporti › Trasporti › Pedaggi»
+                or (p == c and a == p and b == "")):         # categoria senza sottocategorie
+            found.add(cid)
+    return found.pop() if len(found) == 1 else None
+
+
+def split_raw_category(raw: str | None) -> tuple[str, str]:
+    """Il testo grezzo salvato in merchant_rules.ai_category («categoria › sottocategoria») nelle sue due parti."""
+    c, _, s2 = str(raw or "").partition(" › ")
+    return c.strip(), s2.strip()
+
+
+def relink_proposals(conn: sqlite3.Connection) -> list[dict]:
+    """Ricollega alla categoria le proposte AI rimaste senza, usando il testo grezzo già salvato.
+    NESSUNA chiamata all'AI. Tocca solo proposte con source='ai' e stato da_rivedere."""
+    _, idx = category_catalog(conn)
+    out = []
+    rows = conn.execute("SELECT merchant_key, brand, ai_category, confidence, category_id FROM merchant_rules"
+                        " WHERE source='ai' AND status='da_rivedere' AND ai_category IS NOT NULL ORDER BY merchant_key").fetchall()
+    for r in rows:
+        cat = r["category_id"]
+        linked = False
+        if cat is None:
+            cat = resolve_category(idx, *split_raw_category(r["ai_category"]))
+            if cat is not None:
+                conn.execute("UPDATE merchant_rules SET category_id=?, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now')"
+                             " WHERE merchant_key=? AND source='ai' AND status='da_rivedere' AND category_id IS NULL",
+                             (cat, r["merchant_key"]))
+                linked = True
+        out.append({"key": r["merchant_key"], "brand": r["brand"], "raw": r["ai_category"], "confidence": r["confidence"],
+                    "category_id": cat, "linked_now": linked})
+    return out
+
+
+def purge_excluded(conn: sqlite3.Connection) -> list[dict]:
+    """Cancella le proposte AI (source='ai', stato da_rivedere) delle chiavi che all'AI non devono andare.
+    Mai regole manuali, mai proposte già confermate."""
+    out = []
+    for r in conn.execute("SELECT merchant_key, brand, ai_category FROM merchant_rules"
+                          " WHERE source='ai' AND status='da_rivedere' ORDER BY merchant_key").fetchall():
+        why = ai_exclusion(r["merchant_key"])
+        if why:
+            conn.execute("DELETE FROM merchant_rules WHERE merchant_key=? AND source='ai' AND status='da_rivedere'",
+                         (r["merchant_key"],))
+            out.append({"key": r["merchant_key"], "brand": r["brand"], "raw": r["ai_category"], "why": why})
+    return out
 
 
 # ------------------------------------------------------------------ chiavi da inviare
@@ -342,8 +432,20 @@ def keys_new(conn: sqlite3.Connection, limit: int | None = None) -> list[str]:
            " AND t.merchant_key IS NOT NULL AND t.op_kind IN (%s)"
            " AND NOT EXISTS (SELECT 1 FROM merchant_rules m WHERE m.merchant_key=t.merchant_key)"
            " GROUP BY t.merchant_key ORDER BY n DESC, t.merchant_key" % ",".join("?" * len(AI_KINDS)))
-    rows = conn.execute(sql + (f" LIMIT {int(limit)}" if limit else ""), AI_KINDS).fetchall()
-    return [r[0] for r in rows]
+    keys = [r[0] for r in conn.execute(sql, AI_KINDS).fetchall() if not ai_exclusion(r[0])]
+    return keys[:int(limit)] if limit else keys
+
+
+def keys_excluded(conn: sqlite3.Connection) -> dict[str, list[str]]:
+    """Chiavi da rivedere che NON vanno all'AI, per motivo («banca», «paypal»)."""
+    out: dict[str, list[str]] = {}
+    for (k,) in conn.execute("SELECT DISTINCT merchant_key FROM transactions WHERE needs_review=1 AND source != 'system'"
+                             " AND merchant_key IS NOT NULL AND op_kind IN (%s) ORDER BY merchant_key"
+                             % ",".join("?" * len(AI_KINDS)), AI_KINDS):
+        why = ai_exclusion(k)
+        if why:
+            out.setdefault(why, []).append(k)
+    return out
 
 
 def keys_uncertain(conn: sqlite3.Connection, min_conf: float, limit: int | None = None) -> list[str]:
@@ -352,8 +454,9 @@ def keys_uncertain(conn: sqlite3.Connection, min_conf: float, limit: int | None 
         "SELECT m.merchant_key FROM merchant_rules m WHERE m.source='ai' AND m.status='da_rivedere' AND m.grounded=0"
         " AND (m.category_id IS NULL OR COALESCE(m.confidence,0) < ?)"
         " AND EXISTS (SELECT 1 FROM transactions t WHERE t.merchant_key=m.merchant_key AND t.needs_review=1)"
-        " ORDER BY m.confidence, m.merchant_key" + (f" LIMIT {int(limit)}" if limit else ""), (min_conf,)).fetchall()
-    return [r[0] for r in rows]
+        " ORDER BY m.confidence, m.merchant_key", (min_conf,)).fetchall()
+    keys = [r[0] for r in rows if not ai_exclusion(r[0])]
+    return keys[:int(limit)] if limit else keys
 
 
 # ------------------------------------------------------------------ giro AI
@@ -415,6 +518,7 @@ def run_ai(conn: sqlite3.Connection, provider, cfg: dict, dry_run: bool = False,
         out.plan = {"chiavi_nuove": len(new), "richieste_passaggio_1": need, "movimenti_coperti": covered,
                     "esercenti_per_richiesta": bs, "giorni_stimati": (-(-need // cap) if cap > 0 else None),
                     "max_richieste_giro": max_requests,
+                    "escluse": {why: len(ks) for why, ks in keys_excluded(conn).items()},
                     "chiavi_incerte_ora": len(keys_uncertain(conn, cfg["min_confidence"])),
                     "ricerca_web": lim["grounding"], "solo_gratuito": lim["free_only"],
                     "tetto_richieste": lim["daily_calls"], "uso_oggi": g.used(),
@@ -430,26 +534,37 @@ def run_ai(conn: sqlite3.Connection, provider, cfg: dict, dry_run: bool = False,
     def one_pass(all_keys, size, grounding) -> None:
         nonlocal done
         for keys in batches(all_keys, size):
-            if max_requests is not None and done >= max_requests:
-                out.stopped = f"limite di {max_requests} richieste per questo giro raggiunto"
-                return
-            try:      # il guardiano controlla sospensione, tetti e pausa PRIMA, e registra l'esito DOPO
-                reply = g.call(lambda: provider.classify(_items_for(conn, keys), text, grounding=grounding),
-                               feature="categorizzazione", grounding=grounding, searches=len(keys) if grounding else 0)
-            except AIBlocked as exc:
-                out.stopped = str(exc)
-                return
-            except AIRateLimited as exc:
-                done += max(1, exc.calls)
-                out.errors.append(str(exc)[:200])
-                until = ai_guard.suspended_until(conn, g.now())
-                out.stopped = (f"limite di richieste dell'AI: sospesa fino alle {ai_guard.local_str(until)} (ora italiana)"
-                               if until else "limite di richieste dell'AI: riprovo al prossimo giro")
-                return
-            except AIError as exc:
-                done += max(1, exc.calls)
-                out.errors.append(str(exc)[:200])
-                continue
+            retried = False
+            while True:
+                if max_requests is not None and done >= max_requests:      # vale anche per i nuovi tentativi
+                    out.stopped = f"limite di {max_requests} richieste per questo giro raggiunto"
+                    return
+                reply = None
+                try:  # il guardiano controlla sospensione, tetti e pausa PRIMA, e registra l'esito DOPO: OGNI tentativo
+                    reply = g.call(lambda: provider.classify(_items_for(conn, keys), text, grounding=grounding),
+                                   feature="categorizzazione", grounding=grounding, searches=len(keys) if grounding else 0)
+                except AIBlocked as exc:
+                    out.stopped = str(exc)
+                    return
+                except AIRateLimited as exc:
+                    done += max(1, exc.calls)
+                    out.errors.append(str(exc)[:200])
+                    until = ai_guard.suspended_until(conn, g.now())
+                    out.stopped = (f"limite di richieste dell'AI: sospesa fino alle {ai_guard.local_str(until)} (ora italiana)"
+                                   if until else "limite di richieste dell'AI: riprovo al prossimo giro")
+                    return
+                except AITransient as exc:
+                    done += max(1, exc.calls)
+                    out.errors.append(str(exc)[:200])
+                    if lim["free_only"] and not retried:       # solo gratuito: al massimo UN nuovo tentativo, dal guardiano
+                        retried = True
+                        continue
+                except AIError as exc:
+                    done += max(1, exc.calls)
+                    out.errors.append(str(exc)[:200])
+                break
+            if reply is None:
+                continue          # gruppo non riuscito: quelle chiavi si riprovano al prossimo giro
             done += reply.calls
             out.calls += reply.calls; out.searches += reply.searches
             s, a = _save_batch(conn, keys, reply.results, idx, cfg, grounding, reply.sources if grounding else [])
@@ -468,5 +583,8 @@ def run_ai(conn: sqlite3.Connection, provider, cfg: dict, dry_run: bool = False,
 
 def build_provider(settings, cfg: dict):
     lim = ai_guard.limits(cfg)
-    return GeminiProvider(settings.get("BUDGET_GEMINI_API_KEY") or "", cfg["model"], cfg["timeout_seconds"], cfg["max_retries"],
+    # solo gratuito: il fornitore NON riprova da solo. Ogni tentativo (anche dopo un 503) riparte da run_ai e passa
+    # dal guardiano, così conta nel tetto giornaliero e in --max-richieste
+    retries = 0 if lim["free_only"] else cfg["max_retries"]
+    return GeminiProvider(settings.get("BUDGET_GEMINI_API_KEY") or "", cfg["model"], cfg["timeout_seconds"], retries,
                           free_only=lim["free_only"], min_delay=lim["min_interval"])

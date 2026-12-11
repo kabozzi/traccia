@@ -47,6 +47,10 @@ class AIRateLimited(AIError):
     """Il fornitore ha risposto 429 (quota o limite di richieste)."""
 
 
+class AITransient(AIError):
+    """Errore temporaneo del fornitore (HTTP 500/502/503/504 o rete): si può riprovare, ma sempre dal guardiano."""
+
+
 class AIBlocked(AIError):
     """Il guardiano non ha fatto partire la chiamata. `why`: off | suspended | cap | searches | grounding."""
     calls = 0
@@ -210,6 +214,11 @@ class Guard:
         self.check(grounding, searches)
         self._wait()
         _set_state(self.conn, last_call_at=_iso(self.now()))
+        t0 = time.monotonic()
+
+        def note(outcome: str) -> None:      # una riga di log per ogni tentativo: esito e durata, mai dati o chiavi
+            log.info("AI %s: %s in %.1f s (oggi %s/%s richieste)", feature, outcome, time.monotonic() - t0,
+                     self.used()["calls"], self.limits["daily_calls"])
         try:
             reply = fn()
         except AIRateLimited as exc:
@@ -220,16 +229,19 @@ class Guard:
             if self.limits["free_only"]:
                 suspend(self.conn, "limite di richieste del fornitore (HTTP 429)", now)
             add_alert(self.conn, ALERT_429, now)
+            note("HTTP 429")
             raise
         except Exception as exc:
             now = self.now()
             add_usage(self.conn, calls=max(1, getattr(exc, "calls", 1)), errors=1, now=now)
             _set_state(self.conn, last_error_at=_iso(now), last_error=f"{feature}: {_clean(exc)}", last_call_at=_iso(now))
+            note("errore " + _clean(exc)[:60])
             raise
         now = self.now()
         add_usage(self.conn, calls=max(1, int(getattr(reply, "calls", 1) or 1)), searches=getattr(reply, "searches", 0) or 0,
                   tokens_in=getattr(reply, "tokens_in", 0) or 0, tokens_out=getattr(reply, "tokens_out", 0) or 0, now=now)
         _set_state(self.conn, last_call_at=_iso(now))
+        note("riuscita")
         cap = self.limits["daily_calls"]
         if cap > 0 and self.used()["calls"] >= math.ceil(WARN_RATIO * cap):
             add_alert(self.conn, ALERT_QUOTA, now)

@@ -25,6 +25,27 @@ AI_KINDS = (CARD, SDD)
 GENERIC_KEYS = {"PAYPAL", "AMAZON", "AMZN", "SATISPAY", "SUMUP", "APPLE", "GOOGLE", "NEXI", "STRIPE",
                 "MPS", "MOVIMENTO", "ZETTLE", "SQUARE", "KLARNA", "SCALAPAY", "EBAY"}
 
+# chiavi da NON inviare all'AI: operazioni interne della banca (si gestiscono con le regole o restano da rivedere)
+# e l'intermediario PayPal generico (l'addebito viene rinominato con l'esercente vero dal collegamento PayPal:
+# l'AI lavora semmai su quel nome)
+_BANK_INTERNAL = re.compile(
+    r"\b(?:RAPPORTI INTERNI|SPORTELLO|GIROCONT[OI]|GIROFONDI|GIRO FONDI|COMMISSION[EI]|COMPETENZE|"
+    r"SPESE (?:DI )?(?:TENUTA|GESTIONE|LIQUIDAZIONE)|TENUTA CONTO|CANONE (?:MENSILE )?(?:DEL )?CONTO|"
+    r"IMPOSTA (?:DI )?BOLLO|INTERESSI|STORNO|RETTIFICA|MONTE DEI PASCHI|BANCA MPS)\b")
+
+
+def ai_exclusion(key: str | None) -> str | None:
+    """Motivo per cui una chiave non va all'AI («banca», «paypal»), oppure None se può andarci."""
+    k = (key or "").upper().strip()
+    if not k:
+        return None
+    if k == "PAYPAL" or k.startswith("PAYPAL "):
+        return "paypal"
+    if k == "MPS" or _BANK_INTERNAL.search(k):
+        return "banca"
+    return None
+
+
 _PREFIXES = re.compile(
     r"^(?:pagamento\s+pos|pag\.?\s*pos|pagam\.?\s*pos|pagamento\s+(?:con\s+)?carta|pagamento|acquisto|pos|"
     r"addebito\s+(?:diretto\s+)?sdd|addebito\s+sdd|addebito\s+diretto|addebito|sdd|"
