@@ -159,6 +159,8 @@ def import_statement(conn: sqlite3.Connection, st: ParsedStatement, account_name
                 )
         rep.balance_booked_cents = st.balance_booked_cents
     recompute_opening_balance(conn, account["id"])
+    from budget.core.own_transfers import pair_own_transfers
+    pair_own_transfers(conn)   # giroconti tra conti propri: uscita da un conto, entrata sull'altro
 
     conn.execute(
         "UPDATE import_batches SET rows_new=?, rows_duplicate=?, rows_error=?, notes=?, finished_at=? WHERE id=?",

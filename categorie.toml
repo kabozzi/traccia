@@ -168,3 +168,10 @@ sottocategorie = [
   { nome = "Pagamenti per la classe" },
   { nome = "Quote dai genitori" },
 ]
+
+[[categoria]]
+nome = "Trasferimenti di famiglia"
+tipo = "entrata"
+sottocategorie = [
+  { nome = "Da Anna" },
+]

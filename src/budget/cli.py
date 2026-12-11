@@ -105,6 +105,23 @@ def cmd_rules_apply(s: Settings, a) -> int:
     return 0
 
 
+def cmd_giroconti(s: Settings, a) -> int:
+    """Giroconti tra conti bancari propri: elenca le coppie uscita/entrata e (senza --dry-run) le collega."""
+    from budget.core.own_transfers import apply_pairs, find_pairs
+
+    conn = open_db(s)
+    names = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM accounts")}
+    pairs = find_pairs(conn, include_manual=a.anche_manuali)
+    p = "[DRY-RUN] " if a.dry_run else ""
+    for x in pairs:      # solo data, importo e conti: mai descrizioni o nomi
+        print(f"{p}{x.out_date}  {format_eur(x.amount_cents)}  {names[x.out_account_id]} → {names[x.in_account_id]}"
+              f"  (movimenti {x.out_id} e {x.in_id}{', con scelta manuale' if x.manual else ''})")
+    with transaction(conn, dry_run=a.dry_run):
+        n = apply_pairs(conn, pairs)
+    print(f"{p}Giroconti tra i tuoi conti collegati: {n}")
+    return 0
+
+
 def cmd_categorize(s: Settings, a) -> int:
     from budget.core.categorize.pipeline import run_rules
 
@@ -802,6 +819,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--max-richieste", type=int, default=None, metavar="N",
                     help="al massimo N richieste all'AI in questo giro (sempre entro il tetto giornaliero)")
     sp.set_defaults(func=cmd_categorize)
+
+    sp = sub.add_parser("giroconti", help="collega i giroconti tra i tuoi conti bancari (uscita da uno, entrata sull'altro)")
+    sp.add_argument("--dry-run", action="store_true", help="mostra le coppie senza salvare nulla")
+    sp.add_argument("--anche-manuali", action="store_true",
+                    help="comprende anche i movimenti con una categoria scelta a mano (di norma non vengono toccati)")
+    sp.set_defaults(func=cmd_giroconti)
 
     sp = sub.add_parser("run-due", help="esegue i job scaduti (lanciato da launchd)")
     sp.add_argument("--dry-run", action="store_true")

@@ -147,6 +147,14 @@ def convert_to_transfer(conn: sqlite3.Connection, tx_id: int, to_account_id: int
 def undo_transfer(conn: sqlite3.Connection, tx_id: int) -> None:
     tx = get_tx(conn, tx_id)
     if tx["transfer_group"]:
+        # giroconto tra due conti propri: l'altra riga è un movimento vero della banca, non si cancella;
+        # torna un movimento normale da rivedere
+        for other in conn.execute("SELECT id, amount_cents FROM transactions WHERE transfer_group = ? AND id != ?"
+                                  " AND source != 'system' AND kind = 'transfer'", (tx["transfer_group"], tx_id)).fetchall():
+            _update_tx(conn, other["id"], kind="expense" if other["amount_cents"] < 0 else "income", transfer_group=None,
+                       category_id=category_by_slug(conn, "da-categorizzare"), category_source="none", rule_id=None,
+                       needs_review=1)
+            add_review(conn, "tx_category", other["id"], "Giroconto annullato sull'altro conto")
         conn.execute("DELETE FROM transactions WHERE transfer_group = ? AND id != ? AND source = 'system'",
                      (tx["transfer_group"], tx_id))
     kind = "expense" if tx["amount_cents"] < 0 else "income"

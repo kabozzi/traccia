@@ -79,11 +79,13 @@ def apply_merchant_rule(conn: sqlite3.Connection, key: str) -> ApplyResult:
     if mr is None or not mr["category_id"]:
         return res
     rule = _as_rule(mr)
-    for r in conn.execute("SELECT id, category_id, category_source, needs_review FROM transactions"
+    for r in conn.execute("SELECT id, category_id, category_source, needs_review, kind FROM transactions"
                           " WHERE merchant_key=? AND source != 'system'", (key,)).fetchall():
         if r["category_source"] == "user":
             res.skipped_user += 1
             continue
+        if r["kind"] == "transfer" and r["category_source"] == "system":
+            continue          # giroconto tra conti propri già collegato: non è una spesa dell'esercente
         if r["category_id"] == mr["category_id"] and not r["needs_review"]:
             continue
         apply_rule_outcome(conn, r["id"], rule)

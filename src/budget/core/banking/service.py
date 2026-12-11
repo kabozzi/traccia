@@ -429,6 +429,8 @@ def sync_connection(conn: sqlite3.Connection, client: BankClient, store: Session
     with transaction(conn):
         link_cards(conn)
         mark_card_payments(conn)   # il pagamento ricevuto dalla carta è un trasferimento, non un'entrata
+        from budget.core.own_transfers import pair_own_transfers
+        pair_own_transfers(conn)   # stesso bonifico visto come uscita da un conto e entrata sull'altro: giroconto
     return res
 
 
