@@ -59,6 +59,13 @@ free_only = true                 # predefinito. Con true:
 free_daily_calls = 20            # richieste al giorno nella fascia gratuita (gemini-3.8-flash: circa 20 al giorno)
 free_min_interval_seconds = 15   # pausa minima tra due richieste: la fascia gratuita ne permette circa 5 al minuto
                                  # (12 s è il minimo teorico, 15 s lascia margine)
+# Sovraccarico di Google (errore 503 «high demand»): dopo un 503 si fa UN solo nuovo tentativo; se fallisce anche
+# quello l'AI va in pausa (salvata nel database, visibile in Uso AI) e riparte da sola. I 503 contano nel tetto.
+overload_pause_minutes = 60      # durata della pausa dopo un 503 non risolto dal nuovo tentativo
+overload_max_pauses = 3          # alla terza pausa nello stesso giorno l'AI si ferma fino al reset delle 09:00
+fallback_model = ""              # modello di riserva (facoltativo, vuoto = nessuno): se il modello principale dà 503,
+                                 # il nuovo tentativo usa questo, sempre entro il guardiano e i tetti. Scrivi il nome
+                                 # esatto preso da AI Studio e verifica che sia anch'esso nella fascia gratuita
 # Avvisi sul canale degli avvisi ([notify] alerts) all'80% del tetto e al primo 429: al massimo uno al giorno per tipo.
 
 grounding = false            # ricerca Google (passaggio 2, solo per le chiavi incerte). Non gratuita: vale solo con free_only = false

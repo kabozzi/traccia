@@ -34,6 +34,8 @@ except Exception:   # pragma: no cover - sistema senza fusi orari
 
 FREE_DEFAULTS = {"free_only": True, "free_daily_calls": 20, "free_min_interval_seconds": 15}
 WARN_RATIO = 0.8
+OVERLOAD_DEFAULTS = {"overload_pause_minutes": 60, "overload_max_pauses": 3}
+KIND_QUOTA, KIND_OVERLOAD, KIND_OVERLOAD_STOP = "quota", "overload", "overload_stop"
 ALERT_QUOTA, ALERT_429 = "quota80", "rate_limited"
 REMINDER = ("La chiave deve essere di un progetto Google senza fatturazione: verifica in AI Studio che risulti "
             "Free tier. I limiti valgono per progetto, non per chiave.")
@@ -48,7 +50,12 @@ class AIRateLimited(AIError):
 
 
 class AITransient(AIError):
-    """Errore temporaneo del fornitore (HTTP 500/502/503/504 o rete): si può riprovare, ma sempre dal guardiano."""
+    """Errore temporaneo del fornitore (HTTP 500/502/503/504 o rete): si può riprovare, ma sempre dal guardiano.
+    `status`: codice HTTP (503 = fornitore sovraccarico), None per gli errori di rete."""
+
+    def __init__(self, text: str, status: int | None = None):
+        super().__init__(text)
+        self.status = status
 
 
 class AIBlocked(AIError):
@@ -156,14 +163,58 @@ def suspended_until(conn: sqlite3.Connection, now: datetime | None = None) -> da
 
 
 def suspend(conn: sqlite3.Connection, reason: str, now: datetime | None = None) -> datetime:
+    """Sospensione fino al reset della quota (dopo un 429)."""
     until = next_reset(now)
-    _set_state(conn, suspended_until=_iso(until), suspended_reason=reason[:200])
+    _set_state(conn, suspended_until=_iso(until), suspended_reason=reason[:200], suspended_kind=KIND_QUOTA)
     log.warning("AI sospesa fino a %s (ora italiana): %s", local_str(until), reason[:120])
     return until
 
 
+def overload_pauses(conn: sqlite3.Connection, now: datetime | None = None) -> int:
+    """Pause per sovraccarico (503) già fatte nel giorno della quota in corso."""
+    st = state(conn)
+    return int(st["overload_pauses"] or 0) if st["overload_day"] == quota_day(now) else 0
+
+
+def pause_overload(conn: sqlite3.Connection, cfg: dict, now: datetime | None = None) -> datetime:
+    """Il fornitore è sovraccarico (HTTP 503 anche dopo il nuovo tentativo): pausa breve, salvata nel database.
+    Alla terza pausa dello stesso giorno ci si ferma fino al reset della quota."""
+    now = _utc(now)
+    minutes = max(1, int(cfg.get("overload_pause_minutes", OVERLOAD_DEFAULTS["overload_pause_minutes"]) or 60))
+    most = max(1, int(cfg.get("overload_max_pauses", OVERLOAD_DEFAULTS["overload_max_pauses"]) or 3))
+    n = overload_pauses(conn, now) + 1
+    if n >= most:
+        until, kind = next_reset(now), KIND_OVERLOAD_STOP
+        reason = f"{n} pause per sovraccarico di Google oggi (HTTP 503)"
+    else:
+        until, kind = min(now + timedelta(minutes=minutes), next_reset(now)), KIND_OVERLOAD
+        reason = f"sovraccarico di Google (HTTP 503), pausa {n} di oggi"
+    _set_state(conn, suspended_until=_iso(until), suspended_reason=reason, suspended_kind=kind,
+               overload_day=quota_day(now), overload_pauses=n)
+    log.warning("AI in pausa fino a %s (ora italiana): %s", local_str(until), reason)
+    return until
+
+
+def block_label(conn: sqlite3.Connection, now: datetime | None = None) -> str | None:
+    """Frase pronta se l'AI è ferma («in pausa per sovraccarico di Google fino alle 19:14», «sospesa fino alle …»)."""
+    until = suspended_until(conn, now)
+    if not until:
+        return None
+    kind = state(conn)["suspended_kind"]
+    if kind == KIND_OVERLOAD:
+        return f"in pausa per sovraccarico di Google fino alle {local_str(until)[11:]}"
+    if kind == KIND_OVERLOAD_STOP:
+        return f"ferma fino alle {local_str(until)} (troppe pause per sovraccarico di Google oggi)"
+    return f"sospesa fino alle {local_str(until)}"
+
+
+def one_line(text, limit: int = 200) -> str:
+    """Testo d'errore su una sola riga (a capo e spazi ripetuti → uno spazio), senza segreti, troncato."""
+    return " ".join(redact_text(str(text)).split())[:limit]
+
+
 def _clean(text: str) -> str:
-    return redact_text(str(text))[:300]
+    return one_line(text, 200)
 
 
 # ------------------------------------------------------------------ il guardiano
@@ -188,7 +239,7 @@ class Guard:
             raise AIBlocked("off", "AI spenta in config.toml ([ai] enabled = false)")
         until = suspended_until(self.conn, self.now())
         if until:
-            raise AIBlocked("suspended", f"AI sospesa fino alle {local_str(until)} (ora italiana)")
+            raise AIBlocked("suspended", f"AI {block_label(self.conn, self.now())} (ora italiana)")
         u, lim = self.used(), self.limits
         if u["calls"] >= lim["daily_calls"]:
             raise AIBlocked("cap", f"tetto giornaliero di {lim['daily_calls']} richieste raggiunto")
@@ -235,7 +286,7 @@ class Guard:
             now = self.now()
             add_usage(self.conn, calls=max(1, getattr(exc, "calls", 1)), errors=1, now=now)
             _set_state(self.conn, last_error_at=_iso(now), last_error=f"{feature}: {_clean(exc)}", last_call_at=_iso(now))
-            note("errore " + _clean(exc)[:60])
+            note("errore " + _clean(exc))
             raise
         now = self.now()
         add_usage(self.conn, calls=max(1, int(getattr(reply, "calls", 1) or 1)), searches=getattr(reply, "searches", 0) or 0,
@@ -330,7 +381,9 @@ def report(conn: sqlite3.Connection, cfg: dict, key_present: bool, month: str | 
     elif not key_present:
         code, label = "off", "Spenta (manca la chiave)"
     elif until:
-        code, label = "suspended", f"Sospesa fino alle {local_str(until)}"
+        text = block_label(conn, now)
+        code = "paused" if st["suspended_kind"] == KIND_OVERLOAD else "suspended"
+        label = text[0].upper() + text[1:]
     else:
         code, label = "active", "Attiva"
     cap = lim["daily_calls"]
@@ -343,7 +396,9 @@ def report(conn: sqlite3.Connection, cfg: dict, key_present: bool, month: str | 
         "state": code, "state_label": label,
         "suspended_until": _iso(until) if until else None, "suspended_until_local": local_str(until),
         "suspended_reason": st["suspended_reason"] if until else None,
-        "mode": {"free_only": lim["free_only"], "model": cfg.get("model"), "grounding": lim["grounding"],
+        "overload_pauses_today": overload_pauses(conn, now),
+        "mode": {"free_only": lim["free_only"], "model": cfg.get("model"), "fallback_model": cfg.get("fallback_model") or None,
+                 "grounding": lim["grounding"],
                  "min_interval_seconds": lim["min_interval"], "key_present": bool(key_present)},
         "today": {"day": u["day"], "calls": u["calls"], "cap": cap,
                   "pct": min(100, round(100 * u["calls"] / cap)) if cap else (100 if u["calls"] else 0),

@@ -7,11 +7,12 @@
 <section class="card" id="ai-stato">
   <div class="aiuse-state">
     <span class="aipill {{ d.state }}">{{ d.state_label }}</span>
-    {% if d.state == 'suspended' %}<span class="small muted">ora italiana · {{ d.suspended_reason }}</span>{% endif %}
+    {% if d.state in ('suspended', 'paused') %}<span class="small muted">ora italiana · {{ d.suspended_reason }}</span>{% endif %}
   </div>
   <dl class="aifacts">
     <dt>Solo gratuito</dt><dd>{{ 'sì' if d.mode.free_only else 'no' }}</dd>
     <dt>Modello</dt><dd>{{ d.mode.model }}</dd>
+    {% if d.mode.fallback_model %}<dt>Modello di riserva</dt><dd>{{ d.mode.fallback_model }} (usato per il nuovo tentativo dopo un 503)</dd>{% endif %}
     <dt>Ricerca web</dt><dd>{{ 'sì' if d.mode.grounding else 'no' }}</dd>
     {% if d.mode.min_interval_seconds %}<dt>Pausa tra richieste</dt><dd>{{ d.mode.min_interval_seconds|round|int }} secondi</dd>{% endif %}
   </dl>
@@ -24,7 +25,7 @@
     <span class="num">{{ t.calls }} / {{ t.cap }} richieste</span>
   </div>
   <p class="small muted">Il conteggio segue il giorno della quota di Gemini (ora del Pacifico): si azzera alle {{ t.resets_at_local[11:] }}
-    del {{ t.resets_at_local[:5] }}, ora italiana.{% if t.errors %} Oggi {{ t.errors }} {{ 'errore' if t.errors == 1 else 'errori' }}{% if t.rate_limited %} (risposte 429: {{ t.rate_limited }}){% endif %}.{% endif %}</p>
+    del {{ t.resets_at_local[:5] }}, ora italiana.{% if d.overload_pauses_today %} Pause per sovraccarico di Google oggi: {{ d.overload_pauses_today }} su 3.{% endif %}{% if t.errors %} Oggi {{ t.errors }} {{ 'errore' if t.errors == 1 else 'errori' }}{% if t.rate_limited %} (risposte 429: {{ t.rate_limited }}){% endif %}.{% endif %}</p>
 </section>
 
 <section class="card" id="ai-mese">

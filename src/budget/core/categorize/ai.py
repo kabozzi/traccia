@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 DEFAULTS = {"enabled": False, "model": "gemini-3.8-flash", "grounding": False, "daily_calls": 50,
             "daily_searches": 100, "batch_size": 10, "grounded_batch_size": 5, "min_confidence": 0.7,
             "auto_apply_threshold": 0, "timeout_seconds": 60, "max_retries": 3, "job_enabled": True,
-            **ai_guard.FREE_DEFAULTS}
+            "fallback_model": "", **ai_guard.OVERLOAD_DEFAULTS, **ai_guard.FREE_DEFAULTS}
 
 KIND_LABEL = {CARD: "pagamento con carta", SDD: "addebito diretto"}
 
@@ -72,6 +72,9 @@ def ai_settings(settings) -> dict:
     for k in ("min_confidence", "auto_apply_threshold", "free_min_interval_seconds"):
         cfg[k] = float(cfg[k] or 0)
     cfg["free_only"] = bool(cfg["free_only"])
+    cfg["fallback_model"] = str(cfg.get("fallback_model") or "").strip()
+    for k in ("overload_pause_minutes", "overload_max_pauses"):
+        cfg[k] = max(1, int(cfg[k]))
     cfg["configured_daily_calls"], cfg["configured_grounding"] = cfg["daily_calls"], bool(cfg["grounding"])
     lim = ai_guard.limits(cfg)
     cfg["grounding"], cfg["daily_searches"], cfg["daily_calls"] = lim["grounding"], lim["daily_searches"], lim["daily_calls"]
@@ -119,20 +122,23 @@ class FakeProvider:
     ]
 
     def __init__(self, fail: bool = False, rate_limit_after: int | None = None, usage_metadata: dict | None = None,
-                 transient_failures: int = 0):
+                 transient_failures: int = 0, overloaded_models: tuple = ()):
         """`rate_limit_after=N`: dalla richiesta N+1 risponde 429 (0 = subito). `usage_metadata`: il blocco
         usageMetadata che Gemini allegherebbe a ogni risposta (None = assente, token contati 0).
-        `transient_failures=N`: le prime N richieste falliscono con un 503 simulato (-1 = sempre)."""
+        `transient_failures=N`: le prime N richieste falliscono con un 503 simulato (-1 = sempre).
+        `overloaded_models`: i modelli che rispondono sempre 503 (None = il modello principale)."""
         self.fail, self.requests = fail, []
         self.rate_limit_after, self.usage_metadata = rate_limit_after, usage_metadata
-        self.transient_failures = transient_failures
+        self.transient_failures, self.overloaded_models = transient_failures, tuple(overloaded_models)
 
-    def classify(self, items: list[dict], categories_text: str, grounding: bool) -> Reply:
-        self.requests.append({"items": items, "grounding": grounding})
+    def classify(self, items: list[dict], categories_text: str, grounding: bool, model: str | None = None) -> Reply:
+        self.requests.append({"items": items, "grounding": grounding, "model": model})
         if self.rate_limit_after is not None and len(self.requests) > self.rate_limit_after:
             raise AIRateLimited("HTTP 429: fornitore finto, quota esaurita (simulata)")
-        if self.transient_failures < 0 or len(self.requests) <= self.transient_failures:
-            raise AITransient("HTTP 503: fornitore finto, servizio non disponibile (simulato)")
+        if (self.transient_failures < 0 or len(self.requests) <= self.transient_failures
+                or model in self.overloaded_models):
+            raise AITransient('HTTP 503: {\n  "error": {\n    "code": 503,\n    "message": "fornitore finto sovraccarico (simulato)",'
+                              '\n    "status": "UNAVAILABLE"\n  }\n}', status=503)
         if self.fail:
             raise AIError("fornitore finto: errore simulato")
         out = []
@@ -171,14 +177,24 @@ class GeminiProvider:
         self.free_only, self.min_delay = free_only, max(0.0, float(min_delay))
         self.schema_with_grounding = True   # se la prima prova dice di no, si passa a due chiamate
 
-    def _post(self, body: dict) -> dict:
+    @staticmethod
+    def _error_text(code: int, body: str) -> str:
+        """«HTTP 503: messaggio di Google» su una riga sola (dal JSON d'errore, se c'è), al massimo 200 caratteri."""
+        try:
+            msg = json.loads(body)["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            msg = body
+        return ai_guard.one_line(f"HTTP {code}: {msg}", 200)
+
+    def _post(self, body: dict, model: str | None = None) -> dict:
         data = json.dumps(body).encode()
-        req = urllib.request.Request(self.URL.format(model=self.model), data=data, method="POST",
+        name = urllib.parse.quote(model or self.model, safe="-._")
+        req = urllib.request.Request(self.URL.format(model=name), data=data, method="POST",
                                      headers={"Content-Type": "application/json", "x-goog-api-key": self.key})
         delay = 2.0
 
-        def fail(cls, text, attempt, cause):
-            err = cls(text)
+        def fail(cls, text, attempt, cause, status=None):
+            err = cls(text, status) if cls is AITransient else cls(text)
             err.calls = attempt + 1          # richieste davvero partite: contano tutte nel tetto
             raise err from cause
 
@@ -202,8 +218,10 @@ class GeminiProvider:
                     delay *= 2
                     continue
                 if exc.code == 429:
-                    fail(AIRateLimited, f"HTTP 429: {text}", attempt, exc)
-                fail(AITransient if exc.code in transient else AIError, f"HTTP {exc.code}: {text}", attempt, exc)
+                    fail(AIRateLimited, self._error_text(429, text), attempt, exc)
+                if exc.code in transient:
+                    fail(AITransient, self._error_text(exc.code, text), attempt, exc, exc.code)
+                fail(AIError, self._error_text(exc.code, text), attempt, exc)
             except (urllib.error.URLError, TimeoutError) as exc:
                 log.info("Gemini errore di rete in %.1f s (tentativo %s): %s", time.monotonic() - t0, attempt + 1,
                          type(exc).__name__)
@@ -211,7 +229,7 @@ class GeminiProvider:
                     self.sleep(max(delay, self.min_delay))
                     delay *= 2
                     continue
-                fail(AITransient, f"rete: {exc}", attempt, exc)
+                fail(AITransient, ai_guard.one_line(f"rete: {exc}"), attempt, exc)
         raise AIError("nessuna risposta")
 
     @staticmethod
@@ -235,11 +253,12 @@ class GeminiProvider:
         urls = [c.get("web", {}).get("uri") for c in meta.get("groundingChunks") or []]
         return len(queries), [u for u in urls if isinstance(u, str) and u.startswith("https://")]
 
-    def classify(self, items: list[dict], categories_text: str, grounding: bool) -> Reply:
+    def classify(self, items: list[dict], categories_text: str, grounding: bool, model: str | None = None) -> Reply:
+        """`model`: usa questo modello al posto di quello principale (modello di riserva dopo un 503)."""
         prompt = build_prompt(items, categories_text, grounding)
         cfg = {"responseMimeType": "application/json", "responseSchema": RESULT_SCHEMA, "temperature": 0.1}
         if not grounding:
-            res = self._post({"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": cfg})
+            res = self._post({"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": cfg}, model)
             return self._reply(parse_results(self._text(res)), res)
         tools = [{"google_search": {}}]
         if self.schema_with_grounding:
@@ -533,34 +552,49 @@ def run_ai(conn: sqlite3.Connection, provider, cfg: dict, dry_run: bool = False,
     def one_pass(all_keys, size, grounding) -> None:
         nonlocal done
         for keys in batches(all_keys, size):
-            retried = False
+            retried, model = False, None       # model: None = principale; dopo un 503 il modello di riserva, se impostato
             while True:
                 if max_requests is not None and done >= max_requests:      # vale anche per i nuovi tentativi
                     out.stopped = f"limite di {max_requests} richieste per questo giro raggiunto"
                     return
                 reply = None
                 try:  # il guardiano controlla sospensione, tetti e pausa PRIMA, e registra l'esito DOPO: OGNI tentativo
-                    reply = g.call(lambda: provider.classify(_items_for(conn, keys), text, grounding=grounding),
-                                   feature="categorizzazione", grounding=grounding, searches=len(keys) if grounding else 0)
+                    extra = {"model": model} if model else {}
+                    reply = g.call(lambda: provider.classify(_items_for(conn, keys), text, grounding=grounding, **extra),
+                                   feature="categorizzazione" + (f" [{model}]" if model else ""), grounding=grounding,
+                                   searches=len(keys) if grounding else 0)
                 except AIBlocked as exc:
                     out.stopped = str(exc)
                     return
                 except AIRateLimited as exc:
                     done += max(1, exc.calls)
-                    out.errors.append(str(exc)[:200])
+                    out.errors.append(ai_guard.one_line(exc))
                     until = ai_guard.suspended_until(conn, g.now())
                     out.stopped = (f"limite di richieste dell'AI: sospesa fino alle {ai_guard.local_str(until)} (ora italiana)"
                                    if until else "limite di richieste dell'AI: riprovo al prossimo giro")
                     return
                 except AITransient as exc:
                     done += max(1, exc.calls)
-                    out.errors.append(str(exc)[:200])
+                    out.errors.append(ai_guard.one_line(exc))
+                    overloaded = getattr(exc, "status", None) == 503
                     if lim["free_only"] and not retried:       # solo gratuito: al massimo UN nuovo tentativo, dal guardiano
                         retried = True
-                        continue
+                        if overloaded and cfg.get("fallback_model") and not grounding:
+                            model = cfg["fallback_model"]      # il nuovo tentativo usa il modello di riserva
+                        if max_requests is None or done < max_requests:
+                            try:
+                                g.check(grounding, len(keys) if grounding else 0)
+                            except AIBlocked:
+                                pass                           # tetto raggiunto: niente nuovo tentativo (vedi sotto)
+                            else:
+                                continue
+                    if lim["free_only"] and overloaded:        # 503 definitivo per questa richiesta: pausa salvata nel database
+                        ai_guard.pause_overload(conn, cfg, g.now())
+                        out.stopped = f"AI {ai_guard.block_label(conn, g.now())} (ora italiana)"
+                        return
                 except AIError as exc:
                     done += max(1, exc.calls)
-                    out.errors.append(str(exc)[:200])
+                    out.errors.append(ai_guard.one_line(exc))
                 break
             if reply is None:
                 continue          # gruppo non riuscito: quelle chiavi si riprovano al prossimo giro

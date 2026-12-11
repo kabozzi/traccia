@@ -67,8 +67,8 @@ def run_job(conn: sqlite3.Connection, settings, dry_run: bool = False, notifiers
     from budget.core import ai_guard
     until = ai_guard.suspended_until(conn)
     try:
-        if until and not dry_run:        # sospesa dopo un 429: nessuna chiamata fino al reset della quota
-            return msg + f" · AI sospesa fino alle {ai_guard.local_str(until)} (ora italiana)"
+        if until and not dry_run:        # sospesa dopo un 429 o in pausa dopo un 503: nessuna chiamata fino ad allora
+            return msg + f" · AI {ai_guard.block_label(conn)} (ora italiana)"
         try:
             r = ai.run_ai(conn, ai.build_provider(settings, cfg), cfg, dry_run=dry_run)
         except ai.AIError as exc:

@@ -861,7 +861,7 @@ struct AIUsageView: View {
     private func n(_ v: Int) -> String { Self.numbers.string(from: NSNumber(value: v)) ?? "\(v)" }
 
     private func stateColor(_ s: String) -> Color {
-        s == "active" ? Palette.ok : (s == "suspended" ? Palette.bad : .secondary)
+        s == "active" ? Palette.ok : (s == "suspended" ? Palette.bad : (s == "paused" ? Palette.warn : .secondary))
     }
 
     var body: some View {
@@ -885,7 +885,7 @@ struct AIUsageView: View {
                         LabeledContent("Pausa tra richieste", value: "\(Int(d.mode.min_interval_seconds)) secondi")
                     }
                 } footer: {
-                    if d.state == "suspended" { Text("Orario italiano. \(d.suspended_reason ?? "")") }
+                    if d.state == "suspended" || d.state == "paused" { Text("Orario italiano. \(d.suspended_reason ?? "")") }
                 }
                 Section {
                     VStack(alignment: .leading, spacing: 8) {

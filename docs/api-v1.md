@@ -152,9 +152,10 @@ Risposta:
 
 | campo | contenuto |
 |---|---|
-| `state`, `state_label` | `off` (spenta, o manca la chiave), `active`, `suspended`; etichetta pronta («Sospesa fino alle …») |
+| `state`, `state_label` | `off` (spenta, o manca la chiave), `active`, `paused` (pausa di 60 minuti dopo un 503 di Google), `suspended` (ferma fino al reset: dopo un 429 o dopo 3 pause nel giorno); etichetta pronta («In pausa per sovraccarico di Google fino alle 19:14», «Sospesa fino alle …») |
+| `overload_pauses_today` | pause per sovraccarico (503) già fatte oggi |
 | `suspended_until`, `suspended_until_local`, `suspended_reason` | fine della sospensione dopo un 429 (UTC e ora italiana), o `null` |
-| `mode` | `free_only`, `model`, `grounding` (ricerca web davvero attiva), `min_interval_seconds`, `key_present` |
+| `mode` | `free_only`, `model`, `fallback_model` (o `null`), `grounding` (ricerca web davvero attiva), `min_interval_seconds`, `key_present` |
 | `today` | `day`, `calls`, `cap` (tetto effettivo), `pct`, `searches`, `search_cap`, `errors`, `rate_limited`, `tokens_in`, `tokens_out`, `resets_at`, `resets_at_local` |
 | `month` | `month`, totali `calls`, `searches`, `errors`, `rate_limited`, `tokens_in`, `tokens_out`, `keys_done` (somma delle righe giornaliere) e `days`: una voce per giorno (`day`, `calls`, `errors`, `rate_limited`, `tokens_in`, `tokens_out`) |
 | `last_error`, `last_429` | `{at, at_local, text}` oppure `null` |

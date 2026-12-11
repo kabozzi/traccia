@@ -14,6 +14,10 @@ from tests.core.test_ai_categorize import SDD_CAT, _Resp, _tx
 from tests.core.test_ai_guard import Clock, _cfg, _guard, _keys
 
 
+def _clear_block(conn):
+    conn.execute("UPDATE ai_state SET suspended_until=NULL, suspended_reason=NULL, suspended_kind=NULL, overload_pauses=0, overload_day=NULL")
+
+
 # ------------------------------------------------------------------ 1. categorie
 
 def test_resolve_category_accepts_full_path_separators_case_and_accents(conn):
@@ -117,8 +121,9 @@ def test_max_requests_2_never_exceeds_2_real_calls_when_503_persists(conn):
     clock, cfg = Clock(), _cfg(batch_size=1)
     down = ai.FakeProvider(transient_failures=-1)              # 503 sempre
     r = ai.run_ai(conn, down, cfg, guard=_guard(conn, cfg, clock), max_requests=2)
-    assert len(down.requests) == 2 and r.saved == 0 and "limite di 2 richieste" in r.stopped
+    assert len(down.requests) == 2 and r.saved == 0 and "in pausa per sovraccarico" in r.stopped     # 503 anche al nuovo tentativo
     assert ai_guard.usage(conn, now=clock.now())["calls"] == 2
+    _clear_block(conn)
     one = ai.FakeProvider(transient_failures=-1)
     assert ai.run_ai(conn, one, cfg, guard=_guard(conn, cfg, clock), max_requests=1).calls == 0 and len(one.requests) == 1
 
@@ -128,14 +133,14 @@ def test_at_most_one_retry_per_request_and_none_past_the_daily_cap(conn):
     clock, cfg = Clock(), _cfg(batch_size=1)
     down = ai.FakeProvider(transient_failures=-1)
     r = ai.run_ai(conn, down, cfg, guard=_guard(conn, cfg, clock))            # senza limite per giro
-    assert len(down.requests) == 4 and len(r.errors) == 4 and r.saved == 0    # 2 gruppi × (1 richiesta + 1 solo nuovo tentativo)
-    assert len(ai.keys_new(conn)) == 2                                        # si riproverà al prossimo giro
-    conn.execute("DELETE FROM ai_usage")
+    assert len(down.requests) == 2 and len(r.errors) == 2 and r.saved == 0    # 1 richiesta + 1 solo nuovo tentativo, poi pausa
+    assert len(ai.keys_new(conn)) == 2                                        # si riproverà dopo la pausa
+    conn.execute("DELETE FROM ai_usage"); _clear_block(conn)
     cfg1 = _cfg(batch_size=1, free_daily_calls=1)                             # tetto raggiunto dal primo tentativo: niente retry
     capped = ai.FakeProvider(transient_failures=-1)
-    r2 = ai.run_ai(conn, capped, cfg1, guard=_guard(conn, cfg1, clock))
-    assert len(capped.requests) == 1 and r2.stopped == "tetto giornaliero di 1 richieste raggiunto"
-    conn.execute("DELETE FROM ai_usage")
+    ai.run_ai(conn, capped, cfg1, guard=_guard(conn, cfg1, clock))
+    assert len(capped.requests) == 1
+    conn.execute("DELETE FROM ai_usage"); _clear_block(conn)
     off = _cfg(batch_size=1, free_only=False)                                 # fuori dal solo gratuito: nessun retry da run_ai
     plain = ai.FakeProvider(transient_failures=-1)
     ai.run_ai(conn, plain, off, guard=_guard(conn, off, clock))
@@ -272,3 +277,157 @@ def test_donations_and_associations_category_exists_for_ai(conn):
     m.upgrade(conn)
     assert conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0] == before
     assert "associazioni e volontariato o alle donazioni" in ai.build_prompt([], text, False)
+
+
+# ------------------------------------------------------------------ 5. sovraccarico (503), messaggi, modello di riserva
+
+def test_503_after_retry_pauses_ai_for_60_minutes_and_persists(conn):
+    from datetime import timedelta
+    _keys(conn, 3)
+    clock, cfg = Clock(), _cfg(batch_size=1)
+    down = ai.FakeProvider(transient_failures=-1)
+    r = ai.run_ai(conn, down, cfg, guard=_guard(conn, cfg, clock))
+    assert len(down.requests) == 2                                             # richiesta + un solo nuovo tentativo
+    assert r.stopped == "AI in pausa per sovraccarico di Google fino alle 12:00 (ora italiana)"      # 11:00 + 15 s + 60 minuti
+    st = ai_guard.state(conn)
+    assert st["suspended_kind"] == "overload" and st["overload_pauses"] == 1 and st["overload_day"] == "2026-12-11"
+    assert ai_guard.usage(conn, now=clock.now())["calls"] == 2 and ai_guard.usage(conn, now=clock.now())["errors"] == 2   # contano nel tetto
+    rep = ai_guard.report(conn, cfg, True, now=clock.now())
+    assert rep["state"] == "paused" and rep["state_label"] == "In pausa per sovraccarico di Google fino alle 12:00"
+    assert rep["overload_pauses_today"] == 1
+    clock.t += timedelta(minutes=30)                                           # «riavvio» durante la pausa: nessuna chiamata
+    again = ai.FakeProvider()
+    r2 = ai.run_ai(conn, again, cfg, guard=_guard(conn, cfg, clock))
+    assert again.requests == [] and "in pausa per sovraccarico" in r2.stopped
+    clock.t += timedelta(minutes=31)                                           # pausa finita: riparte da sola
+    ok = ai.FakeProvider()
+    r3 = ai.run_ai(conn, ok, cfg, guard=_guard(conn, cfg, clock))
+    assert len(ok.requests) == 3 and r3.stopped is None and r3.saved == 3
+    assert ai_guard.report(conn, cfg, True, now=clock.now())["state"] == "active"
+
+
+def test_single_503_followed_by_success_does_not_pause(conn):
+    _keys(conn, 2)
+    clock, cfg = Clock(), _cfg(batch_size=1)
+    r = ai.run_ai(conn, ai.FakeProvider(transient_failures=1), cfg, guard=_guard(conn, cfg, clock))
+    assert r.saved == 2 and r.stopped is None and ai_guard.suspended_until(conn, clock.now()) is None
+    assert ai_guard.overload_pauses(conn, clock.now()) == 0
+
+
+def test_three_overload_pauses_in_a_day_stop_until_reset(conn):
+    from datetime import datetime, timedelta, timezone
+    _keys(conn, 3)
+    clock, cfg = Clock(), _cfg(batch_size=1)
+    for n in (1, 2):
+        ai.run_ai(conn, ai.FakeProvider(transient_failures=-1), cfg, guard=_guard(conn, cfg, clock))
+        assert ai_guard.state(conn)["suspended_kind"] == "overload" and ai_guard.overload_pauses(conn, clock.now()) == n
+        clock.t += timedelta(minutes=61)
+    r = ai.run_ai(conn, ai.FakeProvider(transient_failures=-1), cfg, guard=_guard(conn, cfg, clock))
+    st = ai_guard.state(conn)
+    assert st["suspended_kind"] == "overload_stop" and st["suspended_until"] == "2026-12-12T08:00:00.000Z"    # reset delle 09:00
+    assert "ferma fino alle 12/12/2026 09:00" in r.stopped
+    rep = ai_guard.report(conn, cfg, True, now=clock.now())
+    assert rep["state"] == "suspended" and rep["state_label"].startswith("Ferma fino alle 12/12/2026 09:00")
+    assert ai_guard.usage(conn, now=clock.now())["calls"] == 6                 # tutti i 503 contati nel tetto
+    clock.t += timedelta(hours=3)                                              # più di 60 minuti dopo: ancora ferma
+    idle = ai.FakeProvider()
+    ai.run_ai(conn, idle, cfg, guard=_guard(conn, cfg, clock))
+    assert idle.requests == []
+    clock.t = datetime(2026, 12, 12, 8, 0, 5, tzinfo=timezone.utc)             # nuovo giorno della quota: contatore azzerato
+    assert ai_guard.overload_pauses(conn, clock.now()) == 0
+    ok = ai.FakeProvider()
+    assert ai.run_ai(conn, ok, cfg, guard=_guard(conn, cfg, clock)).saved == 3
+    ai.run_ai(conn, ai.FakeProvider(), cfg, guard=_guard(conn, cfg, clock))
+    with transaction(conn):
+        _tx(conn, "Negozio Nuovo Finto")
+    ai.run_ai(conn, ai.FakeProvider(transient_failures=-1), cfg, guard=_guard(conn, cfg, clock))
+    assert ai_guard.state(conn)["suspended_kind"] == "overload" and ai_guard.overload_pauses(conn, clock.now()) == 1
+
+
+def test_no_overload_pause_outside_free_only_or_for_other_errors(conn):
+    _keys(conn, 2)
+    clock = Clock()
+    off = _cfg(batch_size=1, free_only=False)
+    ai.run_ai(conn, ai.FakeProvider(transient_failures=-1), off, guard=_guard(conn, off, clock))
+    assert ai_guard.suspended_until(conn, clock.now()) is None
+
+    class NetDown(ai.FakeProvider):
+        def classify(self, items, categories_text, grounding, model=None):
+            self.requests.append(model)
+            raise ai.AITransient("rete: finta assente")                       # non è un 503: nessuna pausa
+    cfg = _cfg(batch_size=1)
+    net = NetDown()
+    r = ai.run_ai(conn, net, cfg, guard=_guard(conn, cfg, clock))
+    assert len(net.requests) == 4 and r.stopped is None and ai_guard.suspended_until(conn, clock.now()) is None
+
+
+def test_error_text_is_one_line_and_at_most_200_chars(conn, monkeypatch, caplog):
+    import logging
+    _keys(conn, 1)
+    clock, cfg = Clock(), _cfg(batch_size=1)
+    with caplog.at_level(logging.INFO, logger="budget.ai"):
+        r = ai.run_ai(conn, ai.FakeProvider(transient_failures=-1), cfg, guard=_guard(conn, cfg, clock))
+    st = ai_guard.state(conn)
+    for text in (st["last_error"], *r.errors, ai_guard.report(conn, cfg, True, now=clock.now())["last_error"]["text"]):
+        assert "\n" not in text and "  " not in text and len(text) <= 220 and "503" in text
+    lines = [rec.getMessage() for rec in caplog.records if "errore" in rec.getMessage()]
+    assert len(lines) == 2 and all("\n" not in ln and "(oggi" in ln for ln in lines)
+    assert ai_guard.one_line("a\n\n  b\tc " + "x" * 500) == ("a b c " + "x" * 500)[:200]
+    # il messaggio vero di Google: dal JSON resta solo il testo, su una riga
+    body = '{\n  "error": {\n    "code": 503,\n    "message": "This model is currently experiencing high demand.\\nPlease try again later.",\n    "status": "UNAVAILABLE"\n  }\n}'
+    assert ai.GeminiProvider._error_text(503, body) == "HTTP 503: This model is currently experiencing high demand. Please try again later."
+    assert len(ai.GeminiProvider._error_text(500, "x\n" * 400)) == 200
+
+    def fake_open(req, timeout):
+        raise urllib.error.HTTPError("u", 503, "x", {}, io.BytesIO(body.encode()))
+    monkeypatch.setattr(ai.urllib.request, "urlopen", fake_open)
+    p = ai.build_provider(SimpleNamespace(get=lambda k, d=None: "chiave-finta"), cfg)
+    with pytest.raises(ai.AITransient) as e:
+        p.classify([{"id": 1, "chiave": "X"}], "- A › B", grounding=False)
+    assert str(e.value) == "HTTP 503: This model is currently experiencing high demand. Please try again later." and e.value.status == 503
+
+
+def test_fallback_model_is_used_for_the_retry_after_503(conn):
+    assert ai.DEFAULTS["fallback_model"] == ""                                 # vuoto per impostazione predefinita
+    _keys(conn, 2)
+    clock, cfg = Clock(), _cfg(batch_size=1, fallback_model="modello-di-riserva-finto")
+    fake = ai.FakeProvider(overloaded_models=(None,))                          # il modello principale dà sempre 503
+    r = ai.run_ai(conn, fake, cfg, guard=_guard(conn, cfg, clock), max_requests=4)
+    assert [q["model"] for q in fake.requests] == [None, "modello-di-riserva-finto", None, "modello-di-riserva-finto"]
+    assert r.saved == 2 and r.calls == 2 and ai_guard.suspended_until(conn, clock.now()) is None
+    u = ai_guard.usage(conn, now=clock.now())
+    assert u["calls"] == 4 and u["errors"] == 2                                # anche la riserva passa dal guardiano e dai tetti
+    assert clock.slept == [15.0, 15.0, 15.0]                                   # e rispetta la pausa tra le richieste
+    assert ai_guard.report(conn, cfg, True, now=clock.now())["mode"]["fallback_model"] == "modello-di-riserva-finto"
+
+
+def test_fallback_model_respects_limits_and_pauses_if_it_fails_too(conn):
+    _keys(conn, 2)
+    clock, cfg = Clock(), _cfg(batch_size=1, fallback_model="modello-di-riserva-finto")
+    both = ai.FakeProvider(overloaded_models=(None, "modello-di-riserva-finto"))
+    r = ai.run_ai(conn, both, cfg, guard=_guard(conn, cfg, clock))
+    assert [q["model"] for q in both.requests] == [None, "modello-di-riserva-finto"] and "in pausa per sovraccarico" in r.stopped
+    conn.execute("DELETE FROM ai_usage"); _clear_block(conn)
+    one = ai.FakeProvider(overloaded_models=(None,))                           # limite del giro raggiunto: la riserva non parte
+    ai.run_ai(conn, one, cfg, guard=_guard(conn, cfg, clock), max_requests=1)
+    assert [q["model"] for q in one.requests] == [None]
+    conn.execute("DELETE FROM ai_usage"); _clear_block(conn)
+    none = _cfg(batch_size=1)                                                  # senza modello di riserva: riprova sul principale
+    plain = ai.FakeProvider(transient_failures=1)
+    ai.run_ai(conn, plain, none, guard=_guard(conn, none, clock))
+    assert all(q["model"] is None for q in plain.requests)
+
+
+def test_gemini_uses_fallback_model_in_the_url(monkeypatch):
+    import json as _json
+    urls = []
+
+    def fake_open(req, timeout):
+        urls.append(req.full_url)
+        return _Resp(_json.dumps({"candidates": [{"content": {"parts": [{"text": '{"risultati": []}'}]}}]}).encode())
+    monkeypatch.setattr(ai.urllib.request, "urlopen", fake_open)
+    p = ai.GeminiProvider("chiave-finta", "modello-principale-finto", free_only=True)
+    p.classify([{"id": 1, "chiave": "X"}], "- A › B", grounding=False)
+    p.classify([{"id": 1, "chiave": "X"}], "- A › B", grounding=False, model="modello-di-riserva-finto")
+    assert urls[0].endswith("/models/modello-principale-finto:generateContent")
+    assert urls[1].endswith("/models/modello-di-riserva-finto:generateContent") and "chiave-finta" not in "".join(urls)

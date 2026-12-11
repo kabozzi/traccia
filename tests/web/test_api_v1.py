@@ -464,6 +464,7 @@ def test_ai_usage_api_and_site_page(client):
     assert "<svg" in t and "style=" not in t                                # grafico lato server, niente stili in linea (CSP)
     assert 'href="/impostazioni/ai"' in client.get("/impostazioni").text
     assert client.get("/impostazioni/ai?month=non-valido").status_code == 200
+    assert d["overload_pauses_today"] == 0 and d["mode"]["fallback_model"] is None
 
 
 def test_ai_usage_page_requires_login(client):

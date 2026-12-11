@@ -916,7 +916,7 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
 .aiuse-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin: 0 0 var(--s3); }
 .aipill { display: inline-block; padding: 3px 12px; border-radius: 999px; font-weight: 600; font-size: var(--fs-sm);
   background: var(--surface-2); color: var(--text-2); }
-.aipill.active { color: var(--ok); } .aipill.suspended { color: var(--crit); }
+.aipill.active { color: var(--ok); } .aipill.suspended { color: var(--crit); } .aipill.paused { color: var(--warn); }
 .aimeter { display: flex; align-items: center; gap: var(--s3); margin: var(--s2) 0; }
 .aimeter .meter { flex: 1 1 auto; }
 .aimeter .num { font-weight: 600; white-space: nowrap; }

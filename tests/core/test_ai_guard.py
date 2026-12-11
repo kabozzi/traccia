@@ -329,8 +329,8 @@ def test_report_states_for_site_and_app(conn):
     assert ai_guard.report(conn, cfg, False, now=T0)["state_label"] == "Spenta (manca la chiave)"
     ai_guard.add_usage(conn, calls=16, errors=2, tokens_in=900, tokens_out=100, now=T0)
     d = ai_guard.report(conn, cfg, True, now=T0)
-    assert d["state"] == "active" and d["mode"] == {"free_only": True, "model": "gemini-3.8-flash", "grounding": False,
-                                                    "min_interval_seconds": 15.0, "key_present": True}
+    assert d["state"] == "active" and d["mode"] == {"free_only": True, "model": "gemini-3.8-flash", "fallback_model": None,
+                                                    "grounding": False, "min_interval_seconds": 15.0, "key_present": True}
     assert d["today"]["calls"] == 16 and d["today"]["cap"] == 20 and d["today"]["pct"] == 80
     assert d["today"]["resets_at_local"] == "12/12/2026 09:00" and d["month"]["month"] == "2026-12"
     assert d["month"]["calls"] == 16 and d["month"]["tokens_in"] == 900 and len(d["month"]["days"]) == 31
