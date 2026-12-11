@@ -43,6 +43,7 @@ history_from = ""          # vuoto = tutto lo storico disponibile; oppure "2024-
 # Categorizzazione degli esercenti con Google Gemini (solo dal server; chiave BUDGET_GEMINI_API_KEY in .env).
 # All'AI vanno solo: chiave esercente, città, importo arrotondato, tipo di operazione. Mai IBAN, carte, nomi.
 enabled = false              # true per attivare (serve la chiave)
+job_enabled = true            # false = l'AI parte solo a mano (`budget categorizza`), il job pianificato ogni ora non la chiama
 model = "gemini-3.8-flash"   # modello Flash attuale; niente modelli in ritiro. Si può passare a un Flash-Lite
                              # (limiti gratuiti più alti): in quel caso alza anche free_daily_calls
 

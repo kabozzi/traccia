@@ -430,3 +430,17 @@ def test_cli_categorizza_max_richieste_option(tmp_path, monkeypatch, capsys):
     assert cli.main(["categorizza", "--dry-run", "--max-richieste", "3"]) == 0
     assert seen == [(False, False, 2), (False, False, None), (True, True, 3)]
     assert "al massimo 3 richieste" in capsys.readouterr().out
+
+
+def test_scheduled_job_can_be_paused_while_manual_runs_stay_possible(conn):
+    from budget.core.categorize.pipeline import run_job
+    _keys(conn, 1)
+    called = []
+    s = SimpleNamespace(section=lambda name: {"enabled": True, "job_enabled": False} if name == "ai" else {},
+                        get=lambda k, d=None: "chiave-finta" if k == "BUDGET_GEMINI_API_KEY" else d)
+    out = run_job(conn, s)                                     # nessun fornitore creato, nessuna chiamata
+    assert out.endswith("job pianificato in pausa ([ai] job_enabled = false)") and ai_guard.usage(conn)["calls"] == 0
+    cfg = ai.ai_settings(s)
+    assert cfg["job_enabled"] is False and ai.DEFAULTS["job_enabled"] is True
+    clock = Clock()
+    assert ai.run_ai(conn, ai.FakeProvider(), cfg, guard=_guard(conn, cfg, clock), max_requests=2).saved == 1   # a mano funziona

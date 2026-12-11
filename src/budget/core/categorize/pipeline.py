@@ -60,6 +60,8 @@ def run_job(conn: sqlite3.Connection, settings, dry_run: bool = False, notifiers
     cfg = ai.ai_settings(settings)
     if not cfg["enabled"]:
         return msg + " · AI spenta"
+    if not cfg.get("job_enabled", True):     # AI usabile a mano (budget categorizza), ma il job pianificato non la chiama
+        return msg + " · AI: job pianificato in pausa ([ai] job_enabled = false)"
     if not settings.get("BUDGET_GEMINI_API_KEY"):
         return msg + " · AI: manca la chiave"
     from budget.core import ai_guard

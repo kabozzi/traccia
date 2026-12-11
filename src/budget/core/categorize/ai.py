@@ -31,7 +31,8 @@ log = logging.getLogger(__name__)
 
 DEFAULTS = {"enabled": False, "model": "gemini-3.8-flash", "grounding": False, "daily_calls": 50,
             "daily_searches": 100, "batch_size": 10, "grounded_batch_size": 5, "min_confidence": 0.7,
-            "auto_apply_threshold": 0, "timeout_seconds": 60, "max_retries": 3, **ai_guard.FREE_DEFAULTS}
+            "auto_apply_threshold": 0, "timeout_seconds": 60, "max_retries": 3, "job_enabled": True,
+            **ai_guard.FREE_DEFAULTS}
 
 KIND_LABEL = {CARD: "pagamento con carta", SDD: "addebito diretto"}
 
