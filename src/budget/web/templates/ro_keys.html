@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="head"><h1>Accessi in sola lettura</h1></div>
+<p><a href="/sicurezza">← Sicurezza</a></p>
+<p class="muted">Chiavi per strumenti esterni (Claude, Muse, altri) che leggono le statistiche da <code>{{ base_url }}</code>.
+  Con una chiave si può solo leggere: nessuna modifica, nessun accesso al sito. Mai IBAN, numeri di carta, descrizioni della banca o nomi di persone.
+  Limite: {{ per_minute }} richieste al minuto e {{ per_day }} al giorno per chiave.</p>
+
+{% if new_token %}
+<section class="card rokey">
+  <h2>Chiave «{{ new_name }}» creata</h2>
+  <p><strong>Copiala adesso: non verrà più mostrata.</strong> Sul server resta solo la sua impronta.</p>
+  <p><code class="rotoken">{{ new_token }}</code></p>
+  <p class="muted small">Si usa nell'intestazione <code>Authorization: Bearer …</code>. Non incollarla in chat o documenti condivisi: inseriscila solo nelle impostazioni dello strumento.</p>
+</section>
+{% endif %}
+
+<form class="card" method="post" action="/sicurezza/accessi/crea">
+  <h2>Nuova chiave</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Nome (a chi la dai) <input name="name" required maxlength="60" placeholder="es. Claude" autocomplete="off"></label>
+  <label>Livello
+    <select name="level">
+      <option value="statistiche" selected>statistiche — solo dati aggregati</option>
+      <option value="movimenti">movimenti — anche l'elenco dei movimenti (nomi di persone mascherati)</option>
+    </select></label>
+  <label>Scadenza
+    <select name="days">{% for d in durations %}<option value="{{ d }}" {{ 'selected' if d == 90 }}>{{ d }} giorni</option>{% endfor %}</select></label>
+  <button class="primary">Crea chiave</button>
+</form>
+
+<section class="card">
+  <h2>Chiavi ({{ keys|length }})</h2>
+  {% if not keys %}<p class="muted">Nessuna chiave.</p>{% else %}
+  <table class="data"><thead><tr><th>Nome</th><th>Livello</th><th>Stato</th><th>Scadenza</th><th>Ultimo utilizzo</th><th class="num">Richieste</th><th></th></tr></thead>
+  <tbody>{% for k in keys %}<tr>
+    <td><strong>{{ k.name }}</strong> <span class="muted small">trc_ro_…{{ k.hint }}</span></td>
+    <td>{{ k.level }}</td>
+    <td class="{{ 'pos' if k.state == 'attiva' else 'err' }}">{{ k.state }}</td>
+    <td>{{ k.expires_at|dt_local }}{% if k.state == 'attiva' %} <span class="muted small">({{ k.days_left }} giorni)</span>{% endif %}</td>
+    <td>{{ k.last_used_at|dt_local or 'mai' }}</td>
+    <td class="num">{{ k.requests }}</td>
+    <td>{% if k.state != 'revocata' %}
+      <form class="inline" method="post" action="/sicurezza/accessi/rinnova">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key_id" value="{{ k.id }}">
+        <select name="days" aria-label="nuova scadenza">{% for d in durations %}<option value="{{ d }}" {{ 'selected' if d == 90 }}>{{ d }} giorni</option>{% endfor %}</select>
+        <button class="ghost">Rinnova</button>
+      </form>
+      <form class="inline" method="post" action="/sicurezza/accessi/revoca">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key_id" value="{{ k.id }}">
+        <button class="ghost danger" data-confirm="Revocare la chiave «{{ k.name }}»? Smetterà subito di funzionare e non si può riattivare.">Revoca</button>
+      </form>{% endif %}</td>
+  </tr>{% endfor %}</tbody></table>
+  {% endif %}
+</section>
+
+<details class="card" {{ 'open' if log }}>
+  <summary><strong>Registro degli accessi</strong> <span class="muted">· ultimi {{ log|length }} · ora italiana</span></summary>
+  {% if not log %}<p class="muted">Nessun accesso.</p>{% else %}
+  <table class="data"><thead><tr><th>Quando</th><th>Chiave</th><th>Endpoint</th><th>Esito</th><th>IP</th></tr></thead>
+  <tbody>{% for r in log %}<tr>
+    <td>{{ r.at|dt_local(true) }}</td><td>{{ r.key_name or 'sconosciuta' }}</td><td><code>{{ r.endpoint }}</code></td>
+    <td class="{{ 'pos' if r.status == 200 else 'err' }}">{{ r.status }}{{ {200: ' ok', 400: ' richiesta non valida', 401: ' chiave non valida', 403: ' livello insufficiente', 429: ' troppe richieste'}.get(r.status, '') }}</td>
+    <td>{{ r.ip_approx }}</td>
+  </tr>{% endfor %}</tbody></table>
+  {% endif %}
+</details>
+{% endblock %}

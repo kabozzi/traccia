@@ -55,6 +55,12 @@ def test_every_route_requires_authentication(client):
         seen += 1
         if (method, path) in PUBLIC:
             continue
+        if path.startswith("/api/ro/") or path == "/api/ro/v1":
+            # API in sola lettura: senza chiave 401; ogni metodo diverso da GET è rifiutato con 405 (e non fa nulla)
+            assert r.status_code == (401 if method == "GET" and not path.endswith("{rest:path}") else 404 if method == "GET" else 405), \
+                (method, path, r.status_code)
+            assert "€" not in r.text and "filtri" not in r.text
+            continue
         if path.startswith("/api/"):
             assert r.status_code in (401, 404), (method, path, r.status_code)
             continue

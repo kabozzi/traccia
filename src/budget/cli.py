@@ -122,6 +122,40 @@ def cmd_giroconti(s: Settings, a) -> int:
     return 0
 
 
+def cmd_accessi(s: Settings, a) -> int:
+    """Chiavi dell'API in sola lettura (/api/ro/v1): crea, elenca, revoca. Come la pagina Sicurezza › Accessi."""
+    from datetime import datetime
+
+    from budget.core import readonly_keys as rk
+
+    conn = open_db(s)
+    day = lambda t: datetime.fromtimestamp(t).strftime("%d/%m/%Y %H:%M") if t else "mai"
+    if a.accessi_cmd == "crea":
+        try:
+            with transaction(conn):
+                kid, token = rk.create_key(conn, a.nome, a.livello, a.giorni)
+        except rk.KeyError_ as exc:
+            print(exc)
+            return 1
+        print(f"Chiave {kid} «{' '.join(a.nome.split())}» (livello {a.livello}, scade tra {a.giorni} giorni).")
+        print("Mostrata SOLO ora; sul server resta solo la sua impronta:\n")
+        print(f"    {token}\n")
+        print("Si usa nell'intestazione  Authorization: Bearer <chiave>  verso /api/ro/v1 (solo GET).")
+        return 0
+    if a.accessi_cmd == "revoca":
+        with transaction(conn):
+            ok = rk.revoke_key(conn, a.id)
+        print("Chiave revocata." if ok else "Chiave non trovata o già revocata.")
+        return 0 if ok else 1
+    keys = rk.list_keys(conn)
+    if not keys:
+        print("Nessuna chiave.")
+    for k in keys:      # mai la chiave: solo le ultime 4 lettere per riconoscerla
+        print(f"{k['id']:>3}  {k['name']:<20} {k['level']:<12} {k['state']:<9} scade {day(k['expires_at'])}"
+              f"  ultimo utilizzo {day(k['last_used_at'])}  richieste {k['requests']}  (…{k['hint']})")
+    return 0
+
+
 def cmd_categorize(s: Settings, a) -> int:
     from budget.core.categorize.pipeline import run_rules
 
@@ -828,6 +862,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--anche-manuali", action="store_true",
                     help="comprende anche i movimenti con una categoria scelta a mano (di norma non vengono toccati)")
     sp.set_defaults(func=cmd_giroconti)
+
+    sp = sub.add_parser("accessi", help="chiavi dell'API in sola lettura per strumenti esterni (crea, elenca, revoca)")
+    ac = sp.add_subparsers(dest="accessi_cmd", required=True)
+    x = ac.add_parser("crea", help="crea una chiave (mostrata una sola volta)")
+    x.add_argument("--nome", required=True, help="a chi la dai, es. Claude")
+    x.add_argument("--livello", choices=["statistiche", "movimenti"], default="statistiche")
+    x.add_argument("--giorni", type=int, choices=[30, 90, 365], default=90, help="scadenza")
+    ac.add_parser("elenca", help="elenco delle chiavi con stato, scadenza e utilizzo")
+    x = ac.add_parser("revoca", help="revoca una chiave (smette subito di funzionare)")
+    x.add_argument("id", type=int)
+    sp.set_defaults(func=cmd_accessi)
 
     sp = sub.add_parser("run-due", help="esegue i job scaduti (lanciato da launchd)")
     sp.add_argument("--dry-run", action="store_true")

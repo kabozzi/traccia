@@ -1409,4 +1409,11 @@ def create_app(settings: Settings) -> FastAPI:
         nav_accounts=nav_accounts, client_ip=client_ip, country_of=country_of, notifiers=_notifiers,
         tx_detail=_tx_detail, bank_view=_bank_view))
 
+    # API in sola lettura per strumenti esterni: solo GET, con chiave (pagina Sicurezza › Accessi in sola lettura)
+    from budget.web import api_ro
+
+    api_ro.register(app, SimpleNamespace(
+        settings=settings, client_ip=client_ip, country_of=country_of, notifiers=_notifiers,
+        behind_proxy=behind_proxy, server_version=api_v1._server_version))
+
     return app

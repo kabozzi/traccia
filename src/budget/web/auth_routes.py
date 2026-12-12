@@ -246,6 +246,83 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
                         my_country=c.country_of(c.client_ip(request)), geo_ready=c.geo_ready(),
                         min_len=auth.MIN_PASSWORD_LEN, **info)
 
+    # ------------------------------------------------------------------ accessi in sola lettura (chiavi dell'API /api/ro/v1)
+    def _ro_page(request: Request, new_token: str | None = None, new_name: str | None = None) -> HTMLResponse:
+        from datetime import datetime, timezone
+        from budget.core import readonly_keys as rk
+
+        iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if t else None
+        conn = db()
+        try:
+            ks, logrows = rk.list_keys(conn), rk.access_log(conn, 200)
+        finally:
+            conn.close()
+        for k in ks:
+            for f in ("created_at", "expires_at", "revoked_at", "last_used_at"):
+                k[f] = iso(k[f])
+        for r in logrows:
+            r["at"], r["ip_approx"] = iso(r["at"]), auth.approx_ip(r["ip"])
+        return c.render(request, "ro_keys.html", keys=ks, log=logrows, new_token=new_token, new_name=new_name,
+                        durations=rk.DURATIONS, per_minute=rk.PER_MINUTE, per_day=rk.PER_DAY,
+                        base_url=(s.get("BUDGET_PUBLIC_URL") or "") + "/api/ro/v1")
+
+    @app.get("/sicurezza/accessi", response_class=HTMLResponse, dependencies=[Depends(c.user)])
+    def ro_keys_page(request: Request):
+        return _ro_page(request)
+
+    @app.post("/sicurezza/accessi/crea", response_class=HTMLResponse, dependencies=[Depends(c.user), Depends(c.check_csrf)])
+    def ro_key_create(request: Request, name: str = Form(""), level: str = Form("statistiche"), days: str = Form("90")):
+        """Crea una chiave (serve la sessione con password e 2FA). La chiave compare SOLO in questa risposta:
+        non passa dal cookie di sessione e sul server resta solo la sua impronta."""
+        from budget.core import readonly_keys as rk
+
+        conn = db()
+        try:
+            with transaction(conn):
+                _, token = rk.create_key(conn, name, level, int(days) if days.isdigit() else 0)
+        except rk.KeyError_ as exc:
+            c.flash(request, str(exc), "err")
+            return RedirectResponse("/sicurezza/accessi", status_code=303)
+        finally:
+            conn.close()
+        shown = " ".join(name.split())[:60]
+        notify_event("Traccia: nuova chiave in sola lettura",
+                     f"È stata creata la chiave «{shown}» (livello {level}, scade tra {days} giorni) per l'API in sola "
+                     "lettura. Se non sei stato tu, revocala dalla pagina Sicurezza e cambia password.",
+                     "Traccia: creata una nuova chiave in sola lettura.", None)
+        return _ro_page(request, new_token=token, new_name=shown)
+
+    @app.post("/sicurezza/accessi/revoca", dependencies=[Depends(c.user), Depends(c.check_csrf)])
+    def ro_key_revoke(request: Request, key_id: str = Form("")):
+        from budget.core import readonly_keys as rk
+
+        conn = db()
+        try:
+            with transaction(conn):
+                ok = key_id.isdigit() and rk.revoke_key(conn, int(key_id))
+        finally:
+            conn.close()
+        c.flash(request, "Chiave revocata: da adesso non funziona più." if ok else "Chiave non trovata o già revocata.",
+                "ok" if ok else "err")
+        return RedirectResponse("/sicurezza/accessi", status_code=303)
+
+    @app.post("/sicurezza/accessi/rinnova", dependencies=[Depends(c.user), Depends(c.check_csrf)])
+    def ro_key_renew(request: Request, key_id: str = Form(""), days: str = Form("90")):
+        from budget.core import readonly_keys as rk
+
+        conn = db()
+        try:
+            with transaction(conn):
+                ok = key_id.isdigit() and rk.renew_key(conn, int(key_id), int(days) if days.isdigit() else 0)
+        except rk.KeyError_ as exc:
+            c.flash(request, str(exc), "err")
+            return RedirectResponse("/sicurezza/accessi", status_code=303)
+        finally:
+            conn.close()
+        c.flash(request, f"Chiave rinnovata: scade tra {days} giorni." if ok else "Una chiave revocata non si può rinnovare: creane una nuova.",
+                "ok" if ok else "err")
+        return RedirectResponse("/sicurezza/accessi", status_code=303)
+
     def require_code(conn, request: Request, code: str) -> bool:
         ok = auth.verify_totp(conn, secret, code)
         if not ok:

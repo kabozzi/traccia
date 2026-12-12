@@ -985,3 +985,7 @@ body.rvselecting main { padding-bottom: 96px; }
 .rvchange .combo .combo-input { margin: 0; }
 .rvbulk { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s3); }
 .rvbulk p { margin: 0; }
+
+/* Accessi in sola lettura */
+.rokey { border: 2px solid var(--accent); }
+.rotoken { display: block; padding: 10px 12px; border-radius: var(--r-md, 10px); background: var(--surface-2, rgba(127,127,127,.12)); font-size: 15px; overflow-wrap: anywhere; user-select: all; }
