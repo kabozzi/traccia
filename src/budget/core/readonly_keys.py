@@ -51,7 +51,7 @@ def create_key(conn: sqlite3.Connection, name: str, level: str = "statistiche", 
 def list_keys(conn: sqlite3.Connection, now: float | None = None) -> list[dict]:
     t = _now(now)
     out = []
-    for r in conn.execute("SELECT id, name, level, hint, created_at, expires_at, revoked_at, last_used_at, requests"
+    for r in conn.execute("SELECT id, name, level, hint, created_at, expires_at, revoked_at, last_used_at, requests, allow_abroad"
                           " FROM ro_keys ORDER BY revoked_at IS NOT NULL, id DESC"):
         d = dict(r)
         d["state"] = "revocata" if r["revoked_at"] else ("scaduta" if r["expires_at"] <= t else "attiva")
@@ -71,6 +71,27 @@ def renew_key(conn: sqlite3.Connection, key_id: int, days: int, now: float | Non
         raise KeyError_("Scadenza non valida: 30, 90 o 365 giorni.")
     return conn.execute("UPDATE ro_keys SET expires_at = ? WHERE id = ? AND revoked_at IS NULL",
                         (_now(now) + days * 86400, key_id)).rowcount == 1
+
+
+def set_abroad(conn: sqlite3.Connection, key_id: int, allow: bool) -> bool:
+    """Interruttore «consenti dall'estero» di una chiave (spento di default). Mai per una chiave revocata."""
+    return conn.execute("UPDATE ro_keys SET allow_abroad = ? WHERE id = ? AND revoked_at IS NULL",
+                        (1 if allow else 0, key_id)).rowcount == 1
+
+
+def abroad_check(conn: sqlite3.Connection, authorization: str | None, now: float | None = None) -> tuple[bool, int | None]:
+    """Per il blocco geografico: la richiesta porta «Authorization: Bearer trc_ro_…» con una chiave valida (non
+    revocata, non scaduta)? Ritorna (può passare dall'estero, id della chiave valida o None). Passa solo se la
+    chiave ha «consenti dall'estero» acceso; senza chiave valida la risposta resta quella del blocco."""
+    head = authorization or ""
+    token = head[7:].strip() if head[:7].lower() == "bearer " else ""
+    if not token.startswith(PREFIX):
+        return False, None
+    r = conn.execute("SELECT id, allow_abroad, revoked_at, expires_at FROM ro_keys WHERE token_hash = ?",
+                     (_hash(token),)).fetchone()
+    if r is None or r["revoked_at"] is not None or r["expires_at"] <= _now(now):
+        return False, None
+    return bool(r["allow_abroad"]), r["id"]
 
 
 @dataclass
@@ -115,7 +136,7 @@ def record(conn: sqlite3.Connection, key_id: int | None, endpoint: str, status: 
     t = _now(now)
     conn.execute("INSERT INTO ro_access_log(key_id, at, endpoint, status, ip) VALUES (?,?,?,?,?)",
                  (key_id, t, endpoint[:80], status, ip))
-    if key_id is not None and status not in (401, 429):
+    if key_id is not None and status not in (401, 403, 429):
         conn.execute("UPDATE ro_keys SET last_used_at = ?, requests = requests + 1 WHERE id = ?", (t, key_id))
         if ip:
             conn.execute("INSERT OR IGNORE INTO ro_key_ips(key_id, ip, first_seen) VALUES (?,?,?)", (key_id, ip, t))

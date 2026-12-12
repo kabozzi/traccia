@@ -5,6 +5,8 @@
 <p class="muted">Chiavi per strumenti esterni (Claude, Muse, altri) che leggono le statistiche da <code>{{ base_url }}</code>.
   Con una chiave si può solo leggere: nessuna modifica, nessun accesso al sito. Mai IBAN, numeri di carta, descrizioni della banca o nomi di persone.
   Limite: {{ per_minute }} richieste al minuto e {{ per_day }} al giorno per chiave.</p>
+<p class="muted">{% if geo_on %}Il blocco geografico è attivo ({{ geo_spec }}): una chiave funziona da altri Paesi solo se accendi «consenti dall'estero» su quella chiave, e solo per questa API. Sito, accesso e app restano bloccati dall'estero.
+  {% else %}Il blocco geografico è spento: «consenti dall'estero» avrà effetto solo quando lo attivi in Sicurezza.{% endif %}</p>
 
 {% if new_token %}
 <section class="card rokey">
@@ -32,11 +34,18 @@
 <section class="card">
   <h2>Chiavi ({{ keys|length }})</h2>
   {% if not keys %}<p class="muted">Nessuna chiave.</p>{% else %}
-  <table class="data"><thead><tr><th>Nome</th><th>Livello</th><th>Stato</th><th>Scadenza</th><th>Ultimo utilizzo</th><th class="num">Richieste</th><th></th></tr></thead>
+  <table class="data"><thead><tr><th>Nome</th><th>Livello</th><th>Stato</th><th>Dall'estero</th><th>Scadenza</th><th>Ultimo utilizzo</th><th class="num">Richieste</th><th></th></tr></thead>
   <tbody>{% for k in keys %}<tr>
     <td><strong>{{ k.name }}</strong> <span class="muted small">trc_ro_…{{ k.hint }}</span></td>
     <td>{{ k.level }}</td>
     <td class="{{ 'pos' if k.state == 'attiva' else 'err' }}">{{ k.state }}</td>
+    <td>{% if k.state == 'revocata' %}—{% else %}
+      <form class="inline" method="post" action="/sicurezza/accessi/estero">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key_id" value="{{ k.id }}">
+        <input type="hidden" name="allow" value="{{ '0' if k.allow_abroad else '1' }}">
+        <strong class="{{ 'warn' if k.allow_abroad }}">{{ 'consentito' if k.allow_abroad else 'no' }}</strong>
+        <button class="ghost" {% if not k.allow_abroad %}data-confirm="Consentire alla chiave «{{ k.name }}» di funzionare anche dall'estero? Vale solo per l'API in sola lettura."{% endif %}>{{ 'Blocca' if k.allow_abroad else 'Consenti' }}</button>
+      </form>{% endif %}</td>
     <td>{{ k.expires_at|dt_local }}{% if k.state == 'attiva' %} <span class="muted small">({{ k.days_left }} giorni)</span>{% endif %}</td>
     <td>{{ k.last_used_at|dt_local or 'mai' }}</td>
     <td class="num">{{ k.requests }}</td>
@@ -60,7 +69,7 @@
   <table class="data"><thead><tr><th>Quando</th><th>Chiave</th><th>Endpoint</th><th>Esito</th><th>IP</th></tr></thead>
   <tbody>{% for r in log %}<tr>
     <td>{{ r.at|dt_local(true) }}</td><td>{{ r.key_name or 'sconosciuta' }}</td><td><code>{{ r.endpoint }}</code></td>
-    <td class="{{ 'pos' if r.status == 200 else 'err' }}">{{ r.status }}{{ {200: ' ok', 400: ' richiesta non valida', 401: ' chiave non valida', 403: ' livello insufficiente', 429: ' troppe richieste'}.get(r.status, '') }}</td>
+    <td class="{{ 'pos' if r.status == 200 else 'err' }}">{{ r.status }}{{ {200: ' ok', 400: ' richiesta non valida', 401: ' chiave non valida', 403: ' non consentito (livello o estero)', 429: ' troppe richieste'}.get(r.status, '') }}</td>
     <td>{{ r.ip_approx }}</td>
   </tr>{% endfor %}</tbody></table>
   {% endif %}

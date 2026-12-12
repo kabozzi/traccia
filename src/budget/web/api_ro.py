@@ -39,8 +39,8 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
 
             notify(None, c.notifiers(), Message(
                 kind="security", title="Traccia: accesso in sola lettura da un nuovo indirizzo",
-                body=f"La chiave «{key['name']}» è stata usata per la prima volta dall'indirizzo {auth.approx_ip(ip)} "
-                     f"({c.country_of(ip) or '?'}). Se non te lo aspetti, revocala dalla pagina Sicurezza.",
+                body=f"La chiave «{key['name']}» è stata usata per la prima volta dall'indirizzo {auth.approx_ip(ip)}, "
+                     f"Paese: {c.country_of(ip) or 'sconosciuto'}. Se non te lo aspetti, revocala dalla pagina Sicurezza.",
                 minimal="Traccia: una chiave in sola lettura è stata usata da un nuovo indirizzo.",
                 link=(s.get("BUDGET_PUBLIC_URL") or "") + "/sicurezza/accessi", dedup_key=None))
         except Exception:

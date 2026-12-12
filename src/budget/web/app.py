@@ -1382,6 +1382,21 @@ def create_app(settings: Settings) -> FastAPI:
             ip = client_ip(request)
             cc = country_of(ip)
             if cc != "LAN" and (cc is None or cc not in auth_routes.allowed_countries(spec)):
+                # unica eccezione: l'API in sola lettura, e solo con una chiave valida che ha «consenti dall'estero»
+                path = request.url.path
+                if path == "/api/ro/v1" or path.startswith("/api/ro/v1/"):
+                    from budget.core import readonly_keys as _rk
+                    from budget.core.db.connection import transaction as _tr
+                    conn = connect(settings.db_path)
+                    try:
+                        allowed, key_id = _rk.abroad_check(conn, request.headers.get("authorization"))
+                        if key_id is not None and not allowed:      # chiave valida ma non abilitata: resta nel registro
+                            with _tr(conn):
+                                _rk.record(conn, key_id, path[len("/api/ro/v1"):] or "/", 403, ip)
+                    finally:
+                        conn.close()
+                    if allowed:
+                        return await call_next(request)
                 log.warning("accesso bloccato dal filtro geografico (%s)", cc or "sconosciuto")
                 return Response("Operazione non consentita.", status_code=403, media_type="text/plain; charset=utf-8")
         return await call_next(request)

@@ -152,7 +152,7 @@ def cmd_accessi(s: Settings, a) -> int:
         print("Nessuna chiave.")
     for k in keys:      # mai la chiave: solo le ultime 4 lettere per riconoscerla
         print(f"{k['id']:>3}  {k['name']:<20} {k['level']:<12} {k['state']:<9} scade {day(k['expires_at'])}"
-              f"  ultimo utilizzo {day(k['last_used_at'])}  richieste {k['requests']}  (…{k['hint']})")
+              f"  ultimo utilizzo {day(k['last_used_at'])}  richieste {k['requests']}  estero {'sì' if k['allow_abroad'] else 'no'}  (…{k['hint']})")
     return 0
 
 

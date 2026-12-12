@@ -7,8 +7,11 @@ propri dati. Con una chiave si può **solo leggere**: nessuna modifica, nessun a
 - Solo HTTPS (tramite Caddy). Nessun CORS: le chiamate devono arrivare da un server, non da una pagina web.
 - I dati vengono letti da una connessione al database che non può scrivere.
 - Limite per chiave: 60 richieste al minuto e 2.000 al giorno; oltre risponde `429` con `Retry-After`.
-- Se in Sicurezza è attivo il **blocco geografico**, vale anche qui: le richieste da Paesi non ammessi ricevono `403`
-  prima ancora di arrivare all'API (e non compaiono nel registro).
+- Se in Sicurezza è attivo il **blocco geografico**, vale anche qui: dai Paesi non ammessi la risposta è `403`, a
+  meno che la richiesta porti una chiave valida con l'interruttore **«consenti dall'estero»** acceso (spento di
+  default, si decide chiave per chiave nella pagina delle chiavi). L'eccezione riguarda solo `/api/ro/v1`: sito,
+  accesso, API dell'app e pagina delle chiavi restano bloccati. Dall'estero, senza chiave o con una chiave sconosciuta,
+  revocata o scaduta la risposta resta `403`; una chiave valida ma non abilitata riceve `403` e compare nel registro.
 
 ## Creare una chiave
 
@@ -128,7 +131,7 @@ non contano come entrate.
 |---|---|
 | `400` | parametro non valido (data, conto, mese, pagina) |
 | `401` | chiave mancante, sconosciuta, revocata o scaduta |
-| `403` | la chiave non ha il livello richiesto (`/transactions` con livello `statistiche`), oppure blocco geografico |
+| `403` | la chiave non ha il livello richiesto (`/transactions` con livello `statistiche`), oppure blocco geografico (chiave senza «consenti dall'estero») |
 | `404` | endpoint inesistente |
 | `405` | metodo diverso da `GET` |
 | `429` | troppe richieste: riprovare dopo i secondi indicati in `Retry-After` |

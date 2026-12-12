@@ -255,6 +255,7 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
         conn = db()
         try:
             ks, logrows = rk.list_keys(conn), rk.access_log(conn, 200)
+            geo_on, geo_spec = c.geo_enabled(conn), c.geo_spec(conn)
         finally:
             conn.close()
         for k in ks:
@@ -263,7 +264,7 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
         for r in logrows:
             r["at"], r["ip_approx"] = iso(r["at"]), auth.approx_ip(r["ip"])
         return c.render(request, "ro_keys.html", keys=ks, log=logrows, new_token=new_token, new_name=new_name,
-                        durations=rk.DURATIONS, per_minute=rk.PER_MINUTE, per_day=rk.PER_DAY,
+                        durations=rk.DURATIONS, per_minute=rk.PER_MINUTE, per_day=rk.PER_DAY, geo_on=geo_on, geo_spec=geo_spec,
                         base_url=(s.get("BUDGET_PUBLIC_URL") or "") + "/api/ro/v1")
 
     @app.get("/sicurezza/accessi", response_class=HTMLResponse, dependencies=[Depends(c.user)])
@@ -304,6 +305,23 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
             conn.close()
         c.flash(request, "Chiave revocata: da adesso non funziona più." if ok else "Chiave non trovata o già revocata.",
                 "ok" if ok else "err")
+        return RedirectResponse("/sicurezza/accessi", status_code=303)
+
+    @app.post("/sicurezza/accessi/estero", dependencies=[Depends(c.user), Depends(c.check_csrf)])
+    def ro_key_abroad(request: Request, key_id: str = Form(""), allow: str = Form("")):
+        """Interruttore «consenti dall'estero»: solo le chiavi che lo hanno acceso passano il blocco geografico."""
+        from budget.core import readonly_keys as rk
+
+        on = allow == "1"
+        conn = db()
+        try:
+            with transaction(conn):
+                ok = key_id.isdigit() and rk.set_abroad(conn, int(key_id), on)
+        finally:
+            conn.close()
+        c.flash(request, ("Questa chiave ora funziona anche dall'estero (solo per l'API in sola lettura)." if on
+                          else "Questa chiave ora funziona solo dai Paesi ammessi dal blocco geografico.") if ok
+                else "Chiave non trovata o revocata.", "ok" if ok else "err")
         return RedirectResponse("/sicurezza/accessi", status_code=303)
 
     @app.post("/sicurezza/accessi/rinnova", dependencies=[Depends(c.user), Depends(c.check_csrf)])

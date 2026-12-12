@@ -286,3 +286,70 @@ def test_cli_creates_lists_and_revokes(tmp_path, capsys, monkeypatch):
     assert cli.cmd_accessi(s, ns(accessi_cmd="revoca", id=1)) == 0 and cli.cmd_accessi(s, ns(accessi_cmd="revoca", id=1)) == 1
     cli.cmd_accessi(s, ns(accessi_cmd="elenca"))
     assert "revocata" in capsys.readouterr().out
+
+
+def test_geo_block_exempts_only_this_api_and_only_keys_allowed_abroad(tmp_path, monkeypatch):
+    from tests.web.test_auth import login as auth_login, make_client
+    sent = []
+    import budget.core.notify as notify_mod
+    monkeypatch.setattr(notify_mod, "notify", lambda conn, ns, msg, dry_run=False: sent.append(msg) or [])
+    c = make_client(tmp_path, geo_rows=[("203.0.113.0", "203.0.113.255", "IT"), ("198.51.100.0", "198.51.100.255", "US")])
+    it, us = {"X-Forwarded-For": "203.0.113.7"}, {"X-Forwarded-For": "198.51.100.7"}
+    tok = auth_login(c)
+    r = c.post("/sicurezza/geo", data={"csrf": tok, "enabled": "1", "countries": "IT"}, headers=it, follow_redirects=True)
+    assert "Blocco geografico attivo" in r.text
+    kid, token = _key(c)
+    old_id, expired = _key(c, name="Scaduta", now=1000.0)
+    auth = lambda t: {"Authorization": f"Bearer {t}"}
+    blocked = lambda r: r.status_code == 403 and r.text == "Operazione non consentita."
+    # dall'Italia tutto come prima
+    assert c.get(B + "/meta", headers=it).status_code == 401 and c.get(B + "/meta", headers={**it, **auth(token)}).status_code == 200
+    # dall'estero: interruttore spento (predefinito) → 403 anche con la chiave giusta, e resta nel registro
+    assert blocked(c.get(B + "/meta", headers={**us, **auth(token)}))
+    conn = _db(c)
+    assert rk.list_keys(conn)[0]["allow_abroad"] == 0
+    assert [(x["endpoint"], x["status"], x["key_name"]) for x in rk.access_log(conn)[:1]] == [("/meta", 403, "Strumento Finto")]
+    with transaction(conn):
+        assert rk.set_abroad(conn, kid, True) and rk.set_abroad(conn, old_id, True)
+    n_log = len(rk.access_log(conn))
+    # interruttore acceso: la chiave passa, ma solo su questo percorso
+    n = len(sent)
+    r = c.get(B + "/summary", headers={**us, **auth(token)})
+    assert r.status_code == 200 and "entrate" in r.json()
+    assert len(sent) == n + 1 and "Paese: US" in sent[-1].body and "198.51.100." in sent[-1].body      # nuovo IP, col Paese
+    assert c.post(B + "/summary", headers={**us, **auth(token)}).status_code == 405
+    for path in ("/", "/login", "/sicurezza/accessi", "/api/v1/meta", "/api/v1/overview", "/api/ro/v2/meta", "/api/ro/v1x", "/static/app.css"):
+        assert blocked(c.get(path, headers={**us, **auth(token)}, follow_redirects=False)), path
+    assert blocked(c.post("/api/v1/auth/login", headers={**us, **auth(token)}, json={"password": "x"}))
+    # dall'estero senza chiave valida: sempre 403, come oggi (niente che distingua una chiave sbagliata)
+    for h in ({}, auth("trc_ro_inventata"), auth(expired), auth(token[:-2] + "zz"), {"Authorization": token},
+              {"Authorization": f"Basic {token}"}, auth("altro" + token)):
+        assert blocked(c.get(B + "/meta", headers={**us, **h})), h
+    assert blocked(c.get(B + "/meta", params={"chiave": token}, headers=us))                           # mai nell'indirizzo
+    assert len(rk.access_log(conn)) == n_log + 1                                                      # solo la richiesta riuscita
+    # revocata: di nuovo 403 dall'estero
+    with transaction(conn):
+        rk.revoke_key(conn, kid)
+        assert not rk.set_abroad(conn, kid, False)
+    conn.close()
+    assert blocked(c.get(B + "/meta", headers={**us, **auth(token)}))
+    assert c.get(B + "/meta", headers={**it, **auth(token)}).status_code == 401
+
+
+def test_abroad_switch_on_site_page(client):
+    tok = login(client)
+    kid, _ = _key(client, name="Chiave Finta")
+    page = client.get("/sicurezza/accessi").text
+    assert "Dall&#39;estero" in page or "Dall'estero" in page
+    assert 'name="allow" value="1"' in page and ">Consenti<" in page                   # spento di default
+    assert client.post("/sicurezza/accessi/estero", data={"key_id": kid, "allow": "1"}).status_code == 403     # senza CSRF
+    r = client.post("/sicurezza/accessi/estero", data={"csrf": tok, "key_id": kid, "allow": "1"}, follow_redirects=True)
+    assert "anche dall&#39;estero" in r.text or "anche dall'estero" in r.text
+    assert 'name="allow" value="0"' in r.text and ">Blocca<" in r.text and "consentito" in r.text
+    r = client.post("/sicurezza/accessi/estero", data={"csrf": tok, "key_id": kid, "allow": "0"}, follow_redirects=True)
+    assert 'name="allow" value="1"' in r.text
+    conn = _db(client)
+    assert rk.list_keys(conn)[0]["allow_abroad"] == 0
+    conn.close()
+    client.cookies.clear()
+    assert client.post("/sicurezza/accessi/estero", data={"key_id": kid, "allow": "1"}, follow_redirects=False).status_code in (303, 307, 403)
