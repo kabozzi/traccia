@@ -117,6 +117,11 @@ struct TransactionRow: View {
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
+                if tx.receipt == true {
+                    Label("Scontrino", systemImage: "receipt")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 if tx.off_totals == true {
                     Label("Fuori dai totali", systemImage: "arrow.left.arrow.right.circle")
                         .font(.caption)

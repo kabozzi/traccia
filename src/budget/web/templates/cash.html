@@ -33,7 +33,7 @@
 <section class="card">
   <h2>Ultimi movimenti in contanti</h2>
   <table class="data"><thead><tr><th>Data</th><th>Descrizione</th><th>Categoria</th><th class="num">Importo</th></tr></thead>
-  <tbody>{% for t in rows %}<tr class="{{ 'review' if t.needs_review }}"><td>{{ t.booking_date|date_it }}</td><td>{{ t.description_clean }}</td>
+  <tbody>{% for t in rows %}<tr class="{{ 'review' if t.needs_review }}"><td>{{ t.booking_date|date_it }}</td><td>{{ t.description_clean }}{% if t.source == 'cash_scontrino' %} <span class="rcpt" title="Spesa in contanti registrata da uno scontrino">🧾 scontrino</span>{% endif %}</td>
   <td>{{ t.category_path }}</td><td class="num {{ 'pos' if t.amount_cents > 0 }}">{{ t.amount_cents|eur }}</td></tr>{% endfor %}</tbody></table>
   <p class="muted">Per cambiare la categoria usa <a href="/movimenti?account={{ cash_id }}">Movimenti</a> o <a href="/da-rivedere">Da rivedere</a>.</p>
 </section>

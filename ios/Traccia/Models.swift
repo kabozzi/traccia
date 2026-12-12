@@ -160,6 +160,8 @@ struct Transaction: Decodable, Identifiable {
     let bank_category: String?
     /// Categoria «fuori dai totali» (partita di giro): non conta in entrate, uscite e budget; conta nel saldo.
     let off_totals: Bool?
+    /// Spesa in contanti registrata da uno scontrino.
+    let receipt: Bool?
     // Solo nel dettaglio (GET /api/v1/transactions/{id}): assenti negli elenchi.
     let source: String?
     let source_label: String?

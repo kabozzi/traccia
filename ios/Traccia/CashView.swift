@@ -33,6 +33,7 @@ struct CashView: View {
                             }
                         }
 
+                        ReceiptCard(categories: cash.categories) { savedMessage = $0 }
                         addExpenseCard(cash: cash)
                         reconcileCard
                         recentCard(cash: cash)

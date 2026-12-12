@@ -34,6 +34,7 @@ from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 
 from budget.core import accounts as acc
+from budget.core.cash import receipt as _receipt
 from budget.core.cash.ingest import CashEntryError, ingest_entry, parse_entry
 from budget.core.cash.reconcile import computed_balance
 from budget.core.db.connection import connect, transaction
@@ -109,7 +110,18 @@ def _tx_dict(row: dict) -> dict:
         "needs_review": bool(row.get("needs_review")),
         "note": row.get("note"),
         "bank_category": row.get("bank_category"),
+        "receipt": row.get("source") == "cash_scontrino",     # spesa in contanti registrata da uno scontrino
     }
+
+
+def _receipt_provider(settings, cfg: dict):
+    """Fornitore AI per la proposta di categoria di uno scontrino: solo se l'AI è attiva e la chiave c'è (il
+    guardiano «solo gratuito» decide poi se la richiesta può partire). I test lo sostituiscono con quello finto."""
+    if not cfg.get("enabled") or not settings.get("BUDGET_GEMINI_API_KEY"):
+        return None
+    from budget.core.categorize import ai as _ai
+
+    return _ai.build_provider(settings, cfg)
 
 
 def _review_counts(conn, acc_id: int | None) -> dict:
@@ -739,14 +751,46 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
             import uuid
 
             entry["id"] = f"ios-{now:%Y%m%d%H%M%S}-{uuid.uuid4().hex[:8]}"
+        info = None
+        if body.get("receipt") is not None or entry.get("source") == _receipt.SOURCE:
+            # spesa da scontrino: solo uscite in contanti, mai il testo dello scontrino (resta la sola ragione sociale)
+            if not isinstance(body.get("receipt"), dict) or entry.get("type") != "expense":
+                return _err("Dati dello scontrino non validi.", 400)
+            try:
+                info = _receipt.check_save(body["receipt"])
+            except _receipt.ReceiptError as exc:
+                return _err(str(exc), 400)
+            entry.pop("receipt", None)
+            entry.pop("text", None)
+            entry["source"] = _receipt.SOURCE
+            entry["description"] = info["merchant"] or "Scontrino"
         try:
             with transaction(conn):
-                res = ingest_entry(conn, parse_entry(entry, now), today=now.date())
+                parsed = parse_entry(entry, now)
+                res = ingest_entry(conn, parsed, today=now.date())
+                if info is not None and res.status == "imported" and res.transaction_id:
+                    _receipt.attach(conn, res.transaction_id, info, parsed.occurred_at.strftime("%Y-%m-%dT%H:%M"))
         except CashEntryError as exc:
             return _err(str(exc), 400)
         return {"ok": True, "status": res.status, "summary": res.summary,
                 "needs_review": res.needs_review, "transaction_id": res.transaction_id,
                 "reconciliation_id": res.reconciliation.id if res.reconciliation else None}
+
+    @app.post("/api/v1/cash/receipt/parse", dependencies=[Depends(api_user)])
+    async def api_cash_receipt_parse(request: Request, conn=Depends(c.get_conn)):
+        """Testo di uno scontrino riconosciuto SUL TELEFONO (la foto non arriva mai) → dati per la schermata di
+        verifica. Non salva nulla: né il testo né la proposta. Il salvataggio passa da POST /api/v1/cash/entries."""
+        body = await _json(request)
+        text = body.get("text") if body else None
+        if not isinstance(text, str) or not text.strip():
+            return _err("Manca il testo dello scontrino.", 400)
+        if len(text) > _receipt.MAX_TEXT:
+            return _err("Il testo dello scontrino è troppo lungo.", 400)
+        from budget.core.categorize import ai as _ai
+
+        cfg = _ai.ai_settings(c.settings)
+        out = _receipt.analyse(conn, text, cfg=cfg, provider=_receipt_provider(c.settings, cfg))
+        return {"ok": True, **out}
 
     # Sezioni di gestione (budget, ricorrenze, da rivedere, categorie, regole, import): modulo a parte.
     from budget.web import api_v1_manage

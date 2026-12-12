@@ -989,3 +989,5 @@ body.rvselecting main { padding-bottom: 96px; }
 /* Accessi in sola lettura */
 .rokey { border: 2px solid var(--accent); }
 .rotoken { display: block; padding: 10px 12px; border-radius: var(--r-md, 10px); background: var(--surface-2, rgba(127,127,127,.12)); font-size: 15px; overflow-wrap: anywhere; user-select: all; }
+
+.rcpt { font-size: .78em; color: var(--muted, #667); white-space: nowrap; }

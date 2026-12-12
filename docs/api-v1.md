@@ -241,3 +241,49 @@ e lo stato aggiornato; gli errori sono `400 {"error": "…"}`.
   movimenti da rivedere; ciò che hai cambiato a mano nel frattempo resta). Nessuna chiamata AI. `400` se non c'è nulla
   da annullare.
 
+
+## Scontrini (solo contanti)
+
+Per le spese pagate in contanti: l'app fotografa lo scontrino, riconosce il testo **sul telefono** e manda al server
+solo il testo. La foto non lascia mai il telefono; il server non salva né la foto né il testo.
+
+### `POST /api/v1/cash/receipt/parse`
+
+Corpo: `{"text": "<testo riconosciuto>"}` (massimo 12.000 caratteri). Non salva nulla. Risposta:
+
+| campo | significato |
+|---|---|
+| `total_cents` | totale letto, `null` se non è sicuro (lo inserisce l'utente) |
+| `date`, `time` | data (`YYYY-MM-DD`) e ora (`HH:MM`) del documento |
+| `merchant`, `vat`, `city` | ragione sociale (senza il nome del titolare), partita IVA, città |
+| `merchant_is_person` | l'intestazione sembra il nome di una persona: non viene copiata |
+| `payment` | `contanti`, `elettronico`, `misto`, `sconosciuto` |
+| `cash_cents` | quota in contanti letta (pagamento misto), se c'è |
+| `blocked`, `block_message` | `elettronico`: niente salvataggio, la spesa arriva dalla banca |
+| `warnings`, `needs_confirmation` | «non riscosso», reso, annullo: serve una conferma esplicita |
+| `duplicates` | movimenti (banca o contanti) con lo stesso importo nello stesso giorno |
+| `category`, `category_id`, `category_source`, `category_how` | proposta: `regola` (partita IVA o esercente già noti) oppure `ai` |
+| `ai_note` | perché l'AI non ha proposto nulla (sospesa, tetto raggiunto, errore) |
+
+Prima di tutto il testo viene mascherato (codici fiscali, anche «C.F. cliente», numeri di carta, codici di
+autorizzazione del POS). L'AI viene interpellata solo se l'esercente è sconosciuto, l'AI è attiva e il guardiano
+«solo gratuito» lo consente; riceve **solo** ragione sociale, partita IVA, città e totale arrotondato.
+
+### Salvataggio: `POST /api/v1/cash/entries` con `"source": "scontrino"`
+
+Stesso formato delle altre voci in contanti, più l'oggetto `receipt`:
+
+```json
+{"v": 1, "id": "ios-sc-…", "type": "expense", "amount": "8,83", "category": "Spesa alimentare › Supermercato",
+ "occurred_at": "2026-11-12T18:45:00+01:00", "source": "scontrino",
+ "receipt": {"paid_with": "contanti", "merchant": "Supermercati Finti", "vat": "01234560017", "city": "Milano",
+             "note": "", "cash_confirmed": true}}
+```
+
+- `paid_with: "elettronico"` → 400 con il messaggio di blocco; `"sconosciuto"` richiede `cash_confirmed: true`;
+  con `"misto"` l'importo è la sola quota in contanti.
+- Si salvano esercente, partita IVA, città, data e ora, importo, categoria e metodo rilevato (tabella `receipts`).
+  Il campo `text`, se presente, viene ignorato.
+- Se la categoria è indicata, viene ricordata per la partita IVA (`receipt_vat_rules`) e, se non esiste già una
+  regola, per l'esercente: il negozio viene riconosciuto la volta dopo.
+- Nei movimenti (`/api/v1/cash`, `/api/v1/transactions`) le spese da scontrino hanno `"receipt": true`.

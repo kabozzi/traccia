@@ -822,3 +822,104 @@ def test_review_two_sections_bulk_confirm_and_undo_in_api(client):
     client.cookies.clear()
     assert client.post("/api/v1/review/confirm-many", json={"items": [{"kind": "rule", "key": key, "dir": "out"}]}).status_code == 401
     assert client.post("/api/v1/review/undo").status_code == 401
+
+
+# ------------------------------------------------------------------ scontrini (testi inventati)
+
+def _receipt_text(pay="Pagamento contante 10,00\nResto 1,17", day="12-03-2026 18:45"):
+    from tests.core.test_receipt import V_SUPER
+    return (f"SUPERMERCATI FINTI S.R.L.\n20100 MILANO (MI)\nP.IVA {V_SUPER}\nDOCUMENTO COMMERCIALE\nLATTE 4% 1,29\n"
+            f"SPESA VARIA 22% 7,54\nTOTALE COMPLESSIVO 8,83\n{pay}\nC.F. cliente RSSMRA80A01H501U\n{day}\n")
+
+
+def test_receipt_requires_auth_and_valid_text(client):
+    assert client.post("/api/v1/cash/receipt/parse", json={"text": "x"}).status_code == 401
+    login(client)
+    assert client.post("/api/v1/cash/receipt/parse", json={}).status_code == 400
+    assert client.post("/api/v1/cash/receipt/parse", json={"text": "x" * 20000}).status_code == 400
+
+
+def test_receipt_parse_then_save_and_recognise_next_time(client, monkeypatch):
+    from budget.core.categorize import ai as _ai
+    from tests.core.test_receipt import V_SUPER
+    login(client)
+    fake = _ai.FakeProvider()
+    monkeypatch.setattr("budget.web.api_v1._receipt_provider", lambda settings, cfg: None)      # AI spenta
+    r = client.post("/api/v1/cash/receipt/parse", json={"text": _receipt_text()})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert (d["total_cents"], d["date"], d["time"], d["payment"], d["vat"], d["city"]) == \
+        (883, "2026-03-12", "18:45", "contanti", V_SUPER, "Milano")
+    assert d["blocked"] is False and d["category"] is None and d["duplicates"] == [] and fake.requests == []
+    assert "RSSMRA" not in r.text                                    # il codice fiscale del cliente non torna indietro
+
+    cat = next(c for c in client.get("/api/v1/cash").json()["categories"] if c["label"] == "Spesa alimentare › Supermercato")
+    entry = {"v": 1, "id": "ios-scontrino-0001", "type": "expense", "amount": "8,83", "category": cat["label"],
+             "occurred_at": "2026-03-12T18:45:00+01:00", "source": "scontrino", "text": _receipt_text(),
+             "receipt": {"paid_with": "contanti", "merchant": d["merchant"], "vat": d["vat"], "city": d["city"],
+                         "note": "spesa della settimana"}}
+    r = client.post("/api/v1/cash/entries", json=entry)
+    assert r.status_code == 200 and r.json()["status"] == "imported", r.text
+    tx_id = r.json()["transaction_id"]
+    item = next(t for t in client.get("/api/v1/cash").json()["items"] if t["id"] == tx_id)
+    assert item["receipt"] is True and item["amount_cents"] == -883 and item["category_id"] == cat["id"]
+    assert item["note"] == "spesa della settimana" and item["booking_date"] == "2026-03-12"
+    assert any(t["id"] == tx_id and t["receipt"] for t in client.get("/api/v1/transactions?limit=200&account=all&month=2026-03").json()["items"])
+    assert "🧾" in client.get("/movimenti?account=&month=2026-03").text and "🧾" in client.get("/contanti").text
+
+    # nel database: nessun testo dello scontrino, nessun codice fiscale
+    from budget.core.db.connection import connect
+    conn = connect(client.app.state.settings.db_path) if hasattr(client.app.state, "settings") else None
+    if conn is not None:
+        dump = "\n".join(conn.iterdump())
+        assert "RSSMRA" not in dump and "LATTE 4%" not in dump and "TOTALE COMPLESSIVO" not in dump
+        row = conn.execute("SELECT * FROM receipts WHERE tx_id = ?", (tx_id,)).fetchone()
+        assert (row["vat"], row["paid_with"], row["city"], row["occurred_at"]) == (V_SUPER, "contanti", "Milano", "2026-03-12T18:45")
+        assert conn.execute("SELECT category_id FROM receipt_vat_rules WHERE vat = ?", (V_SUPER,)).fetchone()[0] == cat["id"]
+        conn.close()
+
+    # la volta dopo: stesso negozio riconosciuto dalla partita IVA, e avviso di possibile doppione (stesso giorno e importo)
+    d2 = client.post("/api/v1/cash/receipt/parse", json={"text": _receipt_text()}).json()
+    assert d2["category_id"] == cat["id"] and d2["category_source"] == "regola" and d2["category_how"] == "partita IVA"
+    assert [x["id"] for x in d2["duplicates"]] == [tx_id]
+    r = client.post("/api/v1/cash/entries", json=entry)             # stesso id: non si registra due volte
+    assert r.json()["status"] == "duplicate"
+
+
+def test_receipt_electronic_is_blocked_and_unknown_needs_confirmation(client, monkeypatch):
+    login(client)
+    monkeypatch.setattr("budget.web.api_v1._receipt_provider", lambda settings, cfg: None)
+    d = client.post("/api/v1/cash/receipt/parse", json={"text": _receipt_text("Pagamento elettronico 8,83")}).json()
+    assert d["payment"] == "elettronico" and d["blocked"] is True and "arriverà dalla banca" in d["block_message"]
+    base = {"v": 1, "type": "expense", "amount": "8,83", "occurred_at": "2026-03-12T18:45:00+01:00", "source": "scontrino"}
+    n = len(client.get("/api/v1/cash").json()["items"])
+    r = client.post("/api/v1/cash/entries", json={**base, "id": "ios-sc-el", "receipt": {"paid_with": "elettronico"}})
+    assert r.status_code == 400 and "arriverà dalla banca" in r.json()["error"]
+    r = client.post("/api/v1/cash/entries", json={**base, "id": "ios-sc-un", "receipt": {"paid_with": "sconosciuto"}})
+    assert r.status_code == 400
+    r = client.post("/api/v1/cash/entries", json={**base, "id": "ios-sc-no"})              # origine scontrino senza dati
+    assert r.status_code == 400
+    assert len(client.get("/api/v1/cash").json()["items"]) == n                              # niente salvato
+    r = client.post("/api/v1/cash/entries", json={**base, "id": "ios-sc-ok",
+                                                   "receipt": {"paid_with": "sconosciuto", "cash_confirmed": True}})
+    assert r.status_code == 200 and r.json()["status"] == "imported"
+    # misto: si salva la sola quota in contanti indicata dall'app
+    r = client.post("/api/v1/cash/entries", json={**base, "id": "ios-sc-mix", "amount": "3,00",
+                                                   "receipt": {"paid_with": "misto", "merchant": "Supermercati Finti"}})
+    assert r.status_code == 200
+    item = next(t for t in client.get("/api/v1/cash").json()["items"] if t["id"] == r.json()["transaction_id"])
+    assert item["amount_cents"] == -300 and item["receipt"] is True
+
+
+def test_receipt_ai_proposal_uses_fake_provider_with_safe_data_only(client, monkeypatch):
+    from budget.core.categorize import ai as _ai
+    login(client)
+    fake = _ai.FakeProvider()
+    monkeypatch.setattr("budget.web.api_v1._receipt_provider", lambda settings, cfg: fake)
+    monkeypatch.setattr("budget.core.categorize.ai.ai_settings", lambda settings: dict(_ai.DEFAULTS, enabled=True, free_only=False))
+    d = client.post("/api/v1/cash/receipt/parse", json={"text": _receipt_text()}).json()
+    assert d["category_source"] == "ai" and d["category"] == "Spesa alimentare › Supermercato"
+    assert len(fake.requests) == 1
+    sent = repr(fake.requests)
+    for secret in ("RSSMRA", "LATTE", "8,83", "18:45", "Resto"):
+        assert secret not in sent
