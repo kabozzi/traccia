@@ -432,6 +432,35 @@
     if (e.key === "Escape") document.querySelectorAll("details.rowmenu[open]").forEach(d => { d.open = false; });
   });
 
+  // «Da confermare»: selezione multipla delle schede con una proposta valida (solo quelle della pagina)
+  const selToggle = document.getElementById("rvsel-toggle"), selForm = document.getElementById("rvbulkform");
+  if (selToggle && selForm) {
+    const picks = () => Array.from(document.querySelectorAll("#rvlist .rvpick input"));
+    const go = document.getElementById("rvsel-go"), nEl = document.getElementById("rvsel-n");
+    const refresh = () => {
+      const on = picks().filter(i => i.checked), mov = on.reduce((a, i) => a + (parseInt(i.dataset.n, 10) || 0), 0);
+      picks().forEach(i => i.closest(".rvcard").classList.toggle("picked", i.checked));
+      nEl.textContent = String(on.length);
+      go.disabled = on.length === 0;
+      go.dataset.confirm = "Confermare " + (on.length === 1 ? "la proposta selezionata" : "le " + on.length + " proposte selezionate")
+        + "? " + (on.length === 1 ? "1 esercente" : on.length + " esercenti") + ", " + (mov === 1 ? "1 movimento" : mov + " movimenti")
+        + " da categorizzare. Potrai annullare per qualche minuto.";
+    };
+    const setMode = on => {
+      selToggle.textContent = on ? "Fine" : "Seleziona";
+      selToggle.setAttribute("aria-pressed", String(on));
+      document.body.classList.toggle("rvselecting", on);
+      document.querySelectorAll(".rvsel-on, #rvlist .rvpick").forEach(el => { el.hidden = !on; });
+      selForm.hidden = !on;
+      if (!on) picks().forEach(i => { i.checked = false; });
+      refresh();
+    };
+    selToggle.addEventListener("click", () => setMode(selForm.hidden));
+    document.getElementById("rvsel-all").addEventListener("click", () => { picks().forEach(i => { i.checked = true; }); refresh(); });
+    document.getElementById("rvsel-none").addEventListener("click", () => { picks().forEach(i => { i.checked = false; }); refresh(); });
+    document.getElementById("rvlist").addEventListener("change", e => { if (e.target.closest(".rvpick")) refresh(); });
+  }
+
   // Conferme
   document.addEventListener("click", e => {
     const b = e.target.closest?.("[data-confirm]");

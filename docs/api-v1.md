@@ -186,7 +186,7 @@ e lo stato aggiornato; gli errori sono `400 {"error": "…"}`.
 |---|---|
 | Imposta budget | `GET /api/v1/budgets/settings?month=&account=` (categorie di spesa con `limit_cents`); `POST /api/v1/budgets` `{"category_id", "amount": "50", "valid_from": "YYYY-MM", "account_id"?}` (importo vuoto o 0 = toglie il budget da quel mese) |
 | Ricorrenze | `GET /api/v1/recurring?account=` (`rows`, `upcoming` entro fine mese); `POST /api/v1/recurring/refresh`; `POST /api/v1/recurring/{id}` `{"status": "confirmed"|"ignored"|"proposed"}` |
-| Da rivedere | `GET /api/v1/review?account=&offset=` (una scheda per esercente: `groups`, `total`, `tx_total`, `confident`); `POST /api/v1/review/merchant` `{"key", "category_id", "brand"?}`; `POST /api/v1/review/confirm` `{"key"}`; `POST /api/v1/review/confirm-confident`. Elenco per movimento: `GET /api/v1/transactions?review=1` |
+| Da rivedere | `GET /api/v1/review?account=&offset=&section=` (una scheda per esercente: `groups`, `total`, `tx_total`, `confident`); `POST /api/v1/review/merchant` `{"key", "category_id", "brand"?}`; `POST /api/v1/review/confirm` `{"key"}`; `POST /api/v1/review/confirm-confident`. Elenco per movimento: `GET /api/v1/transactions?review=1` |
 | Categorie | `GET /api/v1/categories/tree` (anche disattivate, con `count`); `POST /api/v1/categories` `{"name", "parent_id"?, "kind"?}`; `POST /api/v1/categories/{id}` `{"action": "rename"|"toggle", "name"?}` |
 | Regole | `GET /api/v1/rules` (regole ed etichette dei campi); `POST /api/v1/rules` `{"field", "match_type", "pattern", "category_id", "direction"?, "priority"?, "amount_min"?, "amount_max"?}`; `POST /api/v1/rules/{id}` `{"action": "toggle"|"delete"}`; `POST /api/v1/rules/apply` `{"dry_run": true}` |
 | Importa da Excel | `GET /api/v1/import` (conti, ultimi import); `POST /api/v1/import/preview` (multipart: `file`, `account`; simulazione, nulla salvato; restituisce `token`, `report`, `new_rows`); `POST /api/v1/import/confirm` `{"token"}`; `POST /api/v1/import/cancel` `{"token"}` |
@@ -219,3 +219,25 @@ e lo stato aggiornato; gli errori sono `400 {"error": "…"}`.
   scelto. Non viene mai applicato da solo.
 - `GET /api/v1/ai/usage`: in più `excluded`, l'elenco `{reason, label, count}` degli esercenti da rivedere che non
   vengono inviati all'AI (`banca`, `paypal`, `privato PayPal`). Solo conteggi, mai nomi.
+
+### Da rivedere in due sezioni, conferma multipla e annullamento
+
+- I movimenti da rivedere sono divisi in **da confermare** (`confirm`: l'esercente ha una proposta in attesa, oppure il
+  movimento ha una categoria proposta o un possibile abbinamento PayPal) e **da categorizzare** (`categorize`: nessuna
+  proposta). `GET /api/v1/overview` aggiunge `review_confirm` e `review_categorize`; `review_count` resta il totale
+  (somma dei due).
+- `GET /api/v1/review?section=confirm|categorize`: senza `section` il server sceglie `confirm` se ha elementi, altrimenti
+  `categorize`. La risposta ha `section`, `counts` (`confirm`, `categorize`, `total`, in movimenti), `total` (schede della
+  sezione), `tx_total` (movimenti della sezione), `undo` (ultima conferma multipla ancora annullabile: `id`, `merchants`,
+  `movements`, `seconds_left`; altrimenti `null`). Ogni gruppo ha in più `kind` (`rule` proposta per l'esercente, `tx`
+  categoria proposta su un movimento, `match` possibile abbinamento, `none`), `selectable` (proposta con una categoria
+  valida), `tx_id`, `account` e `match` (`id`, `merchant`, `amount_cents`, `booking_date`).
+- Elenco per movimento di una sezione: `GET /api/v1/transactions?review=1&section=confirm|categorize`.
+- `POST /api/v1/review/confirm-many?account=` `{"items": [{"kind": "rule", "key", "dir"} | {"kind": "tx", "tx_id"}]}`:
+  conferma solo le proposte con una categoria valida ancora in attesa (nel conto filtrato); le altre sono contate in
+  `skipped`. Le schede `rule` creano la regola dell'esercente come `/review/confirm`, tranne gli esercenti con entrate e
+  uscite (solo i movimenti di quel verso). Risposta: `confirmed`, `applied`, `skipped`, `undo`, `message`.
+- `POST /api/v1/review/undo`: annulla l'ultima conferma multipla entro 10 minuti (le proposte tornano in attesa, i
+  movimenti da rivedere; ciò che hai cambiato a mano nel frattempo resta). Nessuna chiamata AI. `400` se non c'è nulla
+  da annullare.
+

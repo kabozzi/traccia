@@ -112,6 +112,11 @@ def _tx_dict(row: dict) -> dict:
     }
 
 
+def _review_counts(conn, acc_id: int | None) -> dict:
+    from budget.core import review as _rv
+    return _rv.counts(conn, acc_id)
+
+
 def _valid_month(value: str | None) -> str | None:
     if value is None:
         return None
@@ -386,7 +391,8 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
             "donut": donut,
             "months": [{"month": t.month, "income_cents": t.income_cents,
                         "expense_cents": t.expense_cents, "net_cents": t.net_cents} for t in totals],
-            "review_count": q.review_count(conn, acc_id),
+            "review_count": (rc := _review_counts(conn, acc_id))["total"],
+            "review_confirm": rc["confirm"], "review_categorize": rc["categorize"],
             "latest_month": q.latest_month(conn, acc_id),
             "months_with_data": q.months_with_data(conn, acc_id),
         }
@@ -397,7 +403,7 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
                          category: str | None = None, q_: str | None = Query(None, alias="q"),
                          direction: str | None = None, sort: str = "data", dir: str = "desc",
                          limit: int = 50, offset: int = 0, review: str | None = None,
-                         conn=Depends(c.get_conn)):
+                         section: str | None = None, conn=Depends(c.get_conn)):
         if month is not None and month != "" and _valid_month(month) is None:
             return _err("Mese non valido: usa YYYY-MM.", 400)
         if direction not in (None, "", "in", "out"):
@@ -418,6 +424,9 @@ def register(app: FastAPI, c: SimpleNamespace) -> None:
         f = {"month": month or None, "account_id": acc_id, "category_id": cat_id,
              "q": (q_ or "").strip() or None, "review_only": review in ("1", "true"),
              "direction": {"in": "in", "out": "out"}.get(direction or "")}
+        if section in ("confirm", "categorize") and f["review_only"]:     # sezione di «Da rivedere»
+            from budget.core import review as _rv
+            f["extra_sql"] = _rv.section_sql(conn, section)
         total_n, total_sum = q.count_transactions(conn, **f)
         rows = q.list_transactions(conn, limit=limit, offset=offset, sort=sort,
                                    desc=(dir != "asc"), **f)

@@ -4,13 +4,14 @@
                 'bonifico_out': 'bonifico inviato', 'altro': 'altro'} %}
 <div class="head"><h1>{{ title }}<span class="h1acc">{% for a in nav_accounts if a.id == current_account_id %} · {{ a.name }}{% endfor %}{% if current_account_id is none and nav_accounts %} · tutti i conti{% endif %}</span></h1></div>
 
-<nav class="rvtabs" aria-label="Vista">
-  <a class="on" href="/da-rivedere" aria-current="page">Per esercente <span class="muted">({{ total }} {{ 'scheda' if total == 1 else 'schede' }})</span></a>
-  <a href="/da-rivedere?vista=movimenti">Per movimento <span class="muted">({{ tx_total }} {{ 'movimento' if tx_total == 1 else 'movimenti' }})</span></a>
-</nav>
-<p class="muted">Una scheda per esercente (due se ha sia uscite sia entrate): decidi una volta e vale per tutti i suoi movimenti, anche i prossimi.
-  Le categorie che hai scelto a mano su un singolo movimento non vengono toccate.
-  {% if no_key %}<br>{{ no_key }} movimenti senza esercente riconoscibile sono nella vista <a href="/da-rivedere?vista=movimenti">per movimento</a>.{% endif %}</p>
+{% include "_reviewnav.html" %}
+{% if section == 'confirm' %}
+<p class="muted">Qui c'è già una proposta: basta confermarla (o cambiarla). Confermando un esercente la categoria vale per tutti i suoi movimenti, anche i prossimi;
+  se ha sia uscite sia entrate vale solo per i movimenti della scheda. Le categorie che hai scelto a mano non vengono toccate.</p>
+{% else %}
+<p class="muted">Qui non c'è nessuna proposta: la categoria la scegli tu. Una scheda per esercente (due se ha sia uscite sia entrate): decidi una volta e vale per tutti i suoi movimenti, anche i prossimi.
+  {% if no_key %}<br>{{ no_key }} movimenti senza esercente riconoscibile sono nella vista <a href="/da-rivedere?sezione={{ sec_slug }}&vista=movimenti">per movimento</a>.{% endif %}</p>
+{% endif %}
 
 <p class="small muted aiuse">{% if ai.enabled %}Proposte AI: attive{% if not ai.key %} <span class="warn">(manca la chiave)</span>{% endif %}
   · oggi {{ ai.use.calls }} richieste su {{ ai.calls }}{% if ai.grounding %}, {{ ai.use.searches }} ricerche web su {{ ai.searches }}{% endif %}
@@ -19,18 +20,70 @@
 
 {% if n_confident %}
 <form class="rvbulk card" method="post" action="/esercenti/conferma-sicure">
-  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="/da-rivedere">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
   <p><strong>{{ n_confident }}</strong> {{ 'proposta' if n_confident == 1 else 'proposte' }} con confidenza almeno {{ '%.1f'|format(confident)|replace('.', ',') }}.</p>
   <button class="primary" data-confirm="Confermare tutte le {{ n_confident }} proposte con confidenza almeno {{ '%.1f'|format(confident)|replace('.', ',') }}? Le categorie verranno applicate a tutti i movimenti di quegli esercenti.">Conferma tutte quelle sopra {{ '%.1f'|format(confident)|replace('.', ',') }}</button>
 </form>
 {% endif %}
 
-{% if not groups %}<div class="card"><p>Nessun esercente da rivedere. 🎉</p></div>{% endif %}
+{% set n_sel = groups|selectattr('selectable')|list|length %}
+{% if section == 'confirm' and n_sel %}
+<div class="rvseltools" id="rvseltools">
+  <button type="button" class="ghost" id="rvsel-toggle" aria-pressed="false">Seleziona</button>
+  <button type="button" class="ghost rvsel-on" id="rvsel-all" hidden>Seleziona tutti</button>
+  <button type="button" class="ghost rvsel-on" id="rvsel-none" hidden>Deseleziona tutti</button>
+  <span class="muted small rvsel-on" hidden>Solo le schede di questa pagina con una categoria valida.</span>
+</div>
+<form id="rvbulkform" class="rvselbar glass" method="post" action="/esercenti/conferma-selezionati" hidden>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+  <button class="primary" id="rvsel-go" disabled>Conferma selezionati (<span id="rvsel-n">0</span>)</button>
+</form>
+{% endif %}
 
-<div class="rvlist">
+{% if not groups %}<div class="card"><p>{{ 'Nessuna proposta da confermare.' if section == 'confirm' else 'Nessun esercente da categorizzare.' }} 🎉</p></div>{% endif %}
+
+<div class="rvlist" id="rvlist">
 {% for g in groups %}
 {% set has_prop = g.prop_status == 'da_rivedere' %}
 <article class="card rvcard" id="es-{{ loop.index0 + offset }}">
+  {% if g.selectable %}<label class="rvpick" hidden><input type="checkbox" name="item" value="{{ g.item }}" form="rvbulkform" data-n="{{ g.n }}"> <span>Seleziona</span></label>{% endif %}
+  {% if g.kind in ('tx', 'match') %}
+  <header class="rvhead">
+    <h2>{{ g.key }}</h2>
+    <p class="muted small">{{ g.total|eur }} · {{ g.first|date_it }} · {{ g.account }}{% if g.op_kind in kinds %} · {{ kinds[g.op_kind] }}{% endif %}</p>
+  </header>
+  <p class="rvraw small">{{ (g.sample.description_raw or g.sample.description_clean or '')[:180] }}</p>
+  {% if g.kind == 'tx' %}
+  <div class="rvprop"><p>Categoria proposta</p><p>→ <strong>{{ g.prop_category }}</strong></p></div>
+  <div class="rvactions">
+    <form method="post" action="/movimenti/{{ g.tx_id }}/categoria">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+      <input type="hidden" name="category_id" value="{{ g.prop_category_id }}">
+      <button class="primary">Conferma</button>
+    </form>
+    <form class="rvchange" method="post" action="/movimenti/{{ g.tx_id }}/categoria">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+      <label class="small" for="cat-{{ loop.index }}">Cambia categoria</label>
+      <select id="cat-{{ loop.index }}" name="category_id" data-search aria-label="categoria per {{ g.key }}">
+        {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if c.id == g.prop_category_id }}>{{ c.label }}</option>{% endfor %}
+      </select>
+      <button class="ghost">Salva per questo movimento</button>
+    </form>
+  </div>
+  {% else %}
+  <div class="rvprop"><p>Possibile abbinamento a un pagamento PayPal</p>
+    <p>→ <strong>{{ g.match.merchant }}</strong> · {{ g.match.amount_cents|eur }} · {{ g.match.booking_date|date_it }}</p>
+    <p class="muted small">Confermando, il movimento prende il nome dell'esercente; la categoria la scegli dopo.</p></div>
+  <div class="rvactions">
+    <form method="post" action="/movimenti/{{ g.tx_id }}/abbina">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+      <input type="hidden" name="enrichment_id" value="{{ g.match.id }}">
+      <button class="primary">Conferma abbinamento</button>
+    </form>
+  </div>
+  {% endif %}
+  <p class="small rvlinks"><a href="{{ g.mov_url }}">Apri il movimento</a></p>
+  {% else %}
   <header class="rvhead">
     <h2>{{ (g.brand if has_prop or g.prop_source == 'manuale' else none) or g.key }}</h2>
     <p class="muted small">{{ g.n }} {{ 'movimento' if g.n == 1 else 'movimenti' }} · {{ g.total|eur }}
@@ -56,14 +109,14 @@
     <form method="post" action="/esercenti/conferma">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ g.key }}">
       <input type="hidden" name="dir" value="{{ g.dir }}">
-      <input type="hidden" name="back" value="/da-rivedere{% if offset %}?offset={{ offset }}{% endif %}">
+      <input type="hidden" name="back" value="{{ back }}">
       <button class="primary">Conferma</button>
     </form>
     {% endif %}
     <form class="rvchange" method="post" action="/esercenti/salva">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ g.key }}">
       <input type="hidden" name="dir" value="{{ g.dir }}">
-      <input type="hidden" name="back" value="/da-rivedere{% if offset %}?offset={{ offset }}{% endif %}">
+      <input type="hidden" name="back" value="{{ back }}">
       <label class="small" for="cat-{{ loop.index }}">{{ 'Cambia categoria' if has_prop else 'Categoria' }}</label>
       <select id="cat-{{ loop.index }}" name="category_id" data-search aria-label="categoria per {{ g.key }}">
         <option value="">— scegli —</option>
@@ -76,10 +129,11 @@
   </div>
   <p class="small rvlinks">{% if not person %}<a href="{{ g.search_url }}" target="_blank" rel="noopener noreferrer">Cerca su Google ↗</a>
     · {% endif %}<a href="{{ g.mov_url }}">Vedi i movimenti</a></p>
+  {% endif %}
 </article>
 {% endfor %}
 </div>
 
-{% if offset + page < total %}<div class="more"><a class="ghost" href="/da-rivedere?offset={{ offset + page }}">Altri esercenti ({{ total - offset - page }})</a></div>{% endif %}
-{% if offset %}<div class="more"><a class="ghost" href="/da-rivedere">Torna all'inizio</a></div>{% endif %}
+{% if offset + page < total %}<div class="more"><a class="ghost" href="/da-rivedere?sezione={{ sec_slug }}&offset={{ offset + page }}">Altre schede ({{ total - offset - page }})</a></div>{% endif %}
+{% if offset %}<div class="more"><a class="ghost" href="/da-rivedere?sezione={{ sec_slug }}">Torna all'inizio</a></div>{% endif %}
 {% endblock %}

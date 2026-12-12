@@ -430,7 +430,7 @@ final class APIClient: ObservableObject {
     /// usato dalla Panoramica quando si tocca una categoria o un riquadro.
     func fetchTransactions(month: String?, categoryId: Int? = nil, direction: String? = nil,
                            accountId: Int? = nil, query: String? = nil, reviewOnly: Bool = false,
-                           offset: Int = 0) async -> TransactionsResponse? {
+                           section: String? = nil, offset: Int = 0) async -> TransactionsResponse? {
         var items: [URLQueryItem] = [URLQueryItem(name: "limit", value: "50"),
                                      URLQueryItem(name: "offset", value: "\(offset)")]
         if let month { items.append(URLQueryItem(name: "month", value: month)) }
@@ -438,6 +438,7 @@ final class APIClient: ObservableObject {
         if let direction { items.append(URLQueryItem(name: "direction", value: direction)) }
         if let query, !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
         if reviewOnly { items.append(URLQueryItem(name: "review", value: "1")) }
+        if reviewOnly, let section { items.append(URLQueryItem(name: "section", value: section)) }
         if let accountId { items.append(URLQueryItem(name: "account", value: "\(accountId)")) } else { items += accountItem }
         var comps = URLComponents(string: "/api/v1/transactions")
         comps?.queryItems = items

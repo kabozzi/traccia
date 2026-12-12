@@ -272,7 +272,9 @@ def create_app(settings: Settings) -> FastAPI:
             base.update(nav_accounts=nav_accounts(), current_account=sel)
             c = connect(settings.db_path)
             try:   # numero «da rivedere» per il pallino sulla scheda Movimenti (iPhone)
-                base["review_n"] = q.review_count(c, sel)
+                from budget.core import review as _rv
+                base["review_counts"] = _rv.counts(c, sel)     # da confermare · da categorizzare
+                base["review_n"] = base["review_counts"]["total"]
             finally:
                 c.close()
             data_v = data_version(request, sel)
@@ -476,28 +478,45 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/da-rivedere", response_class=HTMLResponse, dependencies=[Depends(user)])
     def review(request: Request, sort: str = "data", dir: str = "desc", per: str | None = None, offset: int = 0,
-               frag: str | None = None, vista: str = "esercenti", conn=Depends(get_conn)):
+               frag: str | None = None, vista: str = "esercenti", sezione: str | None = None, conn=Depends(get_conn)):
         from urllib.parse import urlencode as _ue
+        from budget.core import review as rv
         acc_id = selected_account(request)
+        cnt = rv.counts(conn, acc_id)
+        # due sezioni: «Da confermare» (c'è una proposta) e «Da categorizzare»; all'apertura la prima se ha elementi
+        sec = SECTION_NAMES.get(sezione or "") or rv.default_section(cnt)
         if vista != "movimenti" and frag is None:
-            return _review_merchants(request, conn, acc_id, max(0, offset))
+            return _review_merchants(request, conn, acc_id, max(0, offset), sec, cnt)
         sort = sort if sort in q.TX_SORTS else "data"
-        f = {"review_only": True, "account_id": acc_id}
-        more_base = "/da-rivedere?" + _ue([("vista", "movimenti"), ("sort", sort), ("dir", dir), ("per", _per(request, per)[0])])
+        f = {"review_only": True, "account_id": acc_id, "extra_sql": rv.section_sql(conn, sec)}
+        more_base = "/da-rivedere?" + _ue([("sezione", SECTION_SLUGS[sec]), ("vista", "movimenti"), ("sort", sort),
+                                           ("dir", dir), ("per", _per(request, per)[0])])
         return _tx_page(request, conn, f, sort, dir != "asc", per, offset, frag, more_base, dict(
-            raw={}, base_q=[], accounts=[], title="Da rivedere", review_page=True))
+            raw={}, base_q=[], accounts=[], title="Da rivedere", review_page=True, section=sec, sec_slug=SECTION_SLUGS[sec],
+            vista="movimenti", cards_total=rv.cards(conn, acc_id, sec, 0, 0)[1] if frag is None else 0,
+            undo=rv.pending_undo(conn)))
+
+    SECTION_NAMES = {"conferma": "confirm", "categorizza": "categorize"}
+    SECTION_SLUGS = {v: k for k, v in SECTION_NAMES.items()}
 
     REVIEW_PAGE = 40
     CONFIDENT = 0.9
 
-    def _review_merchants(request: Request, conn, acc_id, offset: int):
+    def _review_merchants(request: Request, conn, acc_id, offset: int, sec: str, cnt: dict):
+        import json as _json
         import urllib.parse as _up
-        groups, total = q.merchant_review_groups(conn, acc_id, REVIEW_PAGE, offset)
+        from budget.core import review as rv
+        groups, total = rv.cards(conn, acc_id, sec, REVIEW_PAGE, offset)
+        back = "/da-rivedere?" + _up.urlencode([("sezione", SECTION_SLUGS[sec])] + ([("offset", offset)] if offset else []))
         for g in groups:
+            g["item"] = _json.dumps({"kind": "rule", "key": g["key"], "dir": g["dir"]} if g["kind"] == "rule"
+                                    else {"kind": "tx", "tx_id": g["tx_id"]}, ensure_ascii=False)
             g["search_url"] = "https://www.google.com/search?q=" + _up.quote_plus(" ".join(x for x in (g["key"], g["city"] or "") if x))
             g["mov_url"] = "/movimenti?" + _up.urlencode({"month": "", "text": g["key"], "review": "1",
                                                           "tipo": "uscite" if g["dir"] == "out" else "entrate"})
-        n_conf = len(q.confident_proposals(conn, CONFIDENT))
+            if g["tx_id"]:
+                g["mov_url"] = f"/movimenti/{g['tx_id']}"
+        n_conf = len(q.confident_proposals(conn, CONFIDENT)) if sec == "confirm" else 0
         tx_total = conn.execute("SELECT COUNT(*) FROM transactions WHERE needs_review=1" + (" AND account_id=?" if acc_id else ""),
                                 (acc_id,) if acc_id else ()).fetchone()[0]
         no_key = conn.execute("SELECT COUNT(*) FROM transactions WHERE needs_review=1 AND merchant_key IS NULL AND source != 'system'"
@@ -508,7 +527,9 @@ def create_app(settings: Settings) -> FastAPI:
                    "calls": ai_cfg["daily_calls"], "searches": ai_cfg["daily_searches"],
                    "key": bool(settings.get("BUDGET_GEMINI_API_KEY"))}
         return render(request, "review_merchants.html", groups=groups, total=total, offset=offset, page=REVIEW_PAGE, ai=ai_info,
-                      tx_total=tx_total, no_key=no_key, n_confident=n_conf, confident=CONFIDENT,
+                      tx_total=tx_total, no_key=no_key if sec == "categorize" else 0, n_confident=n_conf, confident=CONFIDENT,
+                      section=sec, sec_slug=SECTION_SLUGS[sec], vista="esercenti", cards_total=total, back=back,
+                      undo=rv.pending_undo(conn),
                       categories=[c for c in categories_flat(conn) if not c["is_parent"]], title="Da rivedere",
                       current_account_id=acc_id)
 
@@ -572,6 +593,49 @@ def create_app(settings: Settings) -> FastAPI:
         flash(request, f"Confermate {keys} proposte con confidenza almeno {CONFIDENT:.1f}".replace(".", ",")
               + f": {moved} movimenti categorizzati.")
         return RedirectResponse(_back(back), status_code=303)
+
+    @app.post("/esercenti/conferma-selezionati", dependencies=[Depends(user), Depends(check_csrf)])
+    async def merchant_confirm_many(request: Request, conn=Depends(get_conn)):
+        """Conferma in blocco le proposte selezionate in «Da confermare» (si può annullare per qualche minuto)."""
+        import json as _json
+        from budget.core import review as rv
+        form = await request.form()
+        items = []
+        for raw in form.getlist("item"):
+            try:
+                it = _json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(it, dict):
+                items.append(it)
+        back = _back(str(form.get("back") or ""), "/da-rivedere?sezione=conferma")
+        if not items:
+            flash(request, "Nessuna proposta selezionata.", "err")
+            return RedirectResponse(back, status_code=303)
+        with transaction(conn):
+            res = rv.confirm_items(conn, items, selected_account(request))
+        flash(request, _many_message(res), "ok" if res["merchants"] else "err")
+        return RedirectResponse(back, status_code=303)
+
+    def _many_message(res: dict) -> str:
+        if not res["merchants"]:
+            return "Nessuna proposta confermata: non erano più in attesa."
+        return (f"{'Confermata 1 proposta' if res['merchants'] == 1 else 'Confermate %d proposte' % res['merchants']}: "
+                f"{res['movements']} {'movimento categorizzato' if res['movements'] == 1 else 'movimenti categorizzati'}"
+                + (f" ({res['skipped']} non più in attesa, saltate)" if res["skipped"] else "") + ".")
+
+    @app.post("/esercenti/annulla-conferma", dependencies=[Depends(user), Depends(check_csrf)])
+    def merchant_confirm_undo(request: Request, back: str = Form(""), conn=Depends(get_conn)):
+        from budget.core import review as rv
+        with transaction(conn):
+            res = rv.undo_last(conn)
+        if res is None:
+            flash(request, "Non c'è più nulla da annullare: sono passati troppi minuti.", "err")
+        else:
+            flash(request, f"Conferma annullata: {res['restored']} "
+                           f"{'movimento è tornato' if res['restored'] == 1 else 'movimenti sono tornati'} da confermare"
+                           + (f" ({res['kept']} cambiati nel frattempo, lasciati com'erano)" if res["kept"] else "") + ".")
+        return RedirectResponse(_back(back, "/da-rivedere?sezione=conferma"), status_code=303)
 
     @app.post("/movimenti/{tx_id}/categoria", dependencies=[Depends(user), Depends(check_csrf)])
     async def change_category(tx_id: int, request: Request, conn=Depends(get_conn)):

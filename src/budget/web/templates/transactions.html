@@ -11,8 +11,9 @@
   </div></div>
 {% endif %}
 </div>
-{% if not review_page and review_n and path == '/movimenti' %}<a class="reviewbanner" href="/da-rivedere"><strong>{{ review_n }}</strong> {{ 'movimento' if review_n == 1 else 'movimenti' }} da rivedere <span aria-hidden="true">›</span></a>{% endif %}
-{% if review_page %}<p class="muted">Scegli la categoria: la riga sparisce dall'elenco (puoi annullare) e passi alla successiva. Ti proporrò una regola per i movimenti simili.</p>{% endif %}
+{% if not review_page and review_n and path == '/movimenti' %}<a class="reviewbanner" href="/da-rivedere"><span class="rb"><strong>{{ review_counts.confirm }}</strong> da confermare · <strong>{{ review_counts.categorize }}</strong> da categorizzare</span> <span aria-hidden="true">›</span></a>{% endif %}
+{% if review_page %}{% include "_reviewnav.html" %}{% endif %}
+{% if review_page %}<p class="muted">{{ 'Movimenti con una proposta: apri il movimento per confermarla, oppure scegli tu la categoria.' if section == 'confirm' else 'Movimenti senza proposta.' }} Scegli la categoria: la riga sparisce dall'elenco (puoi annullare) e passi alla successiva. Ti proporrò una regola per i movimenti simili.</p>{% endif %}
 {% if hidden_cards and not review_page %}<p class="muted small">Qui non compaiono gli acquisti di {% for c in hidden_cards %}<a href="/movimenti?account={{ c.id }}{% if f.month %}&month={{ f.month }}{% endif %}">{{ c.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}: sul conto conta il loro addebito mensile, così le spese non sono doppie.</p>{% endif %}
 {% if mismatch and not review_page %}<p class="notice">Stai guardando un conto diverso da quello scelto in alto ({{ mismatch.name }}).
   <a href="/movimenti?account={{ mismatch.id }}{% if f.month %}&month={{ f.month }}{% endif %}">Torna a {{ mismatch.name }}</a></p>{% endif %}

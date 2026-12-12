@@ -132,14 +132,21 @@ private struct Dashboard: View {
                     BudgetTile().id("budget")
 
                     GlassTile {
-                        HStack(spacing: 6) {
-                            Image(systemName: "checklist").foregroundStyle(s.reviewCount > 0 ? WatchColors.warn : .secondary)
-                            Text("Da rivedere").font(.caption2).foregroundStyle(.secondary)
-                            Spacer()
-                            Text("\(s.reviewCount)").font(.system(size: 16, weight: .bold, design: .rounded)).monospacedDigit()
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "checklist").foregroundStyle(s.reviewCount > 0 ? WatchColors.warn : .secondary)
+                                Text("Da rivedere").font(.caption2).foregroundStyle(.secondary)
+                                Spacer()
+                                Text("\(s.reviewCount)").font(.system(size: 16, weight: .bold, design: .rounded)).monospacedDigit()
+                            }
+                            if let a = s.reviewConfirm, let b = s.reviewCategorize {
+                                Text("\(a) da confermare · \(b) da categorizzare")
+                                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                            }
                         }
                         .accessibilityElement(children: .combine)
-                        .accessibilityLabel(s.reviewCount == 1 ? "1 movimento da rivedere" : "\(s.reviewCount) movimenti da rivedere")
+                        .accessibilityLabel(s.reviewConfirm.flatMap { a in s.reviewCategorize.map { b in "\(a) movimenti da confermare, \(b) da categorizzare" } }
+                                            ?? (s.reviewCount == 1 ? "1 movimento da rivedere" : "\(s.reviewCount) movimenti da rivedere"))
                     }
                     Updated().padding(.top, 2)
                 }

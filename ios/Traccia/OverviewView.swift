@@ -217,7 +217,11 @@ struct OverviewView: View {
             }
             NavigationLink(value: ManageRoute.review) {
                 SmallTile(label: "Da rivedere", value: "\(o.review_count)") {
-                    Text("movimenti da confermare →")
+                    if let a = o.review_confirm, let b = o.review_categorize {
+                        Text("\(a) da confermare · \(b) da categorizzare →")
+                    } else {
+                        Text("movimenti da rivedere →")
+                    }
                 }
             }
             .buttonStyle(.plain)

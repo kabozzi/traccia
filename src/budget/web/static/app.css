@@ -803,6 +803,9 @@ dl.txd-facts dd { margin: 0; overflow-wrap: anywhere; }
   .reviewbanner { display: flex; align-items: center; gap: 6px; padding: 10px 14px; margin: 0 0 var(--s3); border-radius: var(--r-lg);
     background: var(--review-bg); border: 1px solid var(--border); border-left: 3px solid var(--review); color: var(--text-1); }
   .reviewbanner span { margin-left: auto; color: var(--text-3); }
+  .reviewbanner span.rb { margin-left: 0; color: inherit; }
+  .rvselbar { bottom: calc(env(safe-area-inset-bottom) + 84px); }
+  body.rvselecting main { padding-bottom: calc(env(safe-area-inset-bottom) + 190px) !important; }
   .toast { bottom: calc(env(safe-area-inset-bottom) + 86px); }
   .proposal { bottom: calc(env(safe-area-inset-bottom) + 140px); }
   input, select, textarea, button, a.button, a.ghost { font-size: var(--ctl-fs); }
@@ -956,6 +959,20 @@ svg .capline { stroke: var(--crit); stroke-width: 1; stroke-dasharray: 4 3; }
 .rvtabs a { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); text-decoration: none; }
 .rvtabs a.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .rvtabs a.on .muted { color: rgba(255,255,255,.8); }
+.rvsect { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: 0 0 var(--s2); border-radius: var(--r-lg); border: 1px solid var(--border); background: var(--surface-1); max-width: 520px; }
+.rvsect a { padding: 8px 10px; border-radius: calc(var(--r-lg) - 4px); text-align: center; color: var(--text-2); text-decoration: none; font-weight: 600; }
+.rvsect a.on { background: var(--accent); color: #fff; }
+.rvsect .n { font-weight: 400; opacity: .85; }
+.rvundo { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s3); }
+.rvundo p { margin: 0; }
+.rvseltools { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s3); }
+.rvpick { display: flex; align-items: center; gap: 8px; margin-bottom: var(--s2); font-weight: 600; cursor: pointer; }
+.rvpick[hidden], .rvsel-on[hidden] { display: none; }
+.rvpick input { width: 20px; height: 20px; }
+.rvcard.picked { outline: 2px solid var(--accent); }
+.rvselbar { position: sticky; bottom: 12px; z-index: 40; display: flex; justify-content: center; padding: 10px; margin: 0 0 var(--s3); border-radius: var(--r-lg); border: 1px solid var(--border); }
+.rvselbar[hidden] { display: none; }
+body.rvselecting main { padding-bottom: 96px; }
 .rvlist { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); align-items: start; }
 .rvcard h2 { font-size: 16px; margin: 0 0 2px; overflow-wrap: anywhere; }
 .rvcard p { margin: 4px 0; }

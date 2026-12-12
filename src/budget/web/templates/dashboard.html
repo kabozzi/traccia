@@ -49,7 +49,7 @@
     <span class="sub">{% if is_card %}acquisti non ancora addebitati · {% elif nd.estimate %}media ultimi estratti · {% else %}{{ nd.card }} · {% endif %}{% if nd.late %}addebito atteso a giorni{% else %}il {{ nd.debit_date.strftime('%d/%m') }}{% endif %}{% if card_due|length > 1 %} e oltre{% endif %} →</span></a>
   {% endif %}
   <a class="tile link" href="/da-rivedere"><span class="lbl">Da rivedere</span><span class="big">{{ review }}</span>
-    <span class="sub">movimenti da confermare →</span></a>
+    <span class="sub">{{ review_counts.confirm }} da confermare · {{ review_counts.categorize }} da categorizzare →</span></a>
 </section>
 
 <section class="card">

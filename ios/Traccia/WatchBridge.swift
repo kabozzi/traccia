@@ -45,7 +45,7 @@ final class WatchBridge: NSObject, ObservableObject, WCSessionDelegate {
             incomeCents: o.income_cents, expenseCents: o.expense_cents,
             prevIncomeCents: o.prev_income_cents, prevExpenseCents: o.prev_expense_cents, netCents: o.net_cents,
             topBudget: Self.top(api.budgets),
-            reviewCount: o.review_count,
+            reviewCount: o.review_count, reviewConfirm: o.review_confirm, reviewCategorize: o.review_categorize,
             cashCategories: (api.cash?.categories ?? []).map(\.label),
             scopes: scopes.isEmpty ? nil : scopes,
             defaultScope: api.selectedAccount ?? o.account.map { String($0.id) } ?? "all")
@@ -84,7 +84,8 @@ final class WatchBridge: NSObject, ObservableObject, WCSessionDelegate {
                 built.append(.init(id: id, name: name, title: title, balanceCents: balance, month: o.month,
                                    incomeCents: o.income_cents, expenseCents: o.expense_cents,
                                    prevIncomeCents: o.prev_income_cents, prevExpenseCents: o.prev_expense_cents,
-                                   netCents: o.net_cents, topBudget: Self.top(b), reviewCount: o.review_count))
+                                   netCents: o.net_cents, topBudget: Self.top(b), reviewCount: o.review_count,
+                                   reviewConfirm: o.review_confirm, reviewCategorize: o.review_categorize))
             }
             if !built.isEmpty { scopes = built }
         } while scopesDirty

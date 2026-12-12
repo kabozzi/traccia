@@ -136,22 +136,30 @@ def register(app: FastAPI, c, *, api_user, json_body, err, account_param, valid_
         return {"ok": True, **_recurring(conn, _account(conn, request, account))}
 
     # ------------------------------------------------------------------ da rivedere (per esercente)
-    def _review(conn, acc_id: int | None, offset: int) -> dict:
-        groups, total = q.merchant_review_groups(conn, acc_id, REVIEW_PAGE, offset)
+    def _review(conn, acc_id: int | None, offset: int, section: str | None = None) -> dict:
+        from budget.core import review as rv
+
+        cnt = rv.counts(conn, acc_id)
+        sec = section if section in rv.SECTIONS else rv.default_section(cnt)
+        groups, total = rv.cards(conn, acc_id, sec, REVIEW_PAGE, offset)
         where = " AND account_id=?" if acc_id else ""
         params = (acc_id,) if acc_id else ()
-        tx_total = conn.execute("SELECT COUNT(*) FROM transactions WHERE needs_review=1" + where, params).fetchone()[0]
         no_key = conn.execute("SELECT COUNT(*) FROM transactions WHERE needs_review=1 AND merchant_key IS NULL"
                               " AND source != 'system'" + where, params).fetchone()[0]
         return {
-            "account_id": acc_id, "total": total, "offset": offset, "page": REVIEW_PAGE,
-            "has_more": offset + len(groups) < total, "tx_total": tx_total, "no_key": no_key,
-            "confident": len(q.confident_proposals(conn, CONFIDENT)), "confident_threshold": CONFIDENT,
+            "account_id": acc_id, "section": sec, "counts": cnt,       # movimenti: da confermare, da categorizzare, totale
+            "total": total, "offset": offset, "page": REVIEW_PAGE,     # «total» = schede della sezione
+            "has_more": offset + len(groups) < total, "tx_total": cnt[sec], "no_key": no_key if sec == "categorize" else 0,
+            "confident": len(q.confident_proposals(conn, CONFIDENT)) if sec == "confirm" else 0,
+            "confident_threshold": CONFIDENT, "undo": rv.pending_undo(conn),
             "groups": [{
                 "key": g["key"], "dir": g["dir"], "mixed": bool(g["mixed"]), "count": g["n"], "total_cents": g["total"], "first": g["first"], "last": g["last"],
                 "city": g["city"], "op_kind": g["op_kind"],
                 "sample": (g["sample"]["description_raw"] or g["sample"]["description_clean"] or "")[:180],
                 "brand": g["brand"], "activity": g["activity"],
+                "kind": g["kind"], "selectable": g["selectable"], "tx_id": g["tx_id"], "account": g["account"],
+                "match": g["match"] and {"id": g["match"]["id"], "merchant": g["match"]["merchant"],
+                                         "amount_cents": g["match"]["amount_cents"], "booking_date": g["match"]["booking_date"]},
                 "has_proposal": g["prop_status"] == "da_rivedere",
                 "proposal_category_id": g["prop_category_id"], "proposal_category": g["prop_category"],
                 "confidence": g["confidence"], "reason": g["reason"], "grounded": bool(g["grounded"]),
@@ -174,9 +182,10 @@ def register(app: FastAPI, c, *, api_user, json_body, err, account_param, valid_
                            " entrate sia uscite, quindi non vale per i prossimi movimenti)."}
 
     @app.get("/api/v1/review", dependencies=[Depends(api_user)])
-    def api_review(request: Request, account: str | None = None, offset: int = 0, conn=Depends(c.get_conn)):
+    def api_review(request: Request, account: str | None = None, offset: int = 0, section: str | None = None,
+                   conn=Depends(c.get_conn)):
         try:
-            return _review(conn, _account(conn, request, account), max(0, offset))
+            return _review(conn, _account(conn, request, account), max(0, offset), section)
         except ValueError as exc:
             return err(str(exc), 400)
 
@@ -238,6 +247,42 @@ def register(app: FastAPI, c, *, api_user, json_body, err, account_param, valid_
                 keys += 1
         return {"ok": True, "confirmed": keys, "applied": moved,
                 "message": f"Confermate {keys} proposte: {moved} movimenti categorizzati."}
+
+    @app.post("/api/v1/review/confirm-many", dependencies=[Depends(api_user)])
+    async def api_review_confirm_many(request: Request, account: str | None = None, conn=Depends(c.get_conn)):
+        """Conferma in blocco le proposte scelte in «Da confermare»: {"items": [{"kind": "rule", "key", "dir"} |
+        {"kind": "tx", "tx_id"}]}. Solo quelle con una categoria valida e ancora in attesa; si può annullare."""
+        from budget.core import review as rv
+
+        body = await json_body(request) or {}
+        items = [i for i in (body.get("items") or []) if isinstance(i, dict)] if isinstance(body.get("items"), list) else []
+        if not items:
+            return err("Nessuna proposta selezionata.", 400)
+        try:
+            acc_id = _account(conn, request, account)
+        except ValueError as exc:
+            return err(str(exc), 400)
+        with transaction(conn):
+            res = rv.confirm_items(conn, items[:500], acc_id)
+        if not res["merchants"]:
+            return err("Nessuna proposta confermata: non erano più in attesa.", 400)
+        return {"ok": True, "confirmed": res["merchants"], "applied": res["movements"], "skipped": res["skipped"],
+                "undo": rv.pending_undo(conn),
+                "message": f"{'Confermata 1 proposta' if res['merchants'] == 1 else 'Confermate %d proposte' % res['merchants']}: "
+                           f"{res['movements']} {'movimento categorizzato' if res['movements'] == 1 else 'movimenti categorizzati'}."}
+
+    @app.post("/api/v1/review/undo", dependencies=[Depends(api_user)])
+    def api_review_undo(conn=Depends(c.get_conn)):
+        """Annulla l'ultima conferma multipla (per qualche minuto): le proposte tornano da confermare. Nessuna chiamata AI."""
+        from budget.core import review as rv
+
+        with transaction(conn):
+            res = rv.undo_last(conn)
+        if res is None:
+            return err("Non c'è più nulla da annullare: sono passati troppi minuti.", 400)
+        return {"ok": True, "restored": res["restored"], "kept": res["kept"],
+                "message": f"Conferma annullata: {res['restored']} "
+                           f"{'movimento è tornato' if res['restored'] == 1 else 'movimenti sono tornati'} da confermare."}
 
     # ------------------------------------------------------------------ categorie
     def _category_tree(conn) -> dict:

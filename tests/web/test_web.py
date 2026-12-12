@@ -895,3 +895,49 @@ def test_review_ai_proposals_never_applied_until_confirmed(client):
     assert "Confermate 1 proposte" in r.text
     assert ">Bottega Finta<" in client.get("/movimenti?month=2026-03").text
     assert "PayPal" in client.get("/da-rivedere").text                        # sotto 0,9: resta da rivedere
+
+
+def test_review_sections_select_many_confirm_and_undo_on_site(client):
+    import json
+    from budget.core.categorize.engine import save_ai_proposal
+    from budget.core.db.connection import connect, transaction as _tr
+    tok = login(client)
+    _import(client, tok)
+    page = client.get("/da-rivedere").text                                    # senza proposte si apre «Da categorizzare»
+    assert 'class="on" href="/da-rivedere?sezione=categorizza"' in page and "Da confermare <span class=\"n\">(0)</span>" in page
+    assert 'id="rvsel-toggle"' not in page
+    sup = int(re.search(r'<option value="(\d+)"[^>]*>Spesa alimentare › Supermercato</option>', page).group(1))
+    c = connect(client.app.state.settings.db_path)
+    with _tr(c):
+        save_ai_proposal(c, "NEGOZIO SCONOSCIUTO XYZ", brand="Bottega Finta", activity="alimentari", category_id=sup,
+                         ai_category="Spesa alimentare › Supermercato", confidence=0.95, reason="motivo finto",
+                         sources_json="[]", grounded=False)
+        save_ai_proposal(c, "PAYPAL EUROPE SARL ET CIE SCA", brand="PayPal", activity="pagamenti", category_id=None,
+                         ai_category="Inventata", confidence=0.6, reason="incerto", sources_json="[]", grounded=False)
+    c.close()
+    page = client.get("/da-rivedere").text                                    # ora si apre «Da confermare»
+    assert 'class="on" href="/da-rivedere?sezione=conferma"' in page and "Bottega Finta" in page
+    assert 'id="rvsel-toggle"' in page and "Seleziona tutti" in page and "Conferma selezionati" in page
+    assert page.count('class="rvpick"') == 1                                  # solo la proposta con una categoria valida
+    assert "Conferma tutte quelle sopra" in page
+    other = client.get("/da-rivedere?sezione=categorizza").text
+    assert "Bottega Finta" not in other and 'id="rvsel-toggle"' not in other and "Conferma tutte quelle sopra" not in other
+    assert "Bottega Finta" not in client.get("/da-rivedere?sezione=categorizza&vista=movimenti").text
+    for path in ("/", "/movimenti"):
+        assert re.search(r"<strong>\d+</strong> da confermare · <strong>\d+</strong> da categorizzare|\d+ da confermare · \d+ da categorizzare",
+                         client.get(path).text)
+    item = json.dumps({"kind": "rule", "key": "NEGOZIO SCONOSCIUTO XYZ", "dir": "out"})
+    bad = json.dumps({"kind": "rule", "key": "PAYPAL EUROPE SARL ET CIE SCA", "dir": "out"})
+    assert client.post("/esercenti/conferma-selezionati", data={"item": [item]}).status_code == 403          # senza CSRF
+    assert client.post("/esercenti/annulla-conferma", data={}).status_code == 403
+    r = client.post("/esercenti/conferma-selezionati", data={"csrf": tok, "item": [item, bad]}, follow_redirects=True)
+    assert "Confermata 1 proposta: 1 movimento categorizzato (1 non più in attesa, saltate)." in r.text
+    assert "Ultima conferma multipla" in r.text and 'action="/esercenti/annulla-conferma"' in r.text
+    assert ">Bottega Finta<" in client.get("/movimenti?month=2026-03").text
+    r = client.post("/esercenti/annulla-conferma", data={"csrf": tok}, follow_redirects=True)
+    assert "Conferma annullata: 1 movimento è tornato da confermare." in r.text and "Ultima conferma multipla" not in r.text
+    assert ">Bottega Finta<" not in client.get("/movimenti?month=2026-03").text and 'class="rvpick"' in r.text
+    r = client.post("/esercenti/annulla-conferma", data={"csrf": tok}, follow_redirects=True)
+    assert "Non c&#39;è più nulla da annullare" in r.text or "Non c'è più nulla da annullare" in r.text
+    r = client.post("/esercenti/conferma-selezionati", data={"csrf": tok}, follow_redirects=True)
+    assert "Nessuna proposta selezionata" in r.text

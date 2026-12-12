@@ -57,7 +57,7 @@ final class WatchStore: NSObject, ObservableObject, WCSessionDelegate {
         return .init(id: "", name: s.scope, title: "Saldo totale", balanceCents: s.totalCents, month: s.month,
                      incomeCents: s.incomeCents, expenseCents: s.expenseCents, prevIncomeCents: s.prevIncomeCents,
                      prevExpenseCents: s.prevExpenseCents, netCents: s.netCents, topBudget: s.topBudget,
-                     reviewCount: s.reviewCount)
+                     reviewCount: s.reviewCount, reviewConfirm: s.reviewConfirm, reviewCategorize: s.reviewCategorize)
     }
 
     override init() {

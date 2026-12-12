@@ -772,3 +772,53 @@ def test_paypal_review_split_assisted_link_and_ai_exclusions_in_api_and_site(cli
     html = client.get("/impostazioni/ai").text
     assert "Pagamenti paypal a privati" in html and "MARIO" not in html and "Mario" not in html
     conn.close()
+
+
+def test_review_two_sections_bulk_confirm_and_undo_in_api(client):
+    from budget.core.categorize.engine import save_ai_proposal
+    from budget.core.db.connection import connect, transaction
+
+    tok = login(client)
+    _import(client, tok)
+    r = client.get("/api/v1/review").json()
+    assert r["section"] == "categorize" and r["counts"]["confirm"] == 0 and r["undo"] is None     # nessuna proposta: si apre lì
+    assert r["counts"]["categorize"] == r["counts"]["total"] == r["tx_total"]
+    ov = client.get("/api/v1/overview").json()
+    assert (ov["review_confirm"], ov["review_categorize"]) == (0, ov["review_count"])
+    sup = next(c for c in client.get("/api/v1/categories").json()["categories"] if c["label"] == "Spesa alimentare › Supermercato")
+    key = "NEGOZIO SCONOSCIUTO XYZ"
+    other = next(g["key"] for g in r["groups"] if g["key"] != key)
+    conn = connect(client.app.state.settings.db_path)
+    with transaction(conn):
+        save_ai_proposal(conn, key, brand="Bottega Finta", activity="alimentari", category_id=sup["id"], ai_category="x",
+                         confidence=0.95, reason="motivo finto", sources_json="[]", grounded=False)
+        save_ai_proposal(conn, other, brand="Senza Categoria", activity=None, category_id=None, ai_category="Inventata",
+                         confidence=0.5, reason="motivo finto", sources_json="[]", grounded=False)
+    conn.close()
+    r = client.get("/api/v1/review").json()                                   # ora la sezione predefinita è «Da confermare»
+    assert r["section"] == "confirm" and r["total"] == 2 and r["confident"] == 1
+    assert [(g["key"], g["kind"], g["selectable"]) for g in r["groups"]] == [(key, "rule", True), (other, "rule", False)]
+    ov = client.get("/api/v1/overview").json()
+    assert ov["review_confirm"] == r["counts"]["confirm"] >= 2 and ov["review_confirm"] + ov["review_categorize"] == ov["review_count"]
+    cat = client.get("/api/v1/review", params={"section": "categorize"}).json()
+    assert cat["section"] == "categorize" and key not in [g["key"] for g in cat["groups"]] and cat["confident"] == 0
+    assert all(g["kind"] == "none" and not g["selectable"] and not g["has_proposal"] for g in cat["groups"])
+    per_tx = client.get("/api/v1/transactions", params={"review": "1", "section": "confirm"}).json()
+    assert per_tx["total"] == r["counts"]["confirm"]
+    # conferma multipla: la proposta senza categoria valida viene saltata
+    assert client.post("/api/v1/review/confirm-many", json={"items": []}).status_code == 400
+    assert client.post("/api/v1/review/undo").status_code == 400
+    out = client.post("/api/v1/review/confirm-many", json={"items": [
+        {"kind": "rule", "key": key, "dir": "out"}, {"kind": "rule", "key": other, "dir": "out"}]}).json()
+    assert out["ok"] and (out["confirmed"], out["applied"], out["skipped"]) == (1, 1, 1) and out["undo"]["seconds_left"] > 500
+    r = client.get("/api/v1/review", params={"section": "confirm"}).json()
+    assert [g["key"] for g in r["groups"]] == [other] and r["undo"]["merchants"] == 1
+    # annulla: la proposta torna da confermare
+    und = client.post("/api/v1/review/undo").json()
+    assert und["ok"] and und["restored"] == 1
+    r = client.get("/api/v1/review").json()
+    assert r["groups"][0]["key"] == key and r["groups"][0]["selectable"] and r["undo"] is None
+    assert client.post("/api/v1/review/undo").status_code == 400
+    client.cookies.clear()
+    assert client.post("/api/v1/review/confirm-many", json={"items": [{"kind": "rule", "key": key, "dir": "out"}]}).status_code == 401
+    assert client.post("/api/v1/review/undo").status_code == 401

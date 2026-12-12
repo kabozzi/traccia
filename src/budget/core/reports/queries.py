@@ -123,8 +123,11 @@ MERCHANT_KEY_SQL = ("COALESCE(t.merchant_key, 'm:' || NULLIF(norm(t.merchant), '
 
 
 def _tx_where(month=None, account_id=None, category_id=None, q=None, review_only=False, direction=None,
-              month_from=None, month_to=None, subcategory_id=None, merchant=None, no_transfers=False):
+              month_from=None, month_to=None, subcategory_id=None, merchant=None, no_transfers=False,
+              extra_sql=None):
     where, params = ["1=1"], []
+    if extra_sql:        # condizione già pronta (alias «t»), es. la sezione di «Da rivedere»
+        where.append(extra_sql)
     if month:
         start, end = month_bounds(month)
         where.append("t.booking_date >= ? AND t.booking_date < ?")
@@ -335,14 +338,15 @@ TX_SORTS = {
 # ------------------------------------------------------------------ revisione per esercente
 
 def merchant_review_groups(conn: sqlite3.Connection, account_id: int | None = None, limit: int = 40,
-                           offset: int = 0) -> tuple[list[dict], int]:
+                           offset: int = 0, extra_where: str | None = None) -> tuple[list[dict], int]:
     """Esercenti con movimenti da rivedere: una scheda per chiave E per verso (uscite / entrate), così il tipo
     mostrato è quello giusto e i rimborsi non si mescolano ai pagamenti. Prima le proposte (confidenza
     decrescente), poi gli esercenti senza proposta (più movimenti prima). «mixed»: l'esercente ha movimenti in
     entrambi i versi (la categoria scelta su una scheda vale solo per i movimenti di quel verso)."""
     acc = " AND t.account_id = ?" if account_id else ""
     params = (account_id,) if account_id else ()
-    base = (" FROM transactions t WHERE t.needs_review=1 AND t.source != 'system' AND t.merchant_key IS NOT NULL" + acc)
+    base = (" FROM transactions t WHERE t.needs_review=1 AND t.source != 'system' AND t.merchant_key IS NOT NULL" + acc
+            + (f" AND {extra_where}" if extra_where else ""))
     total = conn.execute("SELECT COUNT(*) FROM (SELECT DISTINCT t.merchant_key, t.amount_cents < 0" + base + ")",
                          params).fetchone()[0]
     rows = conn.execute(

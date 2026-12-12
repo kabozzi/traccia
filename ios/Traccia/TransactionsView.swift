@@ -20,7 +20,11 @@ struct TransactionsView: View {
                 if let n = api.overview?.review_count, n > 0 {
                     Section {
                         NavigationLink(value: ManageRoute.review) {
-                            Text("\(n)").bold() + Text(n == 1 ? " movimento da rivedere" : " movimenti da rivedere")
+                            if let a = api.overview?.review_confirm, let b = api.overview?.review_categorize {
+                                Text("\(a)").bold() + Text(" da confermare · ") + Text("\(b)").bold() + Text(" da categorizzare")
+                            } else {
+                                Text("\(n)").bold() + Text(n == 1 ? " movimento da rivedere" : " movimenti da rivedere")
+                            }
                         }
                         .foregroundStyle(Palette.warn)
                     }
@@ -137,6 +141,8 @@ struct TxFilter: Hashable {
     var accountId: Int? = nil
     var query: String? = nil
     var reviewOnly = false
+    /// Sezione di «Da rivedere»: "confirm" (con una proposta) o "categorize"; nil = tutte.
+    var reviewSection: String? = nil
 }
 
 /// Elenco dei movimenti di una categoria (o delle entrate/uscite) di un mese, come i link della Panoramica del sito.
@@ -194,7 +200,7 @@ struct FilteredTransactionsView: View {
     private func load(offset: Int) async {
         guard let res = await api.fetchTransactions(month: filter.month, categoryId: filter.categoryId,
                                                     direction: filter.direction, accountId: filter.accountId,
-                                                    query: filter.query, reviewOnly: filter.reviewOnly,
+                                                    query: filter.query, reviewOnly: filter.reviewOnly, section: filter.reviewSection,
                                                     offset: offset) else { loaded = true; return }
         items = offset == 0 ? res.items : items + res.items
         total = res.total

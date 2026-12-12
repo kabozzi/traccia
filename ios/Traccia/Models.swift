@@ -135,6 +135,9 @@ struct OverviewResponse: Decodable {
     let categories: [CategorySpend]
     let months: [MonthTotals]
     let review_count: Int
+    /// Da rivedere diviso in due: con una proposta da approvare / da categorizzare a mano (assenti sui server più vecchi).
+    let review_confirm: Int?
+    let review_categorize: Int?
     let latest_month: String
     let months_with_data: [String]
 }
